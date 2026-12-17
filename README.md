@@ -222,6 +222,5 @@ By using it, you accept the following:
 If BambuTagger - SpoolBuddy saved you a trip to the hardware store or an evening of
 sorting spools, consider [starring the repo](https://github.com/VID-PRO/BambuTagger-SpoolBuddy) —
 it helps others find it — or supporting ongoing development via
-[Buy Me a Coffee](https://www.buymeacoffee.com/cschlipp) or
-[Ko-fi](https://ko-fi.com/cschlipp). Any of these is appreciated, none is
+[Ko-fi](https://ko-fi.com/bambutagger). Any of these is appreciated, none is
 expected.
