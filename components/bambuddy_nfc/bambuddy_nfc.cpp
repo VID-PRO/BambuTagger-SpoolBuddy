@@ -5,8 +5,14 @@
 // str_sprintf(); helpers.h stopped including it in ESPHome 2026.11
 #include "esphome/core/alloc_helpers.h"
 
-// mbedTLS HMAC-SHA256 (available in ESP-IDF)
+// HMAC-SHA256. ESP-IDF < 6 ships Mbed TLS 3.x (legacy mbedtls_md HMAC API);
+// ESP-IDF 6 ships Mbed TLS 4, which removed that API in favour of PSA Crypto.
+#include <esp_idf_version.h>
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+#include <psa/crypto.h>
+#else
 #include "mbedtls/md.h"
+#endif
 
 #include <cstring>
 #include <algorithm>
@@ -26,15 +32,31 @@ static std::string uid_to_hex(const std::vector<uint8_t> &uid) {
 }
 
 // ============================================================================
-// SHA-256 / HMAC-SHA256 wrappers (using mbedTLS)
+// SHA-256 / HMAC-SHA256 wrappers (mbedTLS on IDF 5, PSA Crypto on IDF 6+)
 // ============================================================================
 
 void BambuddyNFCComponent::hmac_sha256(const uint8_t *key, size_t key_len,
                                         const uint8_t *data, size_t data_len,
                                         uint8_t out[32]) {
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+  psa_crypto_init();  // idempotent; required before the first PSA operation
+  psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+  psa_set_key_type(&attributes, PSA_KEY_TYPE_HMAC);
+  psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_SIGN_MESSAGE);
+  psa_set_key_algorithm(&attributes, PSA_ALG_HMAC(PSA_ALG_SHA_256));
+  mbedtls_svc_key_id_t key_id = MBEDTLS_SVC_KEY_ID_INIT;
+  psa_import_key(&attributes, key, key_len, &key_id);
+  psa_mac_operation_t op = PSA_MAC_OPERATION_INIT;
+  psa_mac_sign_setup(&op, key_id, PSA_ALG_HMAC(PSA_ALG_SHA_256));
+  psa_mac_update(&op, data, data_len);
+  size_t mac_len = 0;
+  psa_mac_sign_finish(&op, out, 32, &mac_len);
+  psa_destroy_key(key_id);
+#else
   const mbedtls_md_info_t *md_info =
       mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
   mbedtls_md_hmac(md_info, key, key_len, data, data_len, out);
+#endif
 }
 
 /**
