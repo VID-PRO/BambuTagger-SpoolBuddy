@@ -1,9 +1,6 @@
 # BambuTagger - SpoolBuddy
 
-[![ESPHome Compile](https://github.com/VID-PRO/BambuTagger-SpoolBuddy/actions/workflows/esphome-compile.yml/badge.svg)](https://github.com/VID-PRO/BambuTagger-SpoolBuddy/actions/workflows/esphome-compile.yml)
-[![GitHub stars](https://img.shields.io/github/stars/VID-PRO/BambuTagger-SpoolBuddy?style=social)](https://github.com/VID-PRO/BambuTagger-SpoolBuddy/stargazers)
-[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-support-ffdd00?logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/cschlipp)
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-support-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/cschlipp)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-support-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/bambutagger)
 
 **BambuTagger - SpoolBuddy** turns a couple of cheap ESP32-S3 boards into an NFC-tagged
 filament spool tracker for [Bambuddy](https://github.com/maziggy/bambuddy) —

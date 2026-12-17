@@ -213,11 +213,13 @@ jobs:
       - name: Compile simulator
         run: esphome compile ${{ matrix.config }}
 
-  # On a v* tag: publish every firmware built by the compile matrix above as
-  # assets on the GitHub Release for that tag.
+  # Publish every firmware built by the compile matrix above as direct
+  # download files on a GitHub Release: a v* tag gets its own release, while
+  # pushes to main / manual runs refresh the rolling "firmware-latest"
+  # pre-release. Direct links are also listed in the workflow run summary.
   release:
-    name: Release firmware ${{ github.ref_name }}
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    name: Release firmware
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || github.event_name == 'workflow_dispatch'
     needs: compile
     runs-on: ubuntu-latest
     permissions:
@@ -243,14 +245,34 @@ jobs:
           done
           ls -lh release-assets
 
-      - name: Create or update GitHub release
+      - name: Publish firmware release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
         run: |
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="$GITHUB_REF_NAME"
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release upload "$TAG" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
+            else
+              gh release create "$TAG" release-assets/* --title "$TAG" --generate-notes --verify-tag --repo "$GITHUB_REPOSITORY"
+            fi
           else
-            gh release create "$TAG" release-assets/* \
-              --title "$TAG" --generate-notes --verify-tag --repo "$GITHUB_REPOSITORY"
+            TAG="firmware-latest"
+            NOTES="Rolling firmware build from \`$GITHUB_SHA\` (workflow run $GITHUB_RUN_NUMBER)."
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release upload "$TAG" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
+              gh release edit "$TAG" --notes "$NOTES" --repo "$GITHUB_REPOSITORY"
+            else
+              gh release create "$TAG" release-assets/* --title "Firmware (latest main)" \
+                --target "$GITHUB_SHA" --notes "$NOTES" --prerelease --repo "$GITHUB_REPOSITORY"
+            fi
           fi
+          {
+            echo "### Firmware files"
+            echo
+            for f in release-assets/*; do
+              file="$(basename "$f")"
+              echo "- [$file](https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$file)"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
