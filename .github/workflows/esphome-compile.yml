@@ -20,10 +20,6 @@ name: ESPHome Compile
 on:
   push:
     branches: [main]
-    # Pushing a v* tag runs the same build matrix and additionally attaches
-    # the firmware files to a GitHub Release (see the release job below).
-    tags:
-      - 'v*'
     paths: &config_paths
       - 'components/**'
       - 'espoolbuddy/**'
@@ -41,6 +37,11 @@ on:
   pull_request:
     branches: [main]
     paths: *config_paths
+  # Publishing a GitHub Release (created by hand in the web UI) builds the
+  # firmware and attaches the factory bins to that release. Nothing is
+  # published automatically on push/commit.
+  release:
+    types: [published]
   workflow_dispatch:
 
 concurrency:
@@ -148,27 +149,47 @@ jobs:
       - name: Compile firmware
         run: esphome compile ${{ matrix.config }}
 
-      # Attach the built firmware to the workflow run so it can be downloaded
-      # from the Actions page: firmware.factory.bin is the full USB-flash image
-      # (bootloader + partition table + app), firmware.ota.bin the app image for
-      # OTA / the ESPHome dashboard.
-      - name: Compute firmware artifact name
-        id: artifact-name
+      # Stage the built firmware under a friendly file name. Only the factory
+      # image is shipped: firmware.factory.bin is the full USB-flash image
+      # (bootloader + partition table + app).
+      - name: Compute firmware name
+        id: firmware-name
         env:
           CONFIG: ${{ matrix.config }}
           LABEL_PRINTER: ${{ matrix.label_printer }}
         run: |
-          name="firmware-$(echo "$CONFIG" | sed 's/\.yaml$//; s|/|-|g')"
-          if [ -n "$LABEL_PRINTER" ]; then name="$name-$LABEL_PRINTER"; fi
-          echo "name=$name" >> "$GITHUB_OUTPUT"
+          cfg="$(echo "$CONFIG" | sed 's/\.yaml$//; s|/|-|g')"
+          case "$cfg" in
+            espoolbuddy_console)                 name="WT32-SC01-Plus" ;;
+            espoolbuddy_console_pandatouch)      name="PandaTouch" ;;
+            espoolbuddy_console_esp32-8048s043)  name="Sunton-ESP32-8048S043" ;;
+            espoolbuddy_console_scale)           name="WT32-SC01-Plus-Scale" ;;
+            espoolbuddy_console_lite)            name="Lite" ;;
+            espoolbuddy_console_legacy)          name="WT32-SC01-Plus-Legacy" ;;
+            espoolbuddy_scale)                   name="Scale" ;;
+            *)                                   name="$cfg" ;;
+          esac
+          case "$LABEL_PRINTER" in
+            m220)       name="${name}_M220" ;;
+            brother_ql) name="${name}_BrotherQL" ;;
+            "")         ;;
+            *)          name="${name}_${LABEL_PRINTER}" ;;
+          esac
+          bin="BambuTagger-SpoolBuddy_${name}.bin"
+          echo "bin=$bin" >> "$GITHUB_OUTPUT"
+          echo "artifact=${bin%.bin}" >> "$GITHUB_OUTPUT"
 
-      - name: Upload firmware artifacts
+      - name: Stage firmware
+        run: |
+          mkdir -p firmware-out
+          cp .esphome/build/*/build/firmware.factory.bin "firmware-out/${{ steps.firmware-name.outputs.bin }}"
+          ls -lh firmware-out
+
+      - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.artifact-name.outputs.name }}
-          path: |
-            .esphome/build/*/build/firmware.factory.bin
-            .esphome/build/*/build/firmware.ota.bin
+          name: ${{ steps.firmware-name.outputs.artifact }}
+          path: firmware-out/${{ steps.firmware-name.outputs.bin }}
           if-no-files-found: error
 
   # The desktop simulators (host/) build the same UI against
@@ -213,13 +234,12 @@ jobs:
       - name: Compile simulator
         run: esphome compile ${{ matrix.config }}
 
-  # Publish every firmware built by the compile matrix above as direct
-  # download files on a GitHub Release: a v* tag gets its own release, while
-  # pushes to main / manual runs refresh the rolling "firmware-latest"
-  # pre-release. Direct links are also listed in the workflow run summary.
+  # Attach every firmware built by the compile matrix above to the GitHub
+  # Release that was just published (created by hand). The release is never
+  # created by the workflow itself; only its assets are uploaded.
   release:
-    name: Release firmware
-    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || github.event_name == 'workflow_dispatch'
+    name: Attach firmware to ${{ github.event.release.tag_name }}
+    if: github.event_name == 'release'
     needs: compile
     runs-on: ubuntu-latest
     permissions:
@@ -229,45 +249,23 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: dist
-          pattern: firmware-*
+          pattern: BambuTagger-SpoolBuddy_*
 
       - name: Collect firmware files
         run: |
           mkdir -p release-assets
-          for dir in dist/firmware-*; do
-            [ -d "$dir" ] || continue
-            name="${dir#dist/firmware-}"
-            for f in "$dir"/*.bin; do
-              [ -f "$f" ] || continue
-              base="$(basename "$f")"            # firmware.factory.bin / firmware.ota.bin
-              cp "$f" "release-assets/${name}.${base#firmware.}"
-            done
-          done
+          # Each artifact already holds the factory bin under its friendly name;
+          # copy it flat into release-assets regardless of any subfolder layout.
+          find dist -type f -name '*.bin' -exec cp -t release-assets {} +
           ls -lh release-assets
 
-      - name: Publish firmware release
+      - name: Attach firmware to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            TAG="$GITHUB_REF_NAME"
-            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              gh release upload "$TAG" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
-            else
-              gh release create "$TAG" release-assets/* --title "$TAG" --generate-notes --verify-tag --repo "$GITHUB_REPOSITORY"
-            fi
-          else
-            TAG="firmware-latest"
-            NOTES="Rolling firmware build from \`$GITHUB_SHA\` (workflow run $GITHUB_RUN_NUMBER)."
-            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              gh release upload "$TAG" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
-              gh release edit "$TAG" --notes "$NOTES" --repo "$GITHUB_REPOSITORY"
-            else
-              gh release create "$TAG" release-assets/* --title "Firmware (latest main)" \
-                --target "$GITHUB_SHA" --notes "$NOTES" --prerelease --repo "$GITHUB_REPOSITORY"
-            fi
-          fi
+          gh release upload "$TAG" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
           {
             echo "### Firmware files"
             echo
