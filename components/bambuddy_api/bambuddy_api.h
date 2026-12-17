@@ -653,6 +653,21 @@ class BambuddyAPIComponent : public Component {
   void set_backend_url(const std::string &url) { backend_url_ = url; }
   void set_api_key(const std::string &key) { api_key_ = key; }
   void set_device_id(const std::string &id) { device_id_ = id; }
+  // Read back the backend connection settings for UI helpers that build their
+  // own URLs/headers (the Printer page cover image uses both: backend URL +
+  // selected printer id for the request URL, API key for the X-API-Key header).
+  std::string get_backend_url() {
+    lock_state();
+    std::string url = backend_url_;
+    unlock_state();
+    return url;
+  }
+  std::string get_api_key() {
+    lock_state();
+    std::string key = api_key_;
+    unlock_state();
+    return key;
+  }
   void set_hostname(const std::string &hostname) { hostname_ = hostname; }
   void set_heartbeat_interval(uint32_t ms) { heartbeat_interval_ms_ = ms * 1000; }
   void set_heartbeat_fail_threshold(uint8_t n) { heartbeat_fail_threshold_ = n; }

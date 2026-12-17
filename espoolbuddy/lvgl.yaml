@@ -150,6 +150,7 @@ lvgl:
               # layout on this wrapper doesn't try to stack them as flow
               # items instead of freely positioned overlays.
               - obj:
+                  id: main_col
                   width: 100%
                   height: 100%
                   bg_opa: TRANSP
@@ -163,6 +164,8 @@ lvgl:
                     # status strip and the bottom nav keeps the panels visually
                     # separated. app.yaml's AMS row-height maths subtracts the
                     # same 3 gaps (CHROME_GAP) -- keep both in sync.
+                    # On short (320 px) displays this gap is removed at boot and
+                    # the header is 32 px instead of 40 -- see app.yaml on_boot.
                     pad_row: 6
                   widgets:
 
@@ -173,6 +176,7 @@ lvgl:
                     # spacing comes from pad_column instead of hardcoded x
                     # offsets).
                     - obj:
+                        id: header_bar
                         width: 100%
                         height: 40
                         styles: sty_bar
@@ -1455,6 +1459,7 @@ lvgl:
                     # LED plus either "System Ready" or the transient status
                     # message from app.yaml. The clock stays in the top bar.
                     - obj:
+                        id: status_bar
                         width: 100%
                         height: 26
                         styles: sty_bar
@@ -1463,6 +1468,9 @@ lvgl:
                         border_opa: COVER
                         scrollbar_mode: "OFF"
                         pad_all: 0
+                        # Short (320 px) panels don't have room for the strip;
+                        # hidden in the flex column, it takes no space.
+                        hidden: !lambda "return ${screen_height} < 400;"
                         widgets:
                           # LED pinned left; the text is centred in the strip
                           # (horizontal and vertical), like the Pi's status

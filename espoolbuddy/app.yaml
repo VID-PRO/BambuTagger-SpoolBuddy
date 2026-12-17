@@ -30,6 +30,21 @@ esphome:
               if (id(ams_rows_per_page) > ams_rows_max) id(ams_rows_per_page) = ams_rows_max;
               if (id(ams_rows_per_page) < 1) id(ams_rows_per_page) = 1;
             }
+            // Short (320 px) panels: compact chrome so the content area stays
+            // as tall as it was before the Pi-style status strip and gaps were
+            // added. Header 32 px (icons nudged to stay centred), no gap
+            // between the remaining rows, and the status strip is hidden in
+            // lvgl.yaml. Mirrored by HEADER_H/STATUS_H/CHROME_GAP in the AMS
+            // row-height maths below.
+            if (${screen_height} < 400) {
+              lv_obj_set_height(id(header_bar), 32);
+              lv_obj_set_style_pad_row(id(main_col), 0, LV_PART_MAIN);
+              lv_obj_t *hicons[] = {id(ic_wifi), id(ic_api), id(ic_scale), id(ic_printer)};
+              for (auto *ic : hicons) {
+                lv_obj_set_height(ic, 32);
+                lv_obj_set_style_pad_top(ic, 4, LV_PART_MAIN);
+              }
+            }
             // Push the value restored from flash into the C++ component —
             // it can't read ESPHome globals itself (id() is lambda-only),
             // so this is the only place that mirrors it at startup.
@@ -363,13 +378,21 @@ script:
           // from a clean slate instead of reusing this card's data.
           bambuddy->lookup_spool(0);
 
-  # Refresh the Printer page preview (current/last print plate thumbnail, an
-  # online_image declared in the entry YAML). The image has update_interval:
-  # never, so it is pulled on demand: when the Printer tab is entered and when
-  # the print job/state changes while that tab is showing.
+  # Refresh the Printer page preview (current/last print plate thumbnail, the
+  # online_image from espoolbuddy/printer_cover.yaml). The image has
+  # update_interval: never, so it is pulled on demand: when the Printer tab is
+  # entered, when the print job/state changes while that tab is showing, and
+  # periodically from the Home/Printer tick. The URL is built here from the
+  # backend URL always used by bambuddy_api plus the selected printer id.
   - id: refresh_printer_cover
     then:
       - lambda: |-
+          auto s = bambuddy->snapshot();
+          std::string base = bambuddy->get_backend_url();
+          while (!base.empty() && base.back() == '/') base.pop_back();
+          if (base.empty() || s.selected_printer_id.empty()) return;
+          id(img_printer_cover)->set_url(
+              base + "/api/v1/printers/" + s.selected_printer_id + "/cover");
           id(img_printer_cover)->update();
 
   # Home dashboard printer badges: one pill per configured printer with an
@@ -3000,10 +3023,16 @@ script:
               // is timing-fragile -- it undercounted rows in practice.
               const int SCREEN_H = ${screen_height};
               const int SCREEN_W = ${screen_width};
-              const int HEADER_H = 40, STATUS_H = 26, NAV_H = 48, PG_BAR_H = 26, ROW_GAP = 3;
+              // Short (<400 px) panels use the compact chrome set up in
+              // on_boot: 32 px header, no status strip, no pad_row gaps.
+              const bool COMPACT = SCREEN_H < 400;
+              const int HEADER_H = COMPACT ? 32 : 40;
+              const int STATUS_H = COMPACT ? 0 : 26;
+              const int NAV_H = 48, PG_BAR_H = 26, ROW_GAP = 3;
               // Main flex column padding: 6 px between each of header, content,
               // status strip and nav (3 gaps) -- matches pad_row in lvgl.yaml.
-              const int CHROME_GAP = 6, CHROME_GAPS = 3;
+              const int CHROME_GAP = COMPACT ? 0 : 6;
+              const int CHROME_GAPS = COMPACT ? 2 : 3;
               const int AMS_ROWS_MAX = (${screen_height} >= 400) ? 5 : 3;
               int avail_h = SCREEN_H - HEADER_H - STATUS_H - NAV_H - PG_BAR_H
                             - CHROME_GAP * CHROME_GAPS;

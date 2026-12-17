@@ -104,4 +104,7 @@ async def to_code(config):
     cg.add(var.set_x_offset(config[CONF_X_OFFSET]))
     cg.add(var.set_label_fields(",".join(config[CONF_LABEL_FIELDS])))
     cg.add_define("USE_LABEL_PRINTER")
-    cg.add_library("pngle", "1.1.0")
+    # Same library name runtime_image's PNG decoder uses (the Printer page
+    # cover image's online_image pulls it in): ESPHome's library reconciler
+    # rejects two names for the same lib, so list the canonical one here too.
+    cg.add_library("kikuchan98/pngle", "1.1.0")

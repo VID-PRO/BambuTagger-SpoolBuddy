@@ -1,0 +1,30 @@
+# ============================================================================
+# PRINTER PAGE: print-plate preview image
+#
+# The Printer tab's square preview card shows Bambuddy's current/last print
+# plate thumbnail (GET /api/v1/printers/{id}/cover, a PNG), decoded on-device.
+# app.yaml's refresh_printer_cover script fills in the real URL (backend URL +
+# selected printer id) and the API key from the bambuddy_api component before
+# each fetch, and only calls it on demand — the image itself never polls and
+# never touches the network at boot.
+#
+# Kept out of assets.yaml so the Lite UI (which has no Printer page and shares
+# assets.yaml) doesn't pull in the HTTP client and online-image machinery.
+# ============================================================================
+http_request:
+
+image:
+  - platform: online_image
+    id: img_printer_cover
+    # Placeholder URL — refresh_printer_cover calls set_url() with the real
+    # backend URL right before update(). Never fetched as-is.
+    url: "http://127.0.0.1/cover"
+    format: PNG
+    type: RGB565
+    resize: 140x140
+    buffer_size: 16384
+    request_headers:
+      # Evaluated on every fetch, so it follows API-key changes made in Settings.
+      X-API-Key: !lambda 'return bambuddy->get_api_key();'
+    on_error:
+      - logger.log: "Printer cover download failed"

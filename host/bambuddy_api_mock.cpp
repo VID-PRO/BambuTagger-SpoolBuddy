@@ -175,6 +175,28 @@ FilamentInfo filament_from_spool(const DemoSpool &s) {
   return fi;
 }
 
+// Inventory page / Home stats: every demo spool plus the ones created from
+// tags, in the same shape the real api_get_inventory_spools() produces.
+void fill_inventory_spools(DisplayState &ds) {
+  ds.inventory_spools.clear();
+  auto add = [&ds](const DemoSpool &s) {
+    InventorySpool sp;
+    sp.id = s.id;
+    sp.material = s.material;
+    sp.subtype = s.subtype;
+    sp.brand = s.brand;
+    sp.color_name = s.color_name;
+    sp.color_hex = s.color_hex;
+    sp.net_weight_g = s.label_weight_g;
+    sp.remaining_g = s.remaining_g;
+    ds.inventory_spools.push_back(sp);
+  };
+  for (const auto &s : DEMO_SPOOLS) add(s);
+  for (const auto &s : created_spools()) add(s);
+  ds.inventory_spools_loading = false;
+  ds.inventory_spools_generation++;
+}
+
 // Tag UID -> demo spool id. Tags not listed here resolve as unlinked.
 std::map<std::string, int> &tag_links() {
   static std::map<std::string, int> links = {{"04A1B2C3D4E5F6", 39}};
@@ -205,6 +227,19 @@ void BambuddyAPIComponent::setup() {
                           {2, "Dry Box", "", 2},
                           {3, "Drawer 3", "", 0}};
   ds.storage_locations_generation++;
+  fill_inventory_spools(ds);
+  // Printer telemetry demo values (Printer tab / Home device panel).
+  ds.print_state = "RUNNING";
+  ds.print_stage = "Printing calibration lines";
+  ds.print_job = "Benchy";
+  ds.print_progress = 42.0f;
+  ds.remaining_time_min = 18;
+  ds.layer_num = 42;
+  ds.total_layers = 154;
+  ds.nozzle_temp = 215.0f;
+  ds.nozzle_target = 220.0f;
+  ds.bed_temp = 60.0f;
+  ds.bed_target = 60.0f;
 }
 
 void BambuddyAPIComponent::loop() {
@@ -314,6 +349,7 @@ void BambuddyAPIComponent::confirm_plate_cleared() {
 
 // ---- Spools ----
 void BambuddyAPIComponent::request_recent_spools() { display_state_.recent_spools_generation++; }
+void BambuddyAPIComponent::request_inventory_spools() { fill_inventory_spools(display_state_); }
 
 // No reader to erase with (current_tag_erasable() is false without one).
 void BambuddyAPIComponent::unlink_and_erase_current_tag() { unlink_current_tag(); }
@@ -394,6 +430,7 @@ void BambuddyAPIComponent::create_spool_from_tag() {
   tag_links()[ds.last_tag_uid] = s.id;
   ds.recent_spools.insert(ds.recent_spools.begin(), {s.id, s.material, s.brand, s.color_hex});
   ds.recent_spools_generation++;
+  fill_inventory_spools(ds);
 
   FilamentInfo fi = filament_from_spool(s);
   fi.tray_uuid = ds.current_filament.tray_uuid;

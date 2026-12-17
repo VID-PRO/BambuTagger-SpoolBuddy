@@ -59,14 +59,18 @@ def _packages_git(files: str) -> str:
     refresh: always"""
 
 
-# Legacy console form: the four UI files listed one by one.
-PACKAGES_GIT_CONSOLE = _packages_git("version.yaml, app.yaml, assets.yaml, lvgl.yaml")
+# Legacy console form: the four UI files listed one by one (plus the Printer
+# page cover image package the current app/lvgl reference).
+PACKAGES_GIT_CONSOLE = _packages_git(
+    "version.yaml, app.yaml, assets.yaml, lvgl.yaml, printer_cover.yaml"
+)
 
 PACKAGES_LOCAL_CONSOLE = """packages:
   version: !include espoolbuddy/version.yaml
   app:     !include espoolbuddy/app.yaml
   assets:  !include espoolbuddy/assets.yaml
-  ui:      !include espoolbuddy/lvgl.yaml"""
+  ui:      !include espoolbuddy/lvgl.yaml
+  cover:   !include espoolbuddy/printer_cover.yaml"""
 
 # Bundle forms: one file that includes everything its UI needs.
 PACKAGES_GIT_FULL = _packages_git("bundles/console_full.yaml")
