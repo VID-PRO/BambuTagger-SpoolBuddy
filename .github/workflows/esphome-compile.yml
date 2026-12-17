@@ -152,10 +152,20 @@ jobs:
       # from the Actions page: firmware.factory.bin is the full USB-flash image
       # (bootloader + partition table + app), firmware.ota.bin the app image for
       # OTA / the ESPHome dashboard.
+      - name: Compute firmware artifact name
+        id: artifact-name
+        env:
+          CONFIG: ${{ matrix.config }}
+          LABEL_PRINTER: ${{ matrix.label_printer }}
+        run: |
+          name="firmware-$(echo "$CONFIG" | sed 's/\.yaml$//; s|/|-|g')"
+          if [ -n "$LABEL_PRINTER" ]; then name="$name-$LABEL_PRINTER"; fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
       - name: Upload firmware artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: firmware-${{ replace(replace(matrix.config, '.yaml', ''), '/', '-') }}${{ matrix.label_printer && format('-{0}', matrix.label_printer) || '' }}${{ matrix.legacy && '-legacy' || '' }}
+          name: ${{ steps.artifact-name.outputs.name }}
           path: |
             .esphome/build/*/build/firmware.factory.bin
             .esphome/build/*/build/firmware.ota.bin
