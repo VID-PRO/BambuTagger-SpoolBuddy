@@ -21,3 +21,6 @@ __pycache__/
 
 # Simulator label printer output (host/espoolbuddy_console_host_labels.yaml)
 label.pbm
+
+# Local-only entry configs (machine-specific local checkout paths)
+local_build_*.yaml
