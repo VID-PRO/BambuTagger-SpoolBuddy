@@ -3,7 +3,7 @@
 # Using the device
 
 Screenshots are from the 480×320 WT32-SC01 Plus console with demo data. The
-Panda Touch shows the same screens at 800×480. The
+Panda Touch and Sunton ESP32-8048S043 show the same screens at 800×480. The
 [Lite console](console-lite.md#using-it) has its own single-screen UI; its
 page shows the same situations, with the same demo data, on the Lite.
 Scanning, auto-assign, Quick Weight, the archive and build-plate prompts,
@@ -46,7 +46,7 @@ through every screen.
   <img src="images/ui/full/assign-offline.png" alt="Spool view with an amber banner Assigned: AMS-A · Slot 4, Printer offline: sent when it's back" width="360">
 
 - **Removing a spool from the AMS behaves like scanning it**: when a known,
-  already-loaded spool is taken out of an AMS slot, ESPoolBuddy treats that
+  already-loaded spool is taken out of an AMS slot, BambuTagger - SpoolBuddy treats that
   exactly like the tag being scanned again (same chime, same jump to the NFC
   tab). You can immediately load it into the same or a different slot and
   that slot gets assigned/configured automatically, same as a fresh scan.
@@ -79,7 +79,7 @@ through every screen.
   typed into Spoolman can take a moment to show up here. A spool that was
   loaded into an AMS under Bambuddy before 1.2.5.4 may still carry an old
   location like `H2D-1 - AMS A1` in Spoolman, and the badge shows it as-is.
-  Linking a tag to a location is an ESPoolBuddy feature: the tag is kept in
+  Linking a tag to a location is a BambuTagger - SpoolBuddy feature: the tag is kept in
   the location's `identifier` field in Bambuddy, which Bambuddy itself does
   not use yet.
 
@@ -96,7 +96,7 @@ through every screen.
   empty-spool weight and hotend temperatures. For any other tag (plain NTAG,
   foreign spool, or a tag that could not be decoded) it falls back to a
   default entry (PLA, 1000 g). Either way the spool is linked to
-  that tag and carries a `"Created by ESPoolBuddy"` note so it's easy to
+  that tag and carries a `"Created by BambuTagger - SpoolBuddy"` note so it's easy to
   identify later. With the Spoolman backend everything above is still filled
   in except the hotend temperatures, which Bambuddy does not accept for
   Spoolman spools. This works the same whether the tag was scanned on the

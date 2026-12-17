@@ -97,27 +97,27 @@ lvgl:
   buffer_size: 100%
   color_depth: 16
   rotation: ${screen_rotation}
-  bg_color: 0x12121A
+  bg_color: 0x1A1A1A
   default_font: lite_16
 
   # Same names and values as lvgl.yaml's style_definitions.
   style_definitions:
     - id: sty_bar
-      bg_color: 0x0D0D16
+      bg_color: 0x2D2D2D
       bg_opa: COVER
       border_width: 0
       pad_all: 0
     - id: sty_card
-      bg_color: 0x1B1B2A
+      bg_color: 0x2D2D2D
       bg_opa: COVER
       border_width: 0
       radius: 6
       pad_all: 0
     - id: sty_accent_btn
-      bg_color: 0x1A2A50
-      border_color: 0x4A7ACC
+      bg_color: 0x00AE42
+      border_color: 0x00C64D
       border_width: 1
-      text_color: 0x7BB4FF
+      text_color: 0x00C64D
       radius: 6
     - id: sty_location_badge
       bg_color: 0xE4D4F7
@@ -159,7 +159,7 @@ lvgl:
         - obj:
             width: ${screen_width}
             height: ${screen_height}
-            bg_color: 0x12121A
+            bg_color: 0x1A1A1A
             border_width: 0
             radius: 0
             pad_all: 0
@@ -213,7 +213,7 @@ lvgl:
                               width: 28
                               text: "\U000F042B"
                               text_font: mdi_24
-                              text_color: 0xB0B2E0
+                              text_color: 0xA0A0A0
                           # Clock and status share this slot, as in the full header.
                           - obj:
                               flex_grow: 1
@@ -228,7 +228,7 @@ lvgl:
                                     width: 100%
                                     text: ""
                                     text_font: lite_14
-                                    text_color: 0xCCCCDD
+                                    text_color: 0xA0A0A0
                                     text_align: CENTER
                                     long_mode: SCROLL_CIRCULAR
                                     hidden: true
@@ -238,7 +238,7 @@ lvgl:
                                     width: 100%
                                     text: "--:--"
                                     text_font: lite_16
-                                    text_color: 0xE0E0FF
+                                    text_color: 0xFFFFFF
                                     text_align: CENTER
                                     long_mode: SCROLL_CIRCULAR
                           - button:
@@ -254,7 +254,7 @@ lvgl:
                                     align: CENTER
                                     text: "\U000F0493"
                                     text_font: mdi_30
-                                    text_color: 0xB0B2E0
+                                    text_color: 0xA0A0A0
 
                     # ---- Weight (full UI: Scale tab) ----
                     - obj:
@@ -276,14 +276,14 @@ lvgl:
                               width: 100%
                               text: ""
                               text_font: lite_40
-                              text_color: 0x4ECDC4
+                              text_color: 0x00C64D
                               text_align: CENTER
                           - label:
                               id: lite_weight_stable
                               width: 100%
                               text: "No scale connected"
                               text_font: lite_16
-                              text_color: 0xB4B4D0
+                              text_color: 0xA0A0A0
                               text_align: CENTER
 
                     # ---- Body (full UI: NFC tab) ----
@@ -319,13 +319,13 @@ lvgl:
                                 - label:
                                     text: "\U000F0396"
                                     text_font: mdi_lite_48
-                                    text_color: 0x7070A8
+                                    text_color: 0x808080
                                 - label:
                                     id: lite_waiting_text
                                     width: 100%
                                     text: "Place spool tag\non reader"
                                     text_font: lite_16
-                                    text_color: 0xB0B2E0
+                                    text_color: 0xA0A0A0
                                     text_align: CENTER
 
                           # ---- Spool view (full UI: nfc_spool_box). Tap → actions ----
@@ -335,7 +335,7 @@ lvgl:
                               height: 100%
                               styles: sty_card
                               pressed:
-                                bg_color: 0x252538
+                                bg_color: 0x333333
                               pad_all: 6
                               hidden: true
                               scrollable: false
@@ -363,7 +363,7 @@ lvgl:
                                           id: lite_spool_fill
                                           src: img_spool_fill_45
                                           align: CENTER
-                                          image_recolor: 0x6666AA
+                                          image_recolor: 0x808080
                                           image_recolor_opa: COVER
                                       - obj:
                                           align: CENTER
@@ -371,10 +371,10 @@ lvgl:
                                           height: 17
                                           radius: 9
                                           pad_all: 0
-                                          bg_color: 0x12121A
+                                          bg_color: 0x1A1A1A
                                           bg_opa: COVER
                                           border_width: 1
-                                          border_color: 0x555577
+                                          border_color: 0x4A4A4A
                                           clickable: false
                                           scrollable: false
                                       - image:
@@ -395,7 +395,7 @@ lvgl:
                                     height: 20
                                     text: ""
                                     text_font: lite_16
-                                    text_color: 0xDDDDEE
+                                    text_color: 0xF5F5F5
                                     text_align: CENTER
                                     long_mode: SCROLL_CIRCULAR   # scroll when too long
                                 - label:
@@ -403,7 +403,7 @@ lvgl:
                                     height: 20
                                     text: ""
                                     text_font: lite_16
-                                    text_color: 0xCCCCDD
+                                    text_color: 0xA0A0A0
                                 - obj:
                                     id: lite_progress_track
                                     width: 70%
@@ -411,7 +411,7 @@ lvgl:
                                     pad_all: 0
                                     radius: 2
                                     border_width: 0
-                                    bg_color: 0x2A2A45
+                                    bg_color: 0x3D3D3D
                                     bg_opa: COVER
                                     clickable: false
                                     scrollable: false
@@ -425,7 +425,7 @@ lvgl:
                                           pad_all: 0
                                           radius: 2
                                           border_width: 0
-                                          bg_color: 0x22C55E
+                                          bg_color: 0x00AE42
                                           bg_opa: COVER
                                           clickable: false
                                 # Corner details, outside the flex flow (as the full
@@ -465,7 +465,7 @@ lvgl:
                                     align: BOTTOM_RIGHT
                                     text: ""
                                     text_font: lite_14
-                                    text_color: 0xA8A8C8
+                                    text_color: 0xA0A0A0
                                 - obj:
                                     id: lite_location_badge
                                     floating: true
@@ -497,7 +497,7 @@ lvgl:
                                     y: -2
                                     text: "\U000F01D9"
                                     text_font: mdi_lite_24
-                                    text_color: 0x9A9AC0
+                                    text_color: 0xA0A0A0
 
                           # ---- Unlinked tag (full UI: nfc_unlinked_panel). Tap → actions ----
                           - obj:
@@ -506,7 +506,7 @@ lvgl:
                               height: 100%
                               styles: sty_card
                               pressed:
-                                bg_color: 0x252538
+                                bg_color: 0x333333
                               pad_all: 6
                               hidden: true
                               scrollable: false
@@ -533,7 +533,7 @@ lvgl:
                                           id: lite_unlinked_fill
                                           src: img_spool_fill_45
                                           align: CENTER
-                                          image_recolor: 0x444466
+                                          image_recolor: 0x4A4A4A
                                           image_recolor_opa: COVER
                                       - obj:
                                           align: CENTER
@@ -541,10 +541,10 @@ lvgl:
                                           height: 17
                                           radius: 9
                                           pad_all: 0
-                                          bg_color: 0x12121A
+                                          bg_color: 0x1A1A1A
                                           bg_opa: COVER
                                           border_width: 1
-                                          border_color: 0x555577
+                                          border_color: 0x4A4A4A
                                           clickable: false
                                           scrollable: false
                                       - image:
@@ -555,7 +555,7 @@ lvgl:
                                     width: 100%
                                     text: "New generic NFC Tag discovered"
                                     text_font: lite_16
-                                    text_color: 0xD2D2E0
+                                    text_color: 0xC0C0C0
                                     text_align: CENTER
                                     long_mode: WRAP
                                 - label:
@@ -564,7 +564,7 @@ lvgl:
                                     height: 20
                                     text: ""
                                     text_font: lite_16
-                                    text_color: 0xDDDDEE
+                                    text_color: 0xF5F5F5
                                     text_align: CENTER
                                     long_mode: SCROLL_CIRCULAR   # scroll when too long
                                 - label:
@@ -572,7 +572,7 @@ lvgl:
                                     width: 100%
                                     text: ""
                                     text_font: lite_14
-                                    text_color: 0xC0C0E0
+                                    text_color: 0xC0C0C0
                                     text_align: CENTER
                                 - label:
                                     id: lite_unlinked_ttl
@@ -580,7 +580,7 @@ lvgl:
                                     align: TOP_RIGHT
                                     text: ""
                                     text_font: lite_14
-                                    text_color: 0x9C9CD8
+                                    text_color: 0xA0A0A0
                                 - label:
                                     floating: true
                                     align: TOP_LEFT
@@ -588,7 +588,7 @@ lvgl:
                                     y: -2
                                     text: "\U000F01D9"
                                     text_font: mdi_lite_24
-                                    text_color: 0x9A9AC0
+                                    text_color: 0xA0A0A0
 
                     # ---- Action area (full UI: action rows / assign banner) ----
                     - obj:
@@ -607,8 +607,8 @@ lvgl:
                               id: lite_btn_weight
                               width: 100%
                               height: 100%
-                              bg_color: 0x0D1E2B
-                              border_color: 0x2A6A82
+                              bg_color: 0x202A22
+                              border_color: 0x2F6B3D
                               border_width: 1
                               radius: 5
                               shadow_width: 0
@@ -623,14 +623,14 @@ lvgl:
                                     align: CENTER
                                     text: "Quick Weight"
                                     text_font: lite_16
-                                    text_color: 0x4ECDC4
+                                    text_color: 0x00C64D
                                     text_align: CENTER
                           - button:
                               id: lite_btn_add
                               width: 100%
                               height: 100%
-                              bg_color: 0x0D2B14
-                              border_color: 0x4CAF50
+                              bg_color: 0x1E2A20
+                              border_color: 0x00AE42
                               border_width: 2
                               radius: 6
                               shadow_width: 0
@@ -643,14 +643,14 @@ lvgl:
                                     align: CENTER
                                     text: "Add to Inventory"
                                     text_font: lite_16
-                                    text_color: 0x4CAF50
+                                    text_color: 0x00AE42
                           - obj:
                               id: lite_assign_banner
                               width: 100%
                               height: 100%
-                              bg_color: 0x1A3520
+                              bg_color: 0x223326
                               bg_opa: COVER
-                              border_color: 0x4CAF50
+                              border_color: 0x00AE42
                               border_width: 1
                               radius: 6
                               pad_all: 2
@@ -664,7 +664,7 @@ lvgl:
                                     width: 100%
                                     text: ""
                                     text_font: lite_16
-                                    text_color: 0x4CAF50
+                                    text_color: 0x00AE42
                                     text_align: CENTER
                                     long_mode: WRAP
 
@@ -675,7 +675,7 @@ lvgl:
                   id: lite_settings
                   width: 100%
                   height: 100%
-                  bg_color: 0x12121A
+                  bg_color: 0x1A1A1A
                   bg_opa: COVER
                   border_width: 0
                   radius: 0
@@ -705,7 +705,7 @@ lvgl:
                               flex_grow: 1
                               text: "Settings"
                               text_font: lite_20
-                              text_color: 0x7B9EFF
+                              text_color: 0x00C64D
                           - button:
                               id: lite_btn_settings_close
                               width: 36
@@ -719,7 +719,7 @@ lvgl:
                                     align: CENTER
                                     text: "\U000F0156"
                                     text_font: mdi_24
-                                    text_color: 0xB0B2E0
+                                    text_color: 0xA0A0A0
 
                     - obj:
                         id: lite_settings_body
@@ -738,7 +738,7 @@ lvgl:
                           width: 4
                           pad_right: 3
                           radius: 2
-                          bg_color: 0x454572
+                          bg_color: 0x3D3D3D
                           bg_opa: COVER
                         layout:
                           type: flex
@@ -766,7 +766,7 @@ lvgl:
                                     flex_grow: 1
                                     height: 100%
                                     styles: sty_card
-                                    border_color: 0x454572
+                                    border_color: 0x3D3D3D
                                     border_width: 1
                                     pad_all: 4
                                     shadow_width: 0
@@ -787,18 +787,18 @@ lvgl:
                                             bambuddy->set_selected_printer(nx);
                                         - script.execute: lite_refresh
                                     widgets:
-                                      - label: {id: lite_printer_icon, text: "\U000F042B", text_font: mdi_30, text_color: 0x9A9AC0}
-                                      - label: {text: "Printer", text_font: lite_16, text_color: 0xDDDDEE}
+                                      - label: {id: lite_printer_icon, text: "\U000F042B", text_font: mdi_30, text_color: 0xA0A0A0}
+                                      - label: {text: "Printer", text_font: lite_16, text_color: 0xF5F5F5}
                                       - label: {id: lite_printer_name, width: 100%, height: 17, text: "No printers", text_font: lite_14,
-                                                text_color: 0xD2D2E0, text_align: CENTER, long_mode: DOT}
+                                                text_color: 0xC0C0C0, text_align: CENTER, long_mode: DOT}
                                       - label: {id: lite_printer_sub, width: 100%, height: 17, text: "", text_font: lite_14,
-                                                text_color: 0xB0B2E0, text_align: CENTER}
+                                                text_color: 0xA0A0A0, text_align: CENTER}
                                 - button:
                                     id: lite_tile_plug
                                     flex_grow: 1
                                     height: 100%
                                     styles: sty_card
-                                    border_color: 0x454572
+                                    border_color: 0x3D3D3D
                                     border_width: 1
                                     pad_all: 4
                                     shadow_width: 0
@@ -817,10 +817,10 @@ lvgl:
                                               bambuddy->toggle_power_plug();
                                         - script.execute: lite_refresh
                                     widgets:
-                                      - label: {id: lite_plug_icon, text: "\U000F06A5", text_font: mdi_30, text_color: 0x9A9AC0}
-                                      - label: {text: "Power", text_font: lite_16, text_color: 0xDDDDEE}
+                                      - label: {id: lite_plug_icon, text: "\U000F06A5", text_font: mdi_30, text_color: 0xA0A0A0}
+                                      - label: {text: "Power", text_font: lite_16, text_color: 0xF5F5F5}
                                       - label: {id: lite_plug_sub, width: 100%, height: 17, text: "-", text_font: lite_14,
-                                                text_color: 0xD2D2E0, text_align: CENTER, long_mode: DOT}
+                                                text_color: 0xC0C0C0, text_align: CENTER, long_mode: DOT}
 
                           # ---- Tare | Calibrate (full UI: Scale tab buttons) ----
                           - obj:
@@ -844,7 +844,7 @@ lvgl:
                                       then:
                                         - lambda: 'bambuddy->request_tare();'
                                     widgets:
-                                      - label: {align: CENTER, text: "Tare", text_font: lite_16, text_color: 0x7BB4FF}
+                                      - label: {align: CENTER, text: "Tare", text_font: lite_16, text_color: 0xFFFFFF}
                                 - button:
                                     id: lite_btn_cal
                                     flex_grow: 1
@@ -855,7 +855,7 @@ lvgl:
                                       then:
                                         - script.execute: lite_cal_open
                                     widgets:
-                                      - label: {align: CENTER, text: "Calibrate", text_font: lite_16, text_color: 0x7BB4FF}
+                                      - label: {align: CENTER, text: "Calibrate", text_font: lite_16, text_color: 0xFFFFFF}
 
                           # ---- Brightness  [-]  ☀ 100%  [+] ----
                           - obj:
@@ -880,7 +880,7 @@ lvgl:
                                       then:
                                         - script.execute: {id: lite_brightness_step, delta: -25}
                                     widgets:
-                                      - label: {align: CENTER, text: "\U000F0374", text_font: mdi_lite_20, text_color: 0xDDDDEE}
+                                      - label: {align: CENTER, text: "\U000F0374", text_font: mdi_lite_20, text_color: 0xF5F5F5}
                                 - obj:
                                     width: SIZE_CONTENT
                                     height: SIZE_CONTENT
@@ -890,7 +890,7 @@ lvgl:
                                     layout: {type: flex, flex_flow: row, flex_align_cross: center, pad_column: 4}
                                     widgets:
                                       - label: {text: "\U000F05A8", text_font: mdi_lite_20, text_color: 0xFFB74D}
-                                      - label: {id: lite_brightness_val, text: "100%", text_font: lite_16, text_color: 0xDDDDEE}
+                                      - label: {id: lite_brightness_val, text: "100%", text_font: lite_16, text_color: 0xF5F5F5}
                                 - button:
                                     id: lite_btn_bright_up
                                     width: 44
@@ -900,7 +900,7 @@ lvgl:
                                       then:
                                         - script.execute: {id: lite_brightness_step, delta: 25}
                                     widgets:
-                                      - label: {align: CENTER, text: "\U000F0415", text_font: mdi_lite_20, text_color: 0xDDDDEE}
+                                      - label: {align: CENTER, text: "\U000F0415", text_font: mdi_lite_20, text_color: 0xF5F5F5}
 
                           # ---- Dim after  [-]  ◐ 5 min  [+] ----
                           - obj:
@@ -925,7 +925,7 @@ lvgl:
                                       then:
                                         - script.execute: {id: lite_dim_step, delta: -1}
                                     widgets:
-                                      - label: {align: CENTER, text: "\U000F0374", text_font: mdi_lite_20, text_color: 0xDDDDEE}
+                                      - label: {align: CENTER, text: "\U000F0374", text_font: mdi_lite_20, text_color: 0xF5F5F5}
                                 - obj:
                                     width: SIZE_CONTENT
                                     height: SIZE_CONTENT
@@ -934,8 +934,8 @@ lvgl:
                                     scrollable: false
                                     layout: {type: flex, flex_flow: row, flex_align_cross: center, pad_column: 4}
                                     widgets:
-                                      - label: {text: "\U000F00DD", text_font: mdi_lite_20, text_color: 0x7B9EFF}
-                                      - label: {id: lite_dim_lbl, text: "5 min", text_font: lite_16, text_color: 0xDDDDEE}
+                                      - label: {text: "\U000F00DD", text_font: mdi_lite_20, text_color: 0x00C64D}
+                                      - label: {id: lite_dim_lbl, text: "5 min", text_font: lite_16, text_color: 0xF5F5F5}
                                 - button:
                                     id: lite_btn_dim_plus
                                     width: 44
@@ -945,7 +945,7 @@ lvgl:
                                       then:
                                         - script.execute: {id: lite_dim_step, delta: 1}
                                     widgets:
-                                      - label: {align: CENTER, text: "\U000F0415", text_font: mdi_lite_20, text_color: 0xDDDDEE}
+                                      - label: {align: CENTER, text: "\U000F0415", text_font: mdi_lite_20, text_color: 0xF5F5F5}
 
                           # ---- Inactivity  [-]  zᶻ 10 min  [+] ----
                           - obj:
@@ -970,7 +970,7 @@ lvgl:
                                       then:
                                         - script.execute: {id: lite_sleep_step, delta: -5}
                                     widgets:
-                                      - label: {align: CENTER, text: "\U000F0374", text_font: mdi_lite_20, text_color: 0xDDDDEE}
+                                      - label: {align: CENTER, text: "\U000F0374", text_font: mdi_lite_20, text_color: 0xF5F5F5}
                                 - obj:
                                     width: SIZE_CONTENT
                                     height: SIZE_CONTENT
@@ -979,8 +979,8 @@ lvgl:
                                     scrollable: false
                                     layout: {type: flex, flex_flow: row, flex_align_cross: center, pad_column: 4}
                                     widgets:
-                                      - label: {text: "\U000F04B2", text_font: mdi_lite_20, text_color: 0x7B9EFF}
-                                      - label: {id: lite_sleep_lbl, text: "10 min", text_font: lite_16, text_color: 0xDDDDEE}
+                                      - label: {text: "\U000F04B2", text_font: mdi_lite_20, text_color: 0x00C64D}
+                                      - label: {id: lite_sleep_lbl, text: "10 min", text_font: lite_16, text_color: 0xF5F5F5}
                                 - button:
                                     id: lite_btn_sleep_plus
                                     width: 44
@@ -990,7 +990,7 @@ lvgl:
                                       then:
                                         - script.execute: {id: lite_sleep_step, delta: 5}
                                     widgets:
-                                      - label: {align: CENTER, text: "\U000F0415", text_font: mdi_lite_20, text_color: 0xDDDDEE}
+                                      - label: {align: CENTER, text: "\U000F0415", text_font: mdi_lite_20, text_color: 0xF5F5F5}
 
                           # ---- NFC in sleep: tap cycles Off / Slow / On ----
                           - button:
@@ -1011,8 +1011,8 @@ lvgl:
                                 then:
                                   - script.execute: lite_nfc_sleep_cycle
                               widgets:
-                                - label: {text: "NFC in sleep", text_font: lite_16, text_color: 0xDDDDEE}
-                                - label: {id: lite_nfc_sleep_lbl, text: "Slow", text_font: lite_16, text_color: 0x4ECDC4}
+                                - label: {text: "NFC in sleep", text_font: lite_16, text_color: 0xF5F5F5}
+                                - label: {id: lite_nfc_sleep_lbl, text: "Slow", text_font: lite_16, text_color: 0x00C64D}
 
                           # ---- Clear Location on AMS Load: tap toggles ----
                           - button:
@@ -1041,9 +1041,9 @@ lvgl:
                                     scrollable: false
                                     layout: {type: flex, flex_flow: column, pad_row: 0}
                                     widgets:
-                                      - label: {text: "Clear Location", text_font: lite_16, text_color: 0xDDDDEE}
-                                      - label: {text: "on AMS Load", text_font: lite_14, text_color: 0xB0B2E0}
-                                - label: {id: lite_clearloc_lbl, text: "On", text_font: lite_16, text_color: 0x4ECDC4}
+                                      - label: {text: "Clear Location", text_font: lite_16, text_color: 0xF5F5F5}
+                                      - label: {text: "on AMS Load", text_font: lite_14, text_color: 0xA0A0A0}
+                                - label: {id: lite_clearloc_lbl, text: "On", text_font: lite_16, text_color: 0x00C64D}
 
                           # ---- Connectivity (full UI: header icons) + version ----
                           - obj:
@@ -1068,14 +1068,14 @@ lvgl:
                                     scrollable: false
                                     layout: {type: flex, flex_flow: row, flex_align_cross: center, pad_column: 4}
                                     widgets:
-                                      - label: {id: lite_ic_wifi, width: 28, text: "\U000F05AA", text_font: mdi_24, text_color: 0xB0B2E0}
-                                      - label: {id: lite_ic_api, width: 28, text: "\U000F0164", text_font: mdi_24, text_color: 0xB0B2E0}
-                                      - label: {id: lite_ic_scale, width: 28, text: "\U000F0472", text_font: mdi_24, text_color: 0xB0B2E0}
+                                      - label: {id: lite_ic_wifi, width: 28, text: "\U000F05AA", text_font: mdi_24, text_color: 0xA0A0A0}
+                                      - label: {id: lite_ic_api, width: 28, text: "\U000F0164", text_font: mdi_24, text_color: 0xA0A0A0}
+                                      - label: {id: lite_ic_scale, width: 28, text: "\U000F0472", text_font: mdi_24, text_color: 0xA0A0A0}
                                 - label:
                                     id: lite_version
                                     text: ""
                                     text_font: lite_14
-                                    text_color: 0xB0B2E0
+                                    text_color: 0xA0A0A0
 
               # ================================================================
               # Spool action sheet. The full UI shows these as an action row
@@ -1100,9 +1100,9 @@ lvgl:
                         align: BOTTOM_MID
                         width: 100%
                         height: SIZE_CONTENT
-                        bg_color: 0x1A1A2C
+                        bg_color: 0x2D2D2D
                         bg_opa: COVER
-                        border_color: 0x8585B8
+                        border_color: 0x808080
                         border_width: 2
                         radius: 12
                         pad_all: 8
@@ -1116,8 +1116,8 @@ lvgl:
                               id: lite_act_write
                               width: 100%
                               height: 44
-                              bg_color: 0x0D2B14
-                              border_color: 0x4CAF50
+                              bg_color: 0x1E2A20
+                              border_color: 0x00AE42
                               border_width: 2
                               radius: 6
                               shadow_width: 0
@@ -1126,14 +1126,14 @@ lvgl:
                                 then:
                                   - script.execute: lite_ask_write
                               widgets:
-                                - label: {id: lite_act_write_lbl, align: CENTER, text: "Write Tag", text_font: lite_16, text_color: 0x4CAF50}
+                                - label: {id: lite_act_write_lbl, align: CENTER, text: "Write Tag", text_font: lite_16, text_color: 0x00AE42}
                           # Print Label: only with a label printer package
                           - button:
                               id: lite_act_print
                               width: 100%
                               height: 44
-                              bg_color: 0x1A1A2E
-                              border_color: 0x4A4A8A
+                              bg_color: 0x2D2D2D
+                              border_color: 0x4A4A4A
                               border_width: 1
                               radius: 6
                               shadow_width: 0
@@ -1147,7 +1147,7 @@ lvgl:
                                         label_printer::global_label_printer->print_spool(s.current_filament.spool_id);
                                       #endif
                               widgets:
-                                - label: {id: lite_act_print_lbl, align: CENTER, text: "Print Label", text_font: lite_16, text_color: 0xA5A5FF}
+                                - label: {id: lite_act_print_lbl, align: CENTER, text: "Print Label", text_font: lite_16, text_color: 0x00C64D}
                           - button:
                               id: lite_act_unlink
                               width: 100%
@@ -1180,8 +1180,8 @@ lvgl:
                               id: lite_act_cancel
                               width: 100%
                               height: 40
-                              bg_color: 0x1E2040
-                              border_color: 0x8585B8
+                              bg_color: 0x2D2D2D
+                              border_color: 0x808080
                               border_width: 2
                               radius: 6
                               shadow_width: 0
@@ -1189,7 +1189,7 @@ lvgl:
                                 then:
                                   - lambda: 'lv_obj_set_hidden(id(lite_actions), true);'
                               widgets:
-                                - label: {align: CENTER, text: "Cancel", text_font: lite_16, text_color: 0xDDDDEE}
+                                - label: {align: CENTER, text: "Cancel", text_font: lite_16, text_color: 0xF5F5F5}
 
               # ================================================================
               # Quick Weight popup (full UI: nfc_weight_popup)
@@ -1207,9 +1207,9 @@ lvgl:
                         align: CENTER
                         width: 100%
                         height: SIZE_CONTENT
-                        bg_color: 0x0A0A1A
+                        bg_color: 0x1A1A1A
                         bg_opa: COVER
-                        border_color: 0x2A6A82
+                        border_color: 0x2F6B3D
                         border_width: 2
                         radius: 0
                         pad_top: 12
@@ -1227,9 +1227,9 @@ lvgl:
                           - label: {width: 100%, text: "Update Spool Weight", text_font: lite_20, text_color: 0xFFFFFF,
                                     text_align: CENTER, long_mode: WRAP}
                           - label: {id: lite_wp_material, width: 100%, height: 20, text: "", text_font: lite_16,
-                                    text_color: 0xCCCCDD, text_align: CENTER, long_mode: DOT}
-                          - label: {text: "Current scale reading:", text_font: lite_14, text_color: 0x9C9CD8}
-                          - label: {id: lite_wp_weight, text: "---", text_font: lite_40, text_color: 0x4ECDC4}
+                                    text_color: 0xA0A0A0, text_align: CENTER, long_mode: DOT}
+                          - label: {text: "Current scale reading:", text_font: lite_14, text_color: 0xA0A0A0}
+                          - label: {id: lite_wp_weight, text: "---", text_font: lite_40, text_color: 0x00C64D}
                           - label: {id: lite_wp_stable, height: 17, text: "", text_font: lite_14, text_color: 0x8CC0AE}
                           # Two rows, as in the archive popup.
                           - obj:
@@ -1247,8 +1247,8 @@ lvgl:
                                     id: lite_wp_update
                                     width: 100%
                                     height: 40
-                                    bg_color: 0x0D2B14
-                                    border_color: 0x4CAF50
+                                    bg_color: 0x1E2A20
+                                    border_color: 0x00AE42
                                     border_width: 2
                                     radius: 6
                                     shadow_width: 0
@@ -1256,13 +1256,13 @@ lvgl:
                                       then:
                                         - script.execute: lite_wp_save
                                     widgets:
-                                      - label: {align: CENTER, text: "Update", text_font: lite_16, text_color: 0x4CAF50}
+                                      - label: {align: CENTER, text: "Update", text_font: lite_16, text_color: 0x00AE42}
                                 - button:
                                     id: lite_wp_cancel
                                     width: 100%
                                     height: 40
-                                    bg_color: 0x1E2040
-                                    border_color: 0x8585B8
+                                    bg_color: 0x2D2D2D
+                                    border_color: 0x808080
                                     border_width: 1
                                     radius: 6
                                     shadow_width: 0
@@ -1272,7 +1272,7 @@ lvgl:
                                             id(lite_wp_open) = 0;
                                             lv_obj_set_hidden(id(lite_weight_popup), true);
                                     widgets:
-                                      - label: {align: CENTER, text: "Cancel", text_font: lite_16, text_color: 0xD2D2E0}
+                                      - label: {align: CENTER, text: "Cancel", text_font: lite_16, text_color: 0xC0C0C0}
 
               # ================================================================
               # Archive proposal (full UI: nfc_archive_proposal_popup)
@@ -1290,7 +1290,7 @@ lvgl:
                         align: CENTER
                         width: 100%
                         height: SIZE_CONTENT
-                        bg_color: 0x0A0A1A
+                        bg_color: 0x1A1A1A
                         bg_opa: COVER
                         border_color: 0x6A3A28
                         border_width: 2
@@ -1310,8 +1310,8 @@ lvgl:
                           - label: {text: "\U000F003C", text_font: mdi_30, text_color: 0xE0A060}
                           - label: {text: "Spool Empty", text_font: lite_20, text_color: 0xFFFFFF}
                           - label: {id: lite_archive_info, width: 100%, height: 20, text: "", text_font: lite_16,
-                                    text_color: 0xCCCCDD, text_align: CENTER, long_mode: DOT}
-                          - label: {text: "Archive this spool?", text_font: lite_14, text_color: 0x9C9CD8}
+                                    text_color: 0xA0A0A0, text_align: CENTER, long_mode: DOT}
+                          - label: {text: "Archive this spool?", text_font: lite_14, text_color: 0xA0A0A0}
                           # Two rows: "Archive" and "Keep" side by side are too
                           # cramped at 172 px.
                           - obj:
@@ -1329,8 +1329,8 @@ lvgl:
                                     id: lite_archive_ok
                                     width: 100%
                                     height: 40
-                                    bg_color: 0x0D2B14
-                                    border_color: 0x4CAF50
+                                    bg_color: 0x1E2A20
+                                    border_color: 0x00AE42
                                     border_width: 2
                                     radius: 6
                                     shadow_width: 0
@@ -1341,13 +1341,13 @@ lvgl:
                                             int sid = bambuddy->snapshot().current_filament.spool_id;
                                             if (sid > 0) bambuddy->archive_spool(sid);
                                     widgets:
-                                      - label: {align: CENTER, text: "Archive", text_font: lite_16, text_color: 0x4CAF50}
+                                      - label: {align: CENTER, text: "Archive", text_font: lite_16, text_color: 0x00AE42}
                                 - button:
                                     id: lite_archive_keep
                                     width: 100%
                                     height: 40
-                                    bg_color: 0x1E2040
-                                    border_color: 0x8585B8
+                                    bg_color: 0x2D2D2D
+                                    border_color: 0x808080
                                     border_width: 1
                                     radius: 6
                                     shadow_width: 0
@@ -1357,7 +1357,7 @@ lvgl:
                                             lv_obj_set_hidden(id(lite_archive), true);
                                             bambuddy->dismiss_archive_proposal();
                                     widgets:
-                                      - label: {align: CENTER, text: "Keep", text_font: lite_16, text_color: 0xD2D2E0}
+                                      - label: {align: CENTER, text: "Keep", text_font: lite_16, text_color: 0xC0C0C0}
 
               # ================================================================
               # Confirm (full UI: confirm_modal) — used for Unlink Tag
@@ -1375,9 +1375,9 @@ lvgl:
                         align: CENTER
                         width: 100%
                         height: SIZE_CONTENT
-                        bg_color: 0x1A1A2C
+                        bg_color: 0x2D2D2D
                         bg_opa: COVER
-                        border_color: 0x8585B8
+                        border_color: 0x808080
                         border_width: 2
                         radius: 12
                         pad_all: 10
@@ -1387,9 +1387,9 @@ lvgl:
                           flex_flow: column
                           pad_row: 10
                         widgets:
-                          - label: {text: "Are you sure?", text_font: lite_20, text_color: 0x7BB4FF}
+                          - label: {text: "Are you sure?", text_font: lite_20, text_color: 0x00C64D}
                           - label: {id: lite_confirm_msg, width: 100%, text: "", text_font: lite_16,
-                                    text_color: 0xDDDDEE, long_mode: WRAP}
+                                    text_color: 0xF5F5F5, long_mode: WRAP}
                           # Two rows, as in the archive popup.
                           - obj:
                               width: 100%
@@ -1406,8 +1406,8 @@ lvgl:
                                     id: lite_confirm_cancel
                                     width: 100%
                                     height: 40
-                                    bg_color: 0x1E2040
-                                    border_color: 0x8585B8
+                                    bg_color: 0x2D2D2D
+                                    border_color: 0x808080
                                     border_width: 2
                                     radius: 6
                                     shadow_width: 0
@@ -1417,7 +1417,7 @@ lvgl:
                                             id(lite_confirm_action) = 0;
                                             lv_obj_set_hidden(id(lite_confirm), true);
                                     widgets:
-                                      - label: {align: CENTER, text: "Cancel", text_font: lite_16, text_color: 0xDDDDEE}
+                                      - label: {align: CENTER, text: "Cancel", text_font: lite_16, text_color: 0xF5F5F5}
                                 - button:
                                     id: lite_confirm_ok
                                     width: 100%
@@ -1450,9 +1450,9 @@ lvgl:
                         align: CENTER
                         width: 100%
                         height: SIZE_CONTENT
-                        bg_color: 0x1A1A2C
+                        bg_color: 0x2D2D2D
                         bg_opa: COVER
-                        border_color: 0x8585B8
+                        border_color: 0x808080
                         border_width: 2
                         radius: 12
                         pad_all: 6
@@ -1464,10 +1464,10 @@ lvgl:
                           flex_align_track: center
                           pad_row: 5
                         widgets:
-                          - label: {text: "Calibrate Scale", text_font: lite_20, text_color: 0x7BB4FF}
+                          - label: {text: "Calibrate Scale", text_font: lite_20, text_color: 0x00C64D}
                           - label: {width: 100%, text: "Place known weight on scale, then confirm.", text_font: lite_14,
-                                    text_color: 0xD2D2E0, text_align: CENTER, long_mode: WRAP}
-                          - label: {id: lite_cal_weight, text: "100 g", text_font: lite_28, text_color: 0x7BB4FF}
+                                    text_color: 0xC0C0C0, text_align: CENTER, long_mode: WRAP}
+                          - label: {id: lite_cal_weight, text: "100 g", text_font: lite_28, text_color: 0x00C64D}
                           - obj:
                               width: 100%
                               height: 38
@@ -1480,26 +1480,26 @@ lvgl:
                                     id: lite_btn_cal_m1
                                     flex_grow: 1
                                     height: 100%
-                                    bg_color: 0x252540
-                                    border_color: 0x8585B8
+                                    bg_color: 0x333333
+                                    border_color: 0x808080
                                     border_width: 1
                                     radius: 6
                                     shadow_width: 0
                                     on_click: {then: [{script.execute: {id: lite_cal_step, delta: -1}}]}
                                     widgets:
-                                      - label: {align: CENTER, text: "-1", text_font: lite_16, text_color: 0xDDDDEE}
+                                      - label: {align: CENTER, text: "-1", text_font: lite_16, text_color: 0xF5F5F5}
                                 - button:
                                     id: lite_btn_cal_p1
                                     flex_grow: 1
                                     height: 100%
-                                    bg_color: 0x252540
-                                    border_color: 0x8585B8
+                                    bg_color: 0x333333
+                                    border_color: 0x808080
                                     border_width: 1
                                     radius: 6
                                     shadow_width: 0
                                     on_click: {then: [{script.execute: {id: lite_cal_step, delta: 1}}]}
                                     widgets:
-                                      - label: {align: CENTER, text: "+1", text_font: lite_16, text_color: 0xDDDDEE}
+                                      - label: {align: CENTER, text: "+1", text_font: lite_16, text_color: 0xF5F5F5}
                           - obj:
                               width: 100%
                               height: 38
@@ -1512,26 +1512,26 @@ lvgl:
                                     id: lite_btn_cal_m10
                                     flex_grow: 1
                                     height: 100%
-                                    bg_color: 0x252540
-                                    border_color: 0x8585B8
+                                    bg_color: 0x333333
+                                    border_color: 0x808080
                                     border_width: 1
                                     radius: 6
                                     shadow_width: 0
                                     on_click: {then: [{script.execute: {id: lite_cal_step, delta: -10}}]}
                                     widgets:
-                                      - label: {align: CENTER, text: "-10", text_font: lite_16, text_color: 0xDDDDEE}
+                                      - label: {align: CENTER, text: "-10", text_font: lite_16, text_color: 0xF5F5F5}
                                 - button:
                                     id: lite_btn_cal_p10
                                     flex_grow: 1
                                     height: 100%
-                                    bg_color: 0x252540
-                                    border_color: 0x8585B8
+                                    bg_color: 0x333333
+                                    border_color: 0x808080
                                     border_width: 1
                                     radius: 6
                                     shadow_width: 0
                                     on_click: {then: [{script.execute: {id: lite_cal_step, delta: 10}}]}
                                     widgets:
-                                      - label: {align: CENTER, text: "+10", text_font: lite_16, text_color: 0xDDDDEE}
+                                      - label: {align: CENTER, text: "+10", text_font: lite_16, text_color: 0xF5F5F5}
                           - obj:
                               width: 100%
                               height: 38
@@ -1544,32 +1544,32 @@ lvgl:
                                     id: lite_btn_cal_m100
                                     flex_grow: 1
                                     height: 100%
-                                    bg_color: 0x252540
-                                    border_color: 0x8585B8
+                                    bg_color: 0x333333
+                                    border_color: 0x808080
                                     border_width: 1
                                     radius: 6
                                     shadow_width: 0
                                     on_click: {then: [{script.execute: {id: lite_cal_step, delta: -100}}]}
                                     widgets:
-                                      - label: {align: CENTER, text: "-100", text_font: lite_16, text_color: 0xDDDDEE}
+                                      - label: {align: CENTER, text: "-100", text_font: lite_16, text_color: 0xF5F5F5}
                                 - button:
                                     id: lite_btn_cal_p100
                                     flex_grow: 1
                                     height: 100%
-                                    bg_color: 0x252540
-                                    border_color: 0x8585B8
+                                    bg_color: 0x333333
+                                    border_color: 0x808080
                                     border_width: 1
                                     radius: 6
                                     shadow_width: 0
                                     on_click: {then: [{script.execute: {id: lite_cal_step, delta: 100}}]}
                                     widgets:
-                                      - label: {align: CENTER, text: "+100", text_font: lite_16, text_color: 0xDDDDEE}
+                                      - label: {align: CENTER, text: "+100", text_font: lite_16, text_color: 0xF5F5F5}
                           - obj:
                               width: 100%
                               height: 1
                               pad_all: 0
                               border_width: 0
-                              bg_color: 0x454572
+                              bg_color: 0x3D3D3D
                               bg_opa: COVER
                               clickable: false
                           - obj:
@@ -1598,8 +1598,8 @@ lvgl:
                                     id: lite_btn_cal_go
                                     flex_grow: 1
                                     height: 100%
-                                    bg_color: 0x1E2040
-                                    border_color: 0x4ECDC4
+                                    bg_color: 0x2D2D2D
+                                    border_color: 0x00C64D
                                     border_width: 2
                                     radius: 6
                                     shadow_width: 0
@@ -1609,7 +1609,7 @@ lvgl:
                                             lv_obj_set_hidden(id(lite_cal), true);
                                             bambuddy->request_calibration(id(cal_ref_weight));
                                     widgets:
-                                      - label: {align: CENTER, text: "Calibrate", text_font: lite_16, text_color: 0x4ECDC4}
+                                      - label: {align: CENTER, text: "Calibrate", text_font: lite_16, text_color: 0x00C64D}
 
               # ================================================================
               # Build plate clear (full UI: plate_clear_popup)
@@ -1627,9 +1627,9 @@ lvgl:
                         align: CENTER
                         width: 100%
                         height: SIZE_CONTENT
-                        bg_color: 0x1B5E20
+                        bg_color: 0x007A2E
                         bg_opa: COVER
-                        border_color: 0x4CAF50
+                        border_color: 0x00AE42
                         border_width: 3
                         radius: 16
                         pad_left: 8
@@ -1664,8 +1664,8 @@ lvgl:
                                     id: lite_plate_discard
                                     flex_grow: 1
                                     height: 100%
-                                    bg_color: 0x0F3D14
-                                    border_color: 0xA5D6A7
+                                    bg_color: 0x1E2A20
+                                    border_color: 0x7ED694
                                     border_width: 2
                                     radius: 6
                                     shadow_width: 0
@@ -1694,7 +1694,7 @@ lvgl:
                                             lv_obj_set_hidden(id(lite_plate), true);
                                             bambuddy->confirm_plate_cleared();
                                     widgets:
-                                      - label: {align: CENTER, text: "Confirm", text_font: lite_16, text_color: 0x1B5E20}
+                                      - label: {align: CENTER, text: "Confirm", text_font: lite_16, text_color: 0x007A2E}
 
               # ================================================================
               # Wake guard (topmost) — absorbs the first touch while dimmed or

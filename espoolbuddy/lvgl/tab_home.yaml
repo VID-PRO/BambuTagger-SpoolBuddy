@@ -1,0 +1,438 @@
+# ============================================================================
+# CONTENT: HOME (dashboard)
+#
+# The SpoolBuddy Pi kiosk's Dashboard: a stats bar (Spools / Materials /
+# Brands), a device panel on the left (connection, live scale weight, NFC
+# status, printer badges, amber plate-clear pill) and a current-spool card on
+# the right that mirrors the Pi's states:
+#   offline -> "Ready to scan" -> known spool (material, colour, remaining
+#   grams + fill bar, location) -> "New tag detected" (UID + scale weight).
+#
+# app.yaml's ui_refresh fills the labels from the snapshot every tick and
+# toggles the four right-hand state panels; the printer badges are built by
+# the render_home_printers script.
+# ============================================================================
+obj:
+  id: content_home
+  width: 100%
+  height: 100%
+  styles: sty_panel
+  scrollbar_mode: "OFF"
+  hidden: true
+  pad_all: 0
+  layout:
+    type: flex
+    flex_flow: column
+    pad_row: 0
+  widgets:
+    # ---- Stats bar: Spools / Materials / Brands ----
+    - obj:
+        width: 100%
+        height: 62
+        bg_opa: TRANSP
+        border_width: 0
+        pad_all: 0
+        pad_left: 10
+        pad_right: 10
+        pad_top: 8
+        pad_bottom: 6
+        scrollbar_mode: "OFF"
+        layout:
+          type: flex
+          flex_flow: row
+          flex_align_cross: center
+          flex_align_track: center
+          pad_column: 8
+        widgets:
+          - obj:
+              flex_grow: 1
+              height: 100%
+              styles: sty_card
+              # The number label is trimmed to 20 px (drops the blank descender
+              # row) and the caption is pulled up 2 px (translate_y: -2), so
+              # the visible ink sits ~2 px apart and centred in the card.
+              scrollbar_mode: "OFF"
+              layout:
+                type: flex
+                flex_flow: column
+                flex_align_main: center
+                flex_align_cross: center
+                flex_align_track: center
+              widgets:
+                - label:
+                    id: home_stat_spools
+                    width: 100%
+                    height: 20
+                    text: "0"
+                    text_font: roboto_20
+                    text_color: 0xF5F5F5
+                    text_align: CENTER
+                - label:
+                    width: 100%
+                    translate_y: -2
+                    text: "Spools"
+                    text_font: roboto_12
+                    text_color: 0xA0A0A0
+                    text_align: CENTER
+          - obj:
+              flex_grow: 1
+              height: 100%
+              styles: sty_card
+              scrollbar_mode: "OFF"
+              layout:
+                type: flex
+                flex_flow: column
+                flex_align_main: center
+                flex_align_cross: center
+                flex_align_track: center
+              widgets:
+                - label:
+                    id: home_stat_mats
+                    width: 100%
+                    height: 20
+                    text: "0"
+                    text_font: roboto_20
+                    text_color: 0xF5F5F5
+                    text_align: CENTER
+                - label:
+                    width: 100%
+                    translate_y: -2
+                    text: "Materials"
+                    text_font: roboto_12
+                    text_color: 0xA0A0A0
+                    text_align: CENTER
+          - obj:
+              flex_grow: 1
+              height: 100%
+              styles: sty_card
+              scrollbar_mode: "OFF"
+              layout:
+                type: flex
+                flex_flow: column
+                flex_align_main: center
+                flex_align_cross: center
+                flex_align_track: center
+              widgets:
+                - label:
+                    id: home_stat_brands
+                    width: 100%
+                    height: 20
+                    text: "0"
+                    text_font: roboto_20
+                    text_color: 0xF5F5F5
+                    text_align: CENTER
+                - label:
+                    width: 100%
+                    translate_y: -2
+                    text: "Brands"
+                    text_font: roboto_12
+                    text_color: 0xA0A0A0
+                    text_align: CENTER
+
+    # ---- Main row: device panel (left) + current spool (right) ----
+    - obj:
+        width: 100%
+        flex_grow: 1
+        bg_opa: TRANSP
+        border_width: 0
+        pad_all: 0
+        pad_left: 10
+        pad_right: 10
+        pad_bottom: 8
+        scrollbar_mode: "OFF"
+        layout:
+          type: flex
+          flex_flow: row
+          flex_align_cross: center
+          flex_align_track: center
+          pad_column: 10
+        widgets:
+          # ======== LEFT: device panel ========
+          - obj:
+              flex_grow: 1
+              height: 100%
+              bg_opa: TRANSP
+              border_width: 0
+              pad_all: 0
+              scrollbar_mode: "OFF"
+              layout:
+                type: flex
+                flex_flow: column
+                pad_row: 8
+              widgets:
+                # Device card: connection, scale weight, NFC status
+                - obj:
+                    width: 100%
+                    height: SIZE_CONTENT
+                    styles: sty_card
+                    pad_all: 10
+                    scrollbar_mode: "OFF"
+                    layout:
+                      type: flex
+                      flex_flow: column
+                      pad_row: 6
+                    widgets:
+                      - obj:
+                          width: 100%
+                          height: SIZE_CONTENT
+                          bg_opa: TRANSP
+                          border_width: 0
+                          pad_all: 0
+                          scrollbar_mode: "OFF"
+                          layout:
+                            type: flex
+                            flex_flow: row
+                            flex_align_cross: center
+                            flex_align_track: center
+                            pad_column: 8
+                          widgets:
+                            - obj: {id: home_conn_dot, width: 10, height: 10, radius: 5, bg_color: 0x808080, bg_opa: COVER, border_width: 0, scrollbar_mode: "OFF"}
+                            - label: {id: home_conn, text: "Connecting...", text_font: roboto_16, text_color: 0xA0A0A0}
+                      - obj:
+                          width: 100%
+                          height: SIZE_CONTENT
+                          bg_opa: TRANSP
+                          border_width: 0
+                          pad_all: 0
+                          scrollbar_mode: "OFF"
+                          layout: {type: flex, flex_flow: row}
+                          widgets:
+                            - label: {width: 120, text: "Scale weight", text_font: roboto_12, text_color: 0xA0A0A0}
+                            - label: {id: home_weight, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT}
+                      - obj:
+                          width: 100%
+                          height: SIZE_CONTENT
+                          bg_opa: TRANSP
+                          border_width: 0
+                          pad_all: 0
+                          scrollbar_mode: "OFF"
+                          layout: {type: flex, flex_flow: row}
+                          widgets:
+                            - label: {width: 120, text: "NFC", text_font: roboto_12, text_color: 0xA0A0A0}
+                            - label: {id: home_nfc, flex_grow: 1, text: "No tag", text_font: roboto_16, text_color: 0xA0A0A0, text_align: RIGHT}
+                # Printer badges (rebuilt by render_home_printers)
+                - obj:
+                    id: home_printers
+                    width: 100%
+                    height: SIZE_CONTENT
+                    bg_opa: TRANSP
+                    border_width: 0
+                    pad_all: 0
+                    scrollbar_mode: "OFF"
+                    layout:
+                      type: flex
+                      flex_flow: row_wrap
+                      pad_column: 6
+                      pad_row: 4
+                    widgets: []
+                # Plate-ready pill: amber "Clear plate" pill while a finished
+                # print waits for the build plate to be cleared (Pi dashboard
+                # behaviour, tap confirms the clear directly).
+                - button:
+                    id: home_plate_pill
+                    width: 100%
+                    height: 32
+                    hidden: true
+                    bg_color: 0xE0A030
+                    bg_opa: COVER
+                    border_width: 0
+                    radius: 8
+                    scrollbar_mode: "OFF"
+                    on_click:
+                      then:
+                        - lambda: bambuddy->confirm_plate_cleared();
+                    widgets:
+                      - label:
+                          id: home_plate_pill_lbl
+                          width: 100%
+                          align: CENTER
+                          text: "Clear build plate"
+                          text_font: roboto_12
+                          text_color: 0x1A1A1A
+                          text_align: CENTER
+                          long_mode: DOT
+
+          # ======== RIGHT: current spool card ========
+          - obj:
+              flex_grow: 1
+              height: 100%
+              styles: sty_card
+              pad_all: 12
+              scrollbar_mode: "OFF"
+              layout:
+                type: flex
+                flex_flow: column
+                flex_align_main: center
+                flex_align_cross: center
+                flex_align_track: center
+                pad_row: 8
+              widgets:
+                # State: backend offline
+                - obj:
+                    id: home_state_offline
+                    hidden: true
+                    width: 100%
+                    height: SIZE_CONTENT
+                    bg_opa: TRANSP
+                    border_width: 0
+                    pad_all: 0
+                    scrollbar_mode: "OFF"
+                    layout:
+                      type: flex
+                      flex_flow: column
+                      flex_align_cross: center
+                      flex_align_track: center
+                      pad_row: 6
+                    widgets:
+                      - label:
+                          width: 100%
+                          text: "Device Offline"
+                          text_font: roboto_20
+                          text_color: 0xF44336
+                          text_align: CENTER
+                      - label:
+                          width: 100%
+                          text: "Connect the console to the Bambuddy backend."
+                          text_font: roboto_12
+                          text_color: 0xA0A0A0
+                          text_align: CENTER
+                          long_mode: WRAP
+                # State: idle, ready to scan
+                - obj:
+                    id: home_state_ready
+                    width: 100%
+                    height: SIZE_CONTENT
+                    bg_opa: TRANSP
+                    border_width: 0
+                    pad_all: 0
+                    scrollbar_mode: "OFF"
+                    layout:
+                      type: flex
+                      flex_flow: column
+                      flex_align_cross: center
+                      flex_align_track: center
+                      pad_row: 6
+                    widgets:
+                      - label:
+                          width: 100%
+                          text: "Ready to scan"
+                          text_font: roboto_20
+                          text_color: 0x00C64D
+                          text_align: CENTER
+                      - label:
+                          width: 100%
+                          text: "Place a spool on the scale to identify it. NFC tag will be read automatically."
+                          text_font: roboto_12
+                          text_color: 0xA0A0A0
+                          text_align: CENTER
+                          long_mode: WRAP
+                # State: known spool detected
+                - obj:
+                    id: home_state_known
+                    hidden: true
+                    width: 100%
+                    height: SIZE_CONTENT
+                    bg_opa: TRANSP
+                    border_width: 0
+                    pad_all: 0
+                    scrollbar_mode: "OFF"
+                    layout:
+                      type: flex
+                      flex_flow: column
+                      pad_row: 6
+                    widgets:
+                      - obj:
+                          width: 100%
+                          height: SIZE_CONTENT
+                          bg_opa: TRANSP
+                          border_width: 0
+                          pad_all: 0
+                          scrollbar_mode: "OFF"
+                          layout:
+                            type: flex
+                            flex_flow: row
+                            flex_align_cross: center
+                            flex_align_track: center
+                            pad_column: 8
+                          widgets:
+                            - obj: {id: home_spool_dot, width: 18, height: 18, radius: 9, bg_color: 0x3D3D3D, bg_opa: COVER, border_width: 0, scrollbar_mode: "OFF"}
+                            - label: {id: home_spool_mat, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
+                      - label:
+                          id: home_spool_sub
+                          width: 100%
+                          text: ""
+                          text_font: roboto_12
+                          text_color: 0xA0A0A0
+                          long_mode: DOT
+                      - label:
+                          id: home_spool_weight
+                          width: 100%
+                          text: ""
+                          text_font: roboto_28
+                          text_color: 0xF5F5F5
+                          text_align: CENTER
+                      - obj:
+                          width: 100%
+                          height: 10
+                          bg_color: 0x3D3D3D
+                          bg_opa: COVER
+                          border_width: 0
+                          radius: 5
+                          pad_all: 0
+                          scrollbar_mode: "OFF"
+                          widgets:
+                            - obj:
+                                id: home_spool_fill
+                                width: 0
+                                height: 10
+                                bg_color: 0x22C55E
+                                bg_opa: COVER
+                                border_width: 0
+                                radius: 5
+                                pad_all: 0
+                                scrollbar_mode: "OFF"
+                                align: LEFT_MID
+                      - label:
+                          id: home_spool_detail
+                          width: 100%
+                          text: ""
+                          text_font: roboto_12
+                          text_color: 0xA0A0A0
+                          text_align: CENTER
+                # State: unknown / new tag detected
+                - obj:
+                    id: home_state_newtag
+                    hidden: true
+                    width: 100%
+                    height: SIZE_CONTENT
+                    bg_opa: TRANSP
+                    border_width: 0
+                    pad_all: 0
+                    scrollbar_mode: "OFF"
+                    layout:
+                      type: flex
+                      flex_flow: column
+                      flex_align_cross: center
+                      flex_align_track: center
+                      pad_row: 6
+                    widgets:
+                      - label:
+                          width: 100%
+                          text: "New tag detected"
+                          text_font: roboto_20
+                          text_color: 0xE0A030
+                          text_align: CENTER
+                      - label:
+                          id: home_newtag_uid
+                          width: 100%
+                          text: ""
+                          text_font: roboto_12
+                          text_color: 0xF5F5F5
+                          text_align: CENTER
+                      - label:
+                          id: home_newtag_weight
+                          width: 100%
+                          text: ""
+                          text_font: roboto_12
+                          text_color: 0xA0A0A0
+                          text_align: CENTER

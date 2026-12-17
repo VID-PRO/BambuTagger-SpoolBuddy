@@ -3,7 +3,7 @@ substitutions:
   # entry-point YAML pins for external_components and packages, so the console
   # configs validate without a local checkout. ESPHome caches each download
   # under .esphome/image/ and revalidates it with an ETag.
-  espoolbuddy_images: https://raw.githubusercontent.com/CSchlipp/espoolbuddy/${espoolbuddy_ref}/espoolbuddy/images
+  espoolbuddy_images: https://raw.githubusercontent.com/VID-PRO/BambuTagger-SpoolBuddy/${espoolbuddy_ref}/espoolbuddy/images
 
 # ============================================================================
 # Images — 3D-printing icon set. Spools are drawn
@@ -119,6 +119,14 @@ image:
     type: grayscale
     transparency: alpha_channel
     resize: 80x80
+  # Brand logo (Logo/klein.png, 313x64 source), shown top-left in the header
+  # in place of the old "EspoolBuddy" text label.
+  - platform: file
+    file: ${espoolbuddy_images}/logo_small.png
+    id: img_logo_small
+    type: RGB565
+    transparency: alpha_channel
+    resize: 137x28
   # Tag format icons — 24×24 white-on-transparent grayscale PNGs
   - platform: file
     file: ${espoolbuddy_images}/icon_bambu.png
@@ -191,6 +199,7 @@ font:
     bpp: 4
     glyphs:
       - "\U000F0472"   # scale  (Scale tab)
+      - "\U000F02DC"   # home   (Homepage tab)
       - "\U000F0396"   # nfc    (NFC tab)
       - "\U000F0493"   # cog    (Settings tab)
       - "\U000F003C"   # archive (empty-spool popup)

@@ -28,13 +28,13 @@ obj:
           - label:
               text: "\U000F0396"
               text_font: mdi_48
-              text_color: 0x454572
+              text_color: 0x3D3D3D
           - label:
               id: nfc_waiting_text
               width: 100%
               text: "Place spool tag on reader"
               text_font: roboto_20
-              text_color: 0x8585B8
+              text_color: 0x808080
               text_align: CENTER
 
     # spool detail group
@@ -102,8 +102,8 @@ obj:
                           pad_all: 0
                           scrollbar_mode: "OFF"
                           widgets:
-                            - image: {id: nfc_spool_fill, src: img_spool_fill_lg, align: CENTER, image_recolor: 0x6666AA, image_recolor_opa: COVER}
-                            - obj: {id: nfc_spool_hub, align: CENTER, width: 30, height: 30, radius: 15, bg_color: 0x12121A, bg_opa: COVER, border_width: 1, border_color: 0x555577, pad_all: 0, scrollbar_mode: "OFF"}
+                            - image: {id: nfc_spool_fill, src: img_spool_fill_lg, align: CENTER, image_recolor: 0x808080, image_recolor_opa: COVER}
+                            - obj: {id: nfc_spool_hub, align: CENTER, width: 30, height: 30, radius: 15, bg_color: 0x1A1A1A, bg_opa: COVER, border_width: 1, border_color: 0x4A4A4A, pad_all: 0, scrollbar_mode: "OFF"}
                             - image: {id: nfc_spool_shine, src: img_spool_shine_lg, align: CENTER}
                       # ---- Storage location badge — shown only when the spool
                       # has one assigned (fi.storage_location non-empty).
@@ -147,7 +147,7 @@ obj:
                     height: 24
                     text: ""
                     text_font: roboto_20
-                    text_color: 0xDDDDEE
+                    text_color: 0xF5F5F5
                     text_align: CENTER
                     long_mode: DOT
                 # ---- Remaining weight ----
@@ -157,14 +157,14 @@ obj:
                     height: 22
                     text: ""
                     text_font: roboto_16
-                    text_color: 0xCCCCDD
+                    text_color: 0xA0A0A0
                     text_align: CENTER
                 # ---- Filament remaining progress bar ----
                 - obj:
                     id: nfc_progress_track
                     width: 70%
                     height: 5
-                    bg_color: 0x2A2A45
+                    bg_color: 0x3D3D3D
                     bg_opa: COVER
                     border_width: 0
                     radius: 2
@@ -178,13 +178,13 @@ obj:
                           y: 0
                           width: 0
                           height: 5
-                          bg_color: 0x22C55E
+                          bg_color: 0x00AE42
                           bg_opa: COVER
                           border_width: 0
                           radius: 2
                           scrollbar_mode: "OFF"
           # ---- Spool ID — small, top-right ----
-          - label: {id: nfc_spoolid, x: -4, y: 94, width: 76, height: 16, text: "", text_font: roboto_12, text_color: 0x777799, text_align: RIGHT, align: TOP_RIGHT}
+          - label: {id: nfc_spoolid, x: -4, y: 94, width: 76, height: 16, text: "", text_font: roboto_12, text_color: 0x808080, text_align: RIGHT, align: TOP_RIGHT}
           # TTL countdown — shown while auto-assign is pending
           - label:
               id: nfc_ttl
@@ -210,7 +210,7 @@ obj:
               align: TOP_LEFT
               width: SIZE_CONTENT
               height: 32
-              bg_color: 0x12121A
+              bg_color: 0x1A1A1A
               bg_opa: TRANSP
               border_width: 0
               radius: 16
@@ -232,7 +232,7 @@ obj:
                 - image: {id: nfc_icon_opentag3d, src: img_icon_opentag3d, hidden: true}
                 - image: {id: nfc_icon_nfc, src: img_icon_nfc, hidden: true}
                 - label: {id: nfc_tag_chip_lbl, text: "", text_font: roboto_16, pad_top: 2, hidden: true}
-                - label: {id: nfc_tag_chip_more, text: "\U000F0142", text_font: mdi_24, text_color: 0x777799, hidden: true}
+                - label: {id: nfc_tag_chip_more, text: "\U000F0142", text_font: mdi_24, text_color: 0x808080, hidden: true}
 
           # ---- Action row: Quick Weight | Discard ----
           # Flex row, bottom of the panel. Buttons stretch to share the
@@ -261,8 +261,8 @@ obj:
                     id: btn_nfc_weight
                     flex_grow: 1
                     height: 50
-                    bg_color: 0x0D1E2B
-                    border_color: 0x2A6A82
+                    bg_color: 0x202A22
+                    border_color: 0x2F6B3D
                     border_width: 1
                     radius: 5
                     scrollbar_mode: "OFF"
@@ -304,7 +304,7 @@ obj:
                           width: 100%
                           text: "Quick Weight"
                           text_font: roboto_16
-                          text_color: 0x4ECDC4
+                          text_color: 0x00C64D
                           text_align: CENTER
                           align: CENTER
                 # ---- Print Label (only with the espoolbuddy/label_printer_m220.yaml package) ----
@@ -312,8 +312,8 @@ obj:
                     id: btn_nfc_print
                     flex_grow: 1
                     height: 50
-                    bg_color: 0x1A1A2E
-                    border_color: 0x4A4A8A
+                    bg_color: 0x2D2D2D
+                    border_color: 0x4A4A4A
                     border_width: 1
                     radius: 5
                     scrollbar_mode: "OFF"
@@ -332,7 +332,7 @@ obj:
                           width: 100%
                           text: "Print Label"
                           text_font: roboto_16
-                          text_color: 0xA5A5FF
+                          text_color: 0x00C64D
                           text_align: CENTER
                           align: CENTER
                 # ---- Pending load note (bambuddy#3756): a slot loading, or why
@@ -403,9 +403,9 @@ obj:
               y: -6
               width: 100%
               height: 50
-              bg_color: 0x1A3520
+              bg_color: 0x223326
               bg_opa: COVER
-              border_color: 0x4CAF50
+              border_color: 0x00AE42
               border_width: 1
               border_opa: COVER
               radius: 6
@@ -418,7 +418,7 @@ obj:
                     width: 100%
                     text: ""
                     text_font: roboto_16
-                    text_color: 0x4CAF50
+                    text_color: 0x00AE42
                     text_align: CENTER
                     align: CENTER
 
@@ -428,9 +428,9 @@ obj:
               align: CENTER
               width: 90%
               height: SIZE_CONTENT
-              bg_color: 0x0A0A1A
+              bg_color: 0x1A1A1A
               bg_opa: COVER
-              border_color: 0x2A6A82
+              border_color: 0x2F6B3D
               border_width: 2
               radius: 0
               pad_all: 0
@@ -457,7 +457,7 @@ obj:
                     height: 20
                     text: ""
                     text_font: roboto_16
-                    text_color: 0xCCCCDD
+                    text_color: 0xA0A0A0
                     text_align: CENTER
                     long_mode: DOT
                 - label:
@@ -465,7 +465,7 @@ obj:
                     height: 16
                     text: "Current scale reading:"
                     text_font: roboto_12
-                    text_color: 0x6666AA
+                    text_color: 0x808080
                     text_align: CENTER
                 - label:
                     id: nfc_wp_weight
@@ -473,7 +473,7 @@ obj:
                     height: 52
                     text: "---"
                     text_font: roboto_40
-                    text_color: 0x4ECDC4
+                    text_color: 0x00C64D
                     text_align: CENTER
                 - label:
                     id: nfc_wp_stable
@@ -501,8 +501,8 @@ obj:
                           id: btn_nfc_wp_update
                           flex_grow: 1
                           height: 34
-                          bg_color: 0x0D2B14
-                          border_color: 0x4CAF50
+                          bg_color: 0x1E2A20
+                          border_color: 0x00AE42
                           border_width: 2
                           radius: 6
                           scrollbar_mode: "OFF"
@@ -518,13 +518,13 @@ obj:
                                   id(nfc_weight_popup_open) = 0;
                                   lv_obj_set_hidden(id(nfc_weight_popup), true);
                           widgets:
-                            - label: {text: "Update", text_font: roboto_16, text_color: 0x4CAF50, align: CENTER}
+                            - label: {text: "Update", text_font: roboto_16, text_color: 0x00AE42, align: CENTER}
                       - button:
                           id: btn_nfc_wp_cancel
                           flex_grow: 1
                           height: 34
-                          bg_color: 0x1E2040
-                          border_color: 0x8585B8
+                          bg_color: 0x2D2D2D
+                          border_color: 0x808080
                           border_width: 1
                           radius: 6
                           scrollbar_mode: "OFF"
@@ -534,7 +534,7 @@ obj:
                                   id(nfc_weight_popup_open) = 0;
                                   lv_obj_set_hidden(id(nfc_weight_popup), true);
                           widgets:
-                            - label: {text: "Cancel", text_font: roboto_16, text_color: 0xBBBBCC, align: CENTER}
+                            - label: {text: "Cancel", text_font: roboto_16, text_color: 0xA0A0A0, align: CENTER}
 
           # ---- Archive proposal popup — shown after Quick Weight records 0g remaining ----
           - obj:
@@ -542,7 +542,7 @@ obj:
               align: CENTER
               width: 90%
               height: 100%
-              bg_color: 0x0A0A1A
+              bg_color: 0x1A1A1A
               bg_opa: COVER
               border_color: 0x6A3A28
               border_width: 2
@@ -577,7 +577,7 @@ obj:
                     height: 20
                     text: ""
                     text_font: roboto_16
-                    text_color: 0xCCCCDD
+                    text_color: 0xA0A0A0
                     text_align: CENTER
                     long_mode: DOT
                 - label:
@@ -585,7 +585,7 @@ obj:
                     height: 16
                     text: "Archive this spool?"
                     text_font: roboto_12
-                    text_color: 0x6666AA
+                    text_color: 0x808080
                     text_align: CENTER
                 - obj:
                     width: 100%
@@ -604,8 +604,8 @@ obj:
                       - button:
                           flex_grow: 1
                           height: 40
-                          bg_color: 0x0D2B14
-                          border_color: 0x4CAF50
+                          bg_color: 0x1E2A20
+                          border_color: 0x00AE42
                           border_width: 2
                           radius: 6
                           scrollbar_mode: "OFF"
@@ -617,12 +617,12 @@ obj:
                                   lv_obj_set_hidden(id(nfc_archive_proposal_popup), true);
                                   if (sid > 0) bambuddy->archive_spool(sid);
                           widgets:
-                            - label: {text: "Archive", text_font: roboto_16, text_color: 0x4CAF50, align: CENTER}
+                            - label: {text: "Archive", text_font: roboto_16, text_color: 0x00AE42, align: CENTER}
                       - button:
                           flex_grow: 1
                           height: 40
-                          bg_color: 0x1E2040
-                          border_color: 0x8585B8
+                          bg_color: 0x2D2D2D
+                          border_color: 0x808080
                           border_width: 1
                           radius: 6
                           scrollbar_mode: "OFF"
@@ -632,7 +632,7 @@ obj:
                                   lv_obj_set_hidden(id(nfc_archive_proposal_popup), true);
                                   bambuddy->dismiss_archive_proposal();
                           widgets:
-                            - label: {text: "Keep", text_font: roboto_16, text_color: 0xBBBBCC, align: CENTER}
+                            - label: {text: "Keep", text_font: roboto_16, text_color: 0xA0A0A0, align: CENTER}
 
     # ================ NFC: UNLINKED TAG PANEL ================
     # Shown when a tag is present on the reader but not yet
@@ -680,8 +680,8 @@ obj:
                     pad_all: 0
                     scrollbar_mode: "OFF"
                     widgets:
-                      - image: {id: nfc_unlinked_spool_fill, src: img_spool_fill_lg, align: CENTER, image_recolor: 0x444466, image_recolor_opa: COVER}
-                      - obj: {align: CENTER, width: 30, height: 30, radius: 15, bg_color: 0x12121A, bg_opa: COVER, border_width: 1, border_color: 0x555577, pad_all: 0, scrollbar_mode: "OFF"}
+                      - image: {id: nfc_unlinked_spool_fill, src: img_spool_fill_lg, align: CENTER, image_recolor: 0x4A4A4A, image_recolor_opa: COVER}
+                      - obj: {align: CENTER, width: 30, height: 30, radius: 15, bg_color: 0x1A1A1A, bg_opa: COVER, border_width: 1, border_color: 0x4A4A4A, pad_all: 0, scrollbar_mode: "OFF"}
                       - image: {src: img_spool_shine_lg, align: CENTER}
                 # Names the tag type: "New Bambu Lab Tag discovered" etc.
                 - label:
@@ -690,7 +690,7 @@ obj:
                     height: 26
                     text: "New generic NFC Tag discovered"
                     text_font: roboto_20
-                    text_color: 0xBBBBCC
+                    text_color: 0xA0A0A0
                     text_align: CENTER
                 # Filament decoded from the tag — what "Add to Inventory" will
                 # create, e.g. "PLA Matte · Desert Tan · 1000 g".
@@ -700,7 +700,7 @@ obj:
                     height: 20
                     text: ""
                     text_font: roboto_16
-                    text_color: 0xDDDDEE
+                    text_color: 0xF5F5F5
                     text_align: CENTER
                     long_mode: DOT
                 - label:
@@ -709,7 +709,7 @@ obj:
                     height: 16
                     text: ""
                     text_font: roboto_12
-                    text_color: 0x9898C0
+                    text_color: 0xA0A0A0
                     text_align: CENTER
                 - label:
                     id: nfc_unlinked_ttl
@@ -717,7 +717,7 @@ obj:
                     height: 22
                     text: ""
                     text_font: roboto_16
-                    text_color: 0x6666AA
+                    text_color: 0x808080
                     text_align: CENTER
           # Action buttons
           - obj:
@@ -740,8 +740,8 @@ obj:
                     id: btn_add_to_inventory
                     flex_grow: 1
                     height: 44
-                    bg_color: 0x0D2B14
-                    border_color: 0x4CAF50
+                    bg_color: 0x1E2A20
+                    border_color: 0x00AE42
                     border_width: 2
                     radius: 6
                     scrollbar_mode: "OFF"
@@ -749,13 +749,13 @@ obj:
                       then:
                         - lambda: bambuddy->create_spool_from_tag();
                     widgets:
-                      - label: {text: "Add to Inventory", text_font: roboto_12, text_color: 0x4CAF50, align: CENTER}
+                      - label: {text: "Add to Inventory", text_font: roboto_12, text_color: 0x00AE42, align: CENTER}
                 - button:
                     id: btn_assign_spool
                     flex_grow: 1
                     height: 44
-                    bg_color: 0x0D2B14
-                    border_color: 0x4CAF50
+                    bg_color: 0x1E2A20
+                    border_color: 0x00AE42
                     border_width: 2
                     radius: 6
                     scrollbar_mode: "OFF"
@@ -774,7 +774,7 @@ obj:
                             lv_obj_set_hidden(id(nfc_unlinked_panel), true);
                             lv_obj_set_hidden(id(nfc_picker_panel), false);
                     widgets:
-                      - label: {text: "Assign Spool", text_font: roboto_12, text_color: 0x4CAF50, align: CENTER}
+                      - label: {text: "Assign Spool", text_font: roboto_12, text_color: 0x00AE42, align: CENTER}
                 - button:
                     id: btn_nfc_discard_unlinked
                     flex_grow: 1
@@ -830,7 +830,7 @@ obj:
                     flex_grow: 1
                     text: "Select spool to link"
                     text_font: roboto_12
-                    text_color: 0xBBBBCC
+                    text_color: 0xA0A0A0
                 - button:
                     id: btn_picker_cancel
                     width: 82
@@ -866,7 +866,7 @@ obj:
                     height: 20
                     text: "Loading..."
                     text_font: roboto_16
-                    text_color: 0x8888AA
+                    text_color: 0x808080
                     text_align: CENTER
                     align: TOP_LEFT
                 # ---- 3x3 spool grid ----
@@ -913,8 +913,8 @@ obj:
                                 id: picker_btn_0
                                 flex_grow: 1
                                 height: 100%
-                                bg_color: 0x1E1E30
-                                border_color: 0x3A3A56
+                                bg_color: 0x2D2D2D
+                                border_color: 0x4A4A4A
                                 border_width: 1
                                 radius: 4
                                 pad_all: 0
@@ -970,7 +970,7 @@ obj:
                                                   id: picker_fill_0
                                                   src: img_spool_fill
                                                   align: CENTER
-                                                  image_recolor: 0x6666AA
+                                                  image_recolor: 0x808080
                                                   image_recolor_opa: COVER
                                                   on_click:
                                                     then:
@@ -983,10 +983,10 @@ obj:
                                                   width: 12
                                                   height: 12
                                                   radius: 6
-                                                  bg_color: 0x1E1E30
+                                                  bg_color: 0x2D2D2D
                                                   bg_opa: COVER
                                                   border_width: 1
-                                                  border_color: 0x555577
+                                                  border_color: 0x4A4A4A
                                                   pad_all: 0
                                                   scrollbar_mode: "OFF"
                                                   scrollable: false
@@ -1021,7 +1021,7 @@ obj:
                                                   height: 16
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0xDDDDEE
+                                                  text_color: 0xF5F5F5
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1033,7 +1033,7 @@ obj:
                                                   height: 16
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0xBBBBCC
+                                                  text_color: 0xA0A0A0
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1045,7 +1045,7 @@ obj:
                                                   height: 14
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0x777799
+                                                  text_color: 0x808080
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1055,8 +1055,8 @@ obj:
                                 id: picker_btn_1
                                 flex_grow: 1
                                 height: 100%
-                                bg_color: 0x1E1E30
-                                border_color: 0x3A3A56
+                                bg_color: 0x2D2D2D
+                                border_color: 0x4A4A4A
                                 border_width: 1
                                 radius: 4
                                 pad_all: 0
@@ -1112,7 +1112,7 @@ obj:
                                                   id: picker_fill_1
                                                   src: img_spool_fill
                                                   align: CENTER
-                                                  image_recolor: 0x6666AA
+                                                  image_recolor: 0x808080
                                                   image_recolor_opa: COVER
                                                   on_click:
                                                     then:
@@ -1125,10 +1125,10 @@ obj:
                                                   width: 12
                                                   height: 12
                                                   radius: 6
-                                                  bg_color: 0x1E1E30
+                                                  bg_color: 0x2D2D2D
                                                   bg_opa: COVER
                                                   border_width: 1
-                                                  border_color: 0x555577
+                                                  border_color: 0x4A4A4A
                                                   pad_all: 0
                                                   scrollbar_mode: "OFF"
                                                   scrollable: false
@@ -1163,7 +1163,7 @@ obj:
                                                   height: 16
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0xDDDDEE
+                                                  text_color: 0xF5F5F5
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1175,7 +1175,7 @@ obj:
                                                   height: 16
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0xBBBBCC
+                                                  text_color: 0xA0A0A0
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1187,7 +1187,7 @@ obj:
                                                   height: 14
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0x777799
+                                                  text_color: 0x808080
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1197,8 +1197,8 @@ obj:
                                 id: picker_btn_2
                                 flex_grow: 1
                                 height: 100%
-                                bg_color: 0x1E1E30
-                                border_color: 0x3A3A56
+                                bg_color: 0x2D2D2D
+                                border_color: 0x4A4A4A
                                 border_width: 1
                                 radius: 4
                                 pad_all: 0
@@ -1254,7 +1254,7 @@ obj:
                                                   id: picker_fill_2
                                                   src: img_spool_fill
                                                   align: CENTER
-                                                  image_recolor: 0x6666AA
+                                                  image_recolor: 0x808080
                                                   image_recolor_opa: COVER
                                                   on_click:
                                                     then:
@@ -1267,10 +1267,10 @@ obj:
                                                   width: 12
                                                   height: 12
                                                   radius: 6
-                                                  bg_color: 0x1E1E30
+                                                  bg_color: 0x2D2D2D
                                                   bg_opa: COVER
                                                   border_width: 1
-                                                  border_color: 0x555577
+                                                  border_color: 0x4A4A4A
                                                   pad_all: 0
                                                   scrollbar_mode: "OFF"
                                                   scrollable: false
@@ -1305,7 +1305,7 @@ obj:
                                                   height: 16
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0xDDDDEE
+                                                  text_color: 0xF5F5F5
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1317,7 +1317,7 @@ obj:
                                                   height: 16
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0xBBBBCC
+                                                  text_color: 0xA0A0A0
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1329,7 +1329,7 @@ obj:
                                                   height: 14
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0x777799
+                                                  text_color: 0x808080
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1353,8 +1353,8 @@ obj:
                                 id: picker_btn_3
                                 flex_grow: 1
                                 height: 100%
-                                bg_color: 0x1E1E30
-                                border_color: 0x3A3A56
+                                bg_color: 0x2D2D2D
+                                border_color: 0x4A4A4A
                                 border_width: 1
                                 radius: 4
                                 pad_all: 0
@@ -1410,7 +1410,7 @@ obj:
                                                   id: picker_fill_3
                                                   src: img_spool_fill
                                                   align: CENTER
-                                                  image_recolor: 0x6666AA
+                                                  image_recolor: 0x808080
                                                   image_recolor_opa: COVER
                                                   on_click:
                                                     then:
@@ -1423,10 +1423,10 @@ obj:
                                                   width: 12
                                                   height: 12
                                                   radius: 6
-                                                  bg_color: 0x1E1E30
+                                                  bg_color: 0x2D2D2D
                                                   bg_opa: COVER
                                                   border_width: 1
-                                                  border_color: 0x555577
+                                                  border_color: 0x4A4A4A
                                                   pad_all: 0
                                                   scrollbar_mode: "OFF"
                                                   scrollable: false
@@ -1461,7 +1461,7 @@ obj:
                                                   height: 16
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0xDDDDEE
+                                                  text_color: 0xF5F5F5
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1473,7 +1473,7 @@ obj:
                                                   height: 16
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0xBBBBCC
+                                                  text_color: 0xA0A0A0
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1485,7 +1485,7 @@ obj:
                                                   height: 14
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0x777799
+                                                  text_color: 0x808080
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1495,8 +1495,8 @@ obj:
                                 id: picker_btn_4
                                 flex_grow: 1
                                 height: 100%
-                                bg_color: 0x1E1E30
-                                border_color: 0x3A3A56
+                                bg_color: 0x2D2D2D
+                                border_color: 0x4A4A4A
                                 border_width: 1
                                 radius: 4
                                 pad_all: 0
@@ -1552,7 +1552,7 @@ obj:
                                                   id: picker_fill_4
                                                   src: img_spool_fill
                                                   align: CENTER
-                                                  image_recolor: 0x6666AA
+                                                  image_recolor: 0x808080
                                                   image_recolor_opa: COVER
                                                   on_click:
                                                     then:
@@ -1565,10 +1565,10 @@ obj:
                                                   width: 12
                                                   height: 12
                                                   radius: 6
-                                                  bg_color: 0x1E1E30
+                                                  bg_color: 0x2D2D2D
                                                   bg_opa: COVER
                                                   border_width: 1
-                                                  border_color: 0x555577
+                                                  border_color: 0x4A4A4A
                                                   pad_all: 0
                                                   scrollbar_mode: "OFF"
                                                   scrollable: false
@@ -1603,7 +1603,7 @@ obj:
                                                   height: 16
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0xDDDDEE
+                                                  text_color: 0xF5F5F5
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1615,7 +1615,7 @@ obj:
                                                   height: 16
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0xBBBBCC
+                                                  text_color: 0xA0A0A0
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1627,7 +1627,7 @@ obj:
                                                   height: 14
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0x777799
+                                                  text_color: 0x808080
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1637,8 +1637,8 @@ obj:
                                 id: picker_btn_5
                                 flex_grow: 1
                                 height: 100%
-                                bg_color: 0x1E1E30
-                                border_color: 0x3A3A56
+                                bg_color: 0x2D2D2D
+                                border_color: 0x4A4A4A
                                 border_width: 1
                                 radius: 4
                                 pad_all: 0
@@ -1694,7 +1694,7 @@ obj:
                                                   id: picker_fill_5
                                                   src: img_spool_fill
                                                   align: CENTER
-                                                  image_recolor: 0x6666AA
+                                                  image_recolor: 0x808080
                                                   image_recolor_opa: COVER
                                                   on_click:
                                                     then:
@@ -1707,10 +1707,10 @@ obj:
                                                   width: 12
                                                   height: 12
                                                   radius: 6
-                                                  bg_color: 0x1E1E30
+                                                  bg_color: 0x2D2D2D
                                                   bg_opa: COVER
                                                   border_width: 1
-                                                  border_color: 0x555577
+                                                  border_color: 0x4A4A4A
                                                   pad_all: 0
                                                   scrollbar_mode: "OFF"
                                                   scrollable: false
@@ -1745,7 +1745,7 @@ obj:
                                                   height: 16
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0xDDDDEE
+                                                  text_color: 0xF5F5F5
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1757,7 +1757,7 @@ obj:
                                                   height: 16
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0xBBBBCC
+                                                  text_color: 0xA0A0A0
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1769,7 +1769,7 @@ obj:
                                                   height: 14
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0x777799
+                                                  text_color: 0x808080
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1793,8 +1793,8 @@ obj:
                                 id: picker_btn_6
                                 flex_grow: 1
                                 height: 100%
-                                bg_color: 0x1E1E30
-                                border_color: 0x3A3A56
+                                bg_color: 0x2D2D2D
+                                border_color: 0x4A4A4A
                                 border_width: 1
                                 radius: 4
                                 pad_all: 0
@@ -1850,7 +1850,7 @@ obj:
                                                   id: picker_fill_6
                                                   src: img_spool_fill
                                                   align: CENTER
-                                                  image_recolor: 0x6666AA
+                                                  image_recolor: 0x808080
                                                   image_recolor_opa: COVER
                                                   on_click:
                                                     then:
@@ -1863,10 +1863,10 @@ obj:
                                                   width: 12
                                                   height: 12
                                                   radius: 6
-                                                  bg_color: 0x1E1E30
+                                                  bg_color: 0x2D2D2D
                                                   bg_opa: COVER
                                                   border_width: 1
-                                                  border_color: 0x555577
+                                                  border_color: 0x4A4A4A
                                                   pad_all: 0
                                                   scrollbar_mode: "OFF"
                                                   scrollable: false
@@ -1901,7 +1901,7 @@ obj:
                                                   height: 16
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0xDDDDEE
+                                                  text_color: 0xF5F5F5
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1913,7 +1913,7 @@ obj:
                                                   height: 16
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0xBBBBCC
+                                                  text_color: 0xA0A0A0
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1925,7 +1925,7 @@ obj:
                                                   height: 14
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0x777799
+                                                  text_color: 0x808080
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -1935,8 +1935,8 @@ obj:
                                 id: picker_btn_7
                                 flex_grow: 1
                                 height: 100%
-                                bg_color: 0x1E1E30
-                                border_color: 0x3A3A56
+                                bg_color: 0x2D2D2D
+                                border_color: 0x4A4A4A
                                 border_width: 1
                                 radius: 4
                                 pad_all: 0
@@ -1992,7 +1992,7 @@ obj:
                                                   id: picker_fill_7
                                                   src: img_spool_fill
                                                   align: CENTER
-                                                  image_recolor: 0x6666AA
+                                                  image_recolor: 0x808080
                                                   image_recolor_opa: COVER
                                                   on_click:
                                                     then:
@@ -2005,10 +2005,10 @@ obj:
                                                   width: 12
                                                   height: 12
                                                   radius: 6
-                                                  bg_color: 0x1E1E30
+                                                  bg_color: 0x2D2D2D
                                                   bg_opa: COVER
                                                   border_width: 1
-                                                  border_color: 0x555577
+                                                  border_color: 0x4A4A4A
                                                   pad_all: 0
                                                   scrollbar_mode: "OFF"
                                                   scrollable: false
@@ -2043,7 +2043,7 @@ obj:
                                                   height: 16
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0xDDDDEE
+                                                  text_color: 0xF5F5F5
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -2055,7 +2055,7 @@ obj:
                                                   height: 16
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0xBBBBCC
+                                                  text_color: 0xA0A0A0
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -2067,7 +2067,7 @@ obj:
                                                   height: 14
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0x777799
+                                                  text_color: 0x808080
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -2077,8 +2077,8 @@ obj:
                                 id: picker_btn_8
                                 flex_grow: 1
                                 height: 100%
-                                bg_color: 0x1E1E30
-                                border_color: 0x3A3A56
+                                bg_color: 0x2D2D2D
+                                border_color: 0x4A4A4A
                                 border_width: 1
                                 radius: 4
                                 pad_all: 0
@@ -2134,7 +2134,7 @@ obj:
                                                   id: picker_fill_8
                                                   src: img_spool_fill
                                                   align: CENTER
-                                                  image_recolor: 0x6666AA
+                                                  image_recolor: 0x808080
                                                   image_recolor_opa: COVER
                                                   on_click:
                                                     then:
@@ -2147,10 +2147,10 @@ obj:
                                                   width: 12
                                                   height: 12
                                                   radius: 6
-                                                  bg_color: 0x1E1E30
+                                                  bg_color: 0x2D2D2D
                                                   bg_opa: COVER
                                                   border_width: 1
-                                                  border_color: 0x555577
+                                                  border_color: 0x4A4A4A
                                                   pad_all: 0
                                                   scrollbar_mode: "OFF"
                                                   scrollable: false
@@ -2185,7 +2185,7 @@ obj:
                                                   height: 16
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0xDDDDEE
+                                                  text_color: 0xF5F5F5
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -2197,7 +2197,7 @@ obj:
                                                   height: 16
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0xBBBBCC
+                                                  text_color: 0xA0A0A0
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -2209,7 +2209,7 @@ obj:
                                                   height: 14
                                                   text: ""
                                                   text_font: roboto_12
-                                                  text_color: 0x777799
+                                                  text_color: 0x808080
                                                   on_click:
                                                     then:
                                                       - lambda: |-
@@ -2220,8 +2220,8 @@ obj:
               id: btn_picker_enter_id
               width: 100%
               height: 44
-              bg_color: 0x0D1E2B
-              border_color: 0x2A6A82
+              bg_color: 0x202A22
+              border_color: 0x2F6B3D
               border_width: 2
               radius: 6
               scrollbar_mode: "OFF"
@@ -2229,5 +2229,5 @@ obj:
                 then:
                   - script.execute: {id: keypad_open, mode: 1, subtitle: "The tag on the reader"}
               widgets:
-                - label: {text: "Enter spool ID ...", text_font: roboto_20, text_color: 0x4ECDC4, align: CENTER}
+                - label: {text: "Enter spool ID ...", text_font: roboto_20, text_color: 0x00C64D, align: CENTER}
 

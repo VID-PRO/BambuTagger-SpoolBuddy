@@ -16,5 +16,8 @@ secrets.yaml
 *.pyc
 __pycache__/
 
+# PDFs
+*.pdf
+
 # Simulator label printer output (host/espoolbuddy_console_host_labels.yaml)
 label.pbm

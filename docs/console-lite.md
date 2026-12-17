@@ -16,7 +16,7 @@ Firmware: [`espoolbuddy_console_lite.yaml`](../espoolbuddy_console_lite.yaml).
 
 It talks to Bambuddy directly, like the other consoles, and has its own PN532
 for scanning. It has no load cell: the weight comes from an
-[ESPoolBuddy Scale](scale.md), which pushes its readings to every console in
+[BambuTagger - SpoolBuddy Scale](scale.md), which pushes its readings to every console in
 its `console_url` list. Without a scale, the weight area just reads
 *No scale*. Scanning and auto-assign work either way.
 
@@ -35,7 +35,7 @@ and the [feature comparison](comparison.md#full-console-vs-lite)).
 | PN532 NFC module | **I²C mode**: DIP switch **1 = ON, 2 = OFF** |
 | 5 jumper wires | PN532 to the board's header |
 | USB-C cable | For the first (wired) flash and power |
-| [ESPoolBuddy Scale](scale.md) | Optional: provides the weight reading |
+| [BambuTagger - SpoolBuddy Scale](scale.md) | Optional: provides the weight reading |
 
 ## Wiring the NFC reader
 

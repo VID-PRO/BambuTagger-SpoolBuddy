@@ -4,7 +4,7 @@
 
 This is mostly useful if you're working on Bambuddy itself, or curious what
 actually goes over the wire. The console consumes the Bambuddy API
-**unchanged** — no server-side modifications are needed to use ESPoolBuddy.
+**unchanged** — no server-side modifications are needed to use BambuTagger - SpoolBuddy.
 
 ## Endpoints used
 

@@ -37,7 +37,7 @@ import sys
 GIT_BLOCK = """external_components:
   - source:
       type: git
-      url: https://github.com/CSchlipp/espoolbuddy.git
+      url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
       ref: ${espoolbuddy_ref}
       path: components
     components: [bambuddy_api, bambuddy_nfc]
@@ -52,7 +52,7 @@ LOCAL_BLOCK = """external_components:
 def _packages_git(files: str) -> str:
     return f"""packages:
   espoolbuddy:
-    url: https://github.com/CSchlipp/espoolbuddy.git
+    url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
     ref: ${{espoolbuddy_ref}}
     path: espoolbuddy
     files: [{files}]
@@ -97,8 +97,8 @@ SCALE_PACKAGES = [
 ASSETS_YAML = pathlib.Path("espoolbuddy/assets.yaml")
 
 IMAGES_GIT = (
-    "  espoolbuddy_images: https://raw.githubusercontent.com/CSchlipp/"
-    "espoolbuddy/${espoolbuddy_ref}/espoolbuddy/images"
+    "  espoolbuddy_images: https://raw.githubusercontent.com/VID-PRO/"
+    "BambuTagger-SpoolBuddy/${espoolbuddy_ref}/espoolbuddy/images"
 )
 
 IMAGES_LOCAL = "  espoolbuddy_images: espoolbuddy/images"
@@ -125,7 +125,7 @@ def _label_printer_git(components: str) -> str:
     return f"""external_components:
   - source:
       type: git
-      url: https://github.com/CSchlipp/espoolbuddy.git
+      url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
       ref: ${{espoolbuddy_ref}}
       path: components
     components: [{components}]

@@ -364,6 +364,32 @@ struct SpoolSummary {
   bool operator!=(const SpoolSummary &o) const { return !(*this == o); }
 };
 
+/** One spool row for the Inventory page. Unlike SpoolSummary (the NFC picker
+ *  subset: 9 most recent UNTAGGED spools), this is every active spool in the
+ *  inventory, tagged or not, with the fields the list shows. */
+struct InventorySpool {
+  int id{0};
+  std::string material;      // "PETG"
+  std::string subtype;       // "Basic"
+  std::string brand;         // "Sunlu"
+  std::string color_name;    // "Gray"
+  std::string color_hex;     // RRGGBB (first 6 chars of "rgba")
+  std::string location;      // storage_location name, "" if none
+  int location_id{0};        // fallback when only location_id is set
+  float net_weight_g{0.0f};  // label_weight: full spool filament weight
+  float remaining_g{0.0f};   // max(0, label_weight - weight_used)
+  bool tagged{false};        // has a tag_uid (NFC / Bambu RFID)
+  bool operator==(const InventorySpool &o) const {
+    return id == o.id && material == o.material && subtype == o.subtype &&
+           brand == o.brand && color_name == o.color_name &&
+           color_hex == o.color_hex && location == o.location &&
+           location_id == o.location_id &&
+           net_weight_g == o.net_weight_g && remaining_g == o.remaining_g &&
+           tagged == o.tagged;
+  }
+  bool operator!=(const InventorySpool &o) const { return !(*this == o); }
+};
+
 /** A Bambuddy storage location (shelf/bin), optionally linked to an NFC tag */
 struct StorageLocation {
   int id{0};
@@ -477,6 +503,21 @@ struct DisplayState {
   // almost-full-screen confirm popup.
   bool awaiting_plate_clear{false};
 
+  // Printer telemetry from GET /printers/{id}/status — the same response the
+  // AMS poll already fetches, so no backend change is needed for the Printer
+  // tab. Refreshed on the printer poll interval (printer_poll_interval).
+  float nozzle_temp{0.0f};      // °C
+  float nozzle_target{0.0f};    // °C (0 = not heating)
+  float bed_temp{0.0f};         // °C
+  float bed_target{0.0f};       // °C (0 = not heating)
+  float print_progress{0.0f};   // 0..100 %
+  int   remaining_time_min{0};  // minutes left on the current job
+  int   layer_num{0};
+  int   total_layers{0};
+  std::string print_state;      // Bambu state, e.g. "RUNNING", "FINISH", "IDLE"
+  std::string print_stage;      // stg_cur_name, e.g. "Printing calibration lines" ("" if none)
+  std::string print_job;        // subtask_name, falling back to current_print
+
 
   std::vector<AMSUnit> ams_units;
   bool dual_nozzle{false};  // printer reports two nozzles → split AMS view L/R
@@ -490,6 +531,13 @@ struct DisplayState {
   // Bumped on every completed fetch so the UI repopulates the picker grid even
   // when the spool count is unchanged (e.g. a new spool was added meanwhile).
   uint32_t recent_spools_generation{0};
+
+  // Inventory tab: ALL active spools (tagged ones included). Kept separate
+  // from recent_spools because the NFC picker's list is capped at 9 and skips
+  // tagged spools, which would hide those from the Inventory page.
+  std::vector<InventorySpool> inventory_spools;
+  bool inventory_spools_loading{false};
+  uint32_t inventory_spools_generation{0};
 
   // Deadline (millis) for the unlinked-tag sticky panel. Mirrored from the
   // private unlinked_tag_expiry_ms_ so the YAML can show a countdown.
@@ -693,6 +741,8 @@ class BambuddyAPIComponent : public Component {
 
   // NFC picker — fetch up to 9 most-recently-created spools for the picker UI.
   void request_recent_spools();
+  // Inventory page — fetch the full active spool list (tagged included).
+  void request_inventory_spools();
   // Spool-ID keypad: look up spool_id in Bambuddy, for the line naming the
   // spool under the typed number. 0 clears the lookup.
   void lookup_spool(int spool_id);
@@ -1137,6 +1187,7 @@ class BambuddyAPIComponent : public Component {
       CLEAR_ASSIGNMENT,      // remove an inventory slot assignment
       ASSIGN_SPOOL,          // POST /inventory/assignments; spoolman: POST /spoolman/inventory/slot-assignments (assign a spool to a slot)
       FETCH_RECENT_SPOOLS,   // GET /inventory/spools; spoolman: GET /spoolman/inventory/spools → fill recent_spools
+      FETCH_INVENTORY_SPOOLS, // same endpoint → fill inventory_spools (all spools, tagged included)
       LINK_TAG_TO_SPOOL,     // PATCH /inventory/spools/{id}/link-tag; spoolman: PATCH /spoolman/inventory/spools/{id}/tag (or unlink)
       CREATE_SPOOL_FROM_TAG, // POST /inventory/spools with current tag_uid; spoolman: POST /spoolman/inventory/spools, then PATCH …/{id}/tag
       UPDATE_CALIBRATION,      // POST /calibration/set-factor (reference + measured net)
@@ -1418,6 +1469,9 @@ class BambuddyAPIComponent : public Component {
 
   // Fetch all active spools, sort by id desc, keep ≤ 9 in recent_spools.
   void api_get_recent_spools();
+  // Fetch all active spools (no tag filter, no cap), sort by id desc into
+  // inventory_spools for the Inventory page.
+  void api_get_inventory_spools();
   // Link/unlink a tag to a spool. Pass uid="" to unlink.
   // Internal: PATCH /inventory/spools/{id}/link-tag (empty uid clears it).
   // Spoolman: PATCH /spoolman/inventory/spools/{id}/tag to link (its tag_uid

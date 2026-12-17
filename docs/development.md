@@ -8,6 +8,7 @@ For anyone poking at the code rather than just building the hardware:
 espoolbuddy/
 ├── espoolbuddy_console.yaml            # Console entry point (WT32-SC01 Plus: display + NFC + speaker)
 ├── espoolbuddy_console_pandatouch.yaml # Alternate console entry point (Panda Touch: display + NFC via I2C)
+├── espoolbuddy_console_esp32-8048s043.yaml # Alternate console entry point (Sunton ESP32-8048S043: display + NFC via SPI)
 ├── espoolbuddy_console_scale.yaml      # Alternate console entry point (WT32-SC01 Plus + NAU7802, SpoolmanScale wiring)
 ├── espoolbuddy_console_lite.yaml       # Lite console entry point (Waveshare 1.47": display + NFC via I2C, Lite UI)
 ├── espoolbuddy_scale.yaml              # Scale entry point (HX711 + NFC, headless)
@@ -94,8 +95,9 @@ or the UI. A console has one printer: each printer package defines the same
 ids (`label_driver`, `label_transport`, `spool_label_printer`), so two of
 them in one config fail as duplicate ids.
 
-`espoolbuddy_console.yaml`, `espoolbuddy_console_pandatouch.yaml` and
-`espoolbuddy_console_scale.yaml` pull in the same
+`espoolbuddy_console.yaml`, `espoolbuddy_console_pandatouch.yaml`,
+`espoolbuddy_console_esp32-8048s043.yaml` and `espoolbuddy_console_scale.yaml`
+pull in the same
 `espoolbuddy/bundles/console_full.yaml` bundle — the UI and app logic are
 written once and shared; only hardware pinout/wiring differs between the
 files. `espoolbuddy_console_lite.yaml` pulls in
@@ -114,7 +116,7 @@ carry that wiring inline, so it stays out of `app.yaml` to avoid duplicates.
 CI builds `.github/legacy/espoolbuddy_console.yaml`, a frozen copy of such a
 config, to prove they still work.
 
-`components/` is pulled by all five entry-point YAMLs via
+`components/` is pulled by all six entry-point YAMLs via
 `external_components: source: git ...` pointed at this repo's own `main`
 branch, so each YAML also works as a standalone copy-paste example. The PNGs
 in `espoolbuddy/images/` are fetched the same way: `assets.yaml` builds their

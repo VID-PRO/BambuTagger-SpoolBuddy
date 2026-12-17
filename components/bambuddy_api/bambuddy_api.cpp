@@ -595,6 +595,9 @@ void BambuddyAPIComponent::http_task_loop() {
         case HttpJob::FETCH_RECENT_SPOOLS:
           api_get_recent_spools();
           break;
+        case HttpJob::FETCH_INVENTORY_SPOOLS:
+          api_get_inventory_spools();
+          break;
         case HttpJob::LINK_TAG_TO_SPOOL:
           api_link_tag(job.i1, job.s1, job.s2, job.s3, job.s4);
           break;
@@ -2069,6 +2072,8 @@ bool BambuddyAPIComponent::api_get_inventory_mode() {
   apply_cached_assignments_locked();
   display_state_.recent_spools.clear();
   display_state_.recent_spools_generation++;
+  display_state_.inventory_spools.clear();
+  display_state_.inventory_spools_generation++;
   printer_id = display_state_.selected_printer_id;
   unlock_state();
   if (!printer_id.empty()) api_get_assignments(printer_id);
@@ -2811,11 +2816,60 @@ void BambuddyAPIComponent::api_get_printer_status(const std::string &printer_id)
   // waits on it when "Require plate-clear confirmation" is on, so mirror that.
   bool awaiting_plate_clear = parse_json_bool(resp, "awaiting_plate_clear", false) &&
                               require_plate_clear_;
+
+  // Temperatures come as a nested object; parse inside it only, so a "bed" or
+  // "nozzle" key elsewhere in the response can't be picked up by accident.
+  float nozzle = 0.0f, nozzle_target = 0.0f, bed = 0.0f, bed_target = 0.0f;
+  {
+    size_t tp = resp.find("\"temperatures\"");
+    if (tp != std::string::npos) {
+      size_t ob = resp.find('{', tp);
+      if (ob != std::string::npos) {
+        size_t cb = ob;
+        int depth = 0;
+        for (; cb < resp.size(); cb++) {
+          if (resp[cb] == '{') depth++;
+          else if (resp[cb] == '}' && --depth == 0) { cb++; break; }
+        }
+        std::string tj = resp.substr(ob, cb - ob);
+        nozzle        = parse_json_float(tj, "nozzle", 0.0f);
+        nozzle_target = parse_json_float(tj, "nozzle_target", 0.0f);
+        bed           = parse_json_float(tj, "bed", 0.0f);
+        bed_target    = parse_json_float(tj, "bed_target", 0.0f);
+      }
+    }
+  }
+  float progress = parse_json_float(resp, "progress", 0.0f);
+  if (progress < 0.0f) progress = 0.0f;
+  if (progress > 100.0f) progress = 100.0f;
+  std::string print_state = parse_json_string(resp, "state");
+  // Detailed phase ("Printing calibration lines", "Heating hotend", ...); the
+  // bare state above only says RUNNING/PAUSE/FINISH/IDLE. Empty when the
+  // printer doesn't report a stage.
+  std::string print_stage = parse_json_string(resp, "stg_cur_name");
+  std::string print_job = parse_json_string(resp, "subtask_name");
+  if (print_job.empty()) print_job = parse_json_string(resp, "current_print");
+  int remaining_min = parse_json_int(resp, "remaining_time", 0);
+  int layer = parse_json_int(resp, "layer_num", 0);
+  int layers = parse_json_int(resp, "total_layers", 0);
+
   lock_state();
   display_state_.printer_connected = connected;
   display_state_.awaiting_plate_clear = awaiting_plate_clear;
+  display_state_.nozzle_temp = nozzle;
+  display_state_.nozzle_target = nozzle_target;
+  display_state_.bed_temp = bed;
+  display_state_.bed_target = bed_target;
+  display_state_.print_progress = progress;
+  display_state_.remaining_time_min = remaining_min;
+  display_state_.layer_num = layer;
+  display_state_.total_layers = layers;
+  display_state_.print_state = print_state;
+  display_state_.print_stage = print_stage;
+  display_state_.print_job = print_job;
   unlock_state();
-  ESP_LOGD(TAG, "Printer %s connected=%s", printer_id.c_str(), connected ? "true" : "false");
+  ESP_LOGD(TAG, "Printer %s connected=%s state=%s stage=%s progress=%.1f", printer_id.c_str(),
+           connected ? "true" : "false", print_state.c_str(), print_stage.c_str(), progress);
 }
 
 void BambuddyAPIComponent::api_get_ams() {
@@ -4998,6 +5052,57 @@ void BambuddyAPIComponent::api_get_recent_spools() {
   finish(ok ? std::move(top) : std::vector<SpoolSummary>{});
 }
 
+// Streams the full spool list (see stream_spool_objects) for the Inventory
+// page: unlike api_get_recent_spools above there is NO tag filter and NO 9-item
+// cap — the picker's "skip tagged spools" rule is a Write/NFC constraint and
+// must not hide tagged spools (e.g. one loaded in an AMS slot) from Inventory.
+void BambuddyAPIComponent::api_get_inventory_spools() {
+  auto finish = [&](std::vector<InventorySpool> &&result, bool ok) {
+    if (ok) {
+      std::sort(result.begin(), result.end(),
+                [](const InventorySpool &a, const InventorySpool &b) { return a.id > b.id; });
+      ESP_LOGD(TAG, "api_get_inventory_spools: %d spool(s) (streamed)", (int)result.size());
+    } else {
+      ESP_LOGW(TAG, "api_get_inventory_spools: fetch failed, keeping previous list");
+    }
+    lock_state();
+    display_state_.inventory_spools_loading = false;
+    // On failure keep whatever was there before rather than blanking the page.
+    if (ok && display_state_.inventory_spools != result) {
+      display_state_.inventory_spools = std::move(result);
+      display_state_.inventory_spools_generation++;
+    }
+    unlock_state();
+  };
+
+  std::vector<InventorySpool> all;
+  auto consider = [&](const std::string &obj) {
+    InventorySpool sp;
+    sp.id = parse_json_int(obj, "id", 0);
+    if (sp.id <= 0) return;
+    sp.material   = parse_json_string(obj, "material");
+    sp.subtype    = parse_json_string(obj, "subtype");
+    sp.brand      = parse_json_string(obj, "brand");
+    sp.color_name = parse_json_string(obj, "color_name");
+    std::string rgba = parse_json_string(obj, "rgba");
+    sp.color_hex  = (rgba.size() >= 6) ? rgba.substr(0, 6) : "";
+    sp.location   = parse_json_string(obj, "storage_location");
+    sp.location_id = parse_json_int(obj, "location_id", 0);
+    sp.tagged     = !parse_json_string(obj, "tag_uid").empty();
+    sp.net_weight_g = parse_json_float(obj, "label_weight", 0.0f);
+    float used = parse_json_float(obj, "weight_used", 0.0f);
+    sp.remaining_g = sp.net_weight_g > 0.0f
+                     ? std::max(0.0f, sp.net_weight_g - used)
+                     : 0.0f;
+    all.push_back(std::move(sp));
+  };
+
+  bool ok = stream_spool_objects(
+      spoolman_inventory_ ? "/spoolman/inventory/spools" : "/inventory/spools",
+      [&](const std::string &obj) { consider(obj); return false; });
+  finish(std::move(all), ok);
+}
+
 // ---------------------------------------------------------------------------
 // Storage locations. Locations are few (one per shelf/bin), so unlike the
 // spool list above this fetches and parses the whole response in one shot via
@@ -5434,7 +5539,7 @@ void BambuddyAPIComponent::api_create_spool_from_tag(const std::string &uid,
       // without one, like the generic placeholder below.
       if (bambu_fmt) js += "\"tag_type\":\"bambulab\",";
     }
-    js += "\"note\":\"Created by ESPoolBuddy\"";
+    js += "\"note\":\"Created by BambuTagger - SpoolBuddy\"";
     if (local) js += ",\"data_origin\":\"spoolbuddy\"";
     js += "}";
     ESP_LOGI(TAG, "Creating spool from %s tag: %s %s %s / %s (%d g)",
@@ -5446,11 +5551,11 @@ void BambuddyAPIComponent::api_create_spool_from_tag(const std::string &uid,
     // original generic placeholder so behaviour is unchanged for those tags.
     js = "{\"material\":\"PLA\",\"label_weight\":1000,"
          "\"tag_uid\":" + json_string(uid) + ","
-         "\"note\":\"Created by ESPoolBuddy\","
+         "\"note\":\"Created by BambuTagger - SpoolBuddy\","
          "\"data_origin\":\"spoolbuddy\"}";
   } else {
     js = "{\"material\":\"PLA\",\"label_weight\":1000,"
-         "\"note\":\"Created by ESPoolBuddy\"}";
+         "\"note\":\"Created by BambuTagger - SpoolBuddy\"}";
   }
   bool ok = http_post_api(local ? "/inventory/spools" : "/spoolman/inventory/spools",
                           js, resp);
@@ -5548,6 +5653,15 @@ void BambuddyAPIComponent::request_recent_spools() {
   unlock_state();
   HttpJob job;
   job.kind = HttpJob::FETCH_RECENT_SPOOLS;
+  enqueue_job(job);
+}
+
+void BambuddyAPIComponent::request_inventory_spools() {
+  lock_state();
+  display_state_.inventory_spools_loading = true;
+  unlock_state();
+  HttpJob job;
+  job.kind = HttpJob::FETCH_INVENTORY_SPOOLS;
   enqueue_job(job);
 }
 

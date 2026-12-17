@@ -1,0 +1,395 @@
+# ============================================================================
+# CONTENT: PRINTER
+#
+# The Pi kiosk's printer overview. Everything here comes straight from the
+# console's existing GET /printers/{id}/status poll (bambuddy_api), which
+# Bambuddy already serves: connection state, nozzle/bed temperatures, job name,
+# progress, remaining time and layers. No Bambuddy change is involved — the
+# component just parses a few extra fields out of a response it already fetches.
+#
+# Preview image: img_printer_cover is a platform: online_image (defined in the
+# entry YAML, which has the backend URL + API key substitutes) pointed at
+# GET /printers/{id}/cover — the current/last print plate thumbnail. It is
+# refreshed when the Printer tab is entered and whenever the job/state changes.
+#
+# app.yaml refreshes the labels from the snapshot only when a value actually
+# changes (signature check), and the CHANGE PRINTER button opens the existing
+# printer picker modal.
+#
+# Layout: title bar, then a main row with the info column on the left (status
+# line, progress bar, two-column detail rows, job row) and a square preview
+# card on the right, and the CHANGE PRINTER button at the bottom.
+# ============================================================================
+obj:
+  id: content_printer
+  width: 100%
+  height: 100%
+  styles: sty_panel
+  scrollbar_mode: "OFF"
+  hidden: true
+  pad_all: 0
+  layout:
+    type: flex
+    flex_flow: column
+    pad_row: 0
+  widgets:
+    # ---- Title bar ----
+    - obj:
+        width: 100%
+        height: 28
+        styles: sty_bar
+        scrollbar_mode: "OFF"
+        layout:
+          type: flex
+          flex_flow: row
+          flex_align_cross: center
+        widgets:
+          - label:
+              width: 100%
+              text: "Printer"
+              text_font: roboto_20
+              text_color: 0x00C64D
+              text_align: CENTER
+    # ---- Main row: info column (left) + preview card (right) ----
+    - obj:
+        width: 100%
+        flex_grow: 1
+        bg_opa: TRANSP
+        border_width: 0
+        pad_all: 0
+        pad_left: 12
+        pad_right: 12
+        pad_bottom: 6
+        scrollbar_mode: "OFF"
+        layout:
+          type: flex
+          flex_flow: row
+          flex_align_cross: center
+          # The whole main block (info column + preview card) is centred
+          # vertically between the title bar and the button: cross_place only
+          # aligns within the track, track_place positions the track itself.
+          flex_align_track: center
+          pad_column: 10
+        widgets:
+          # ======== LEFT: info column ========
+          - obj:
+              flex_grow: 1
+              height: SIZE_CONTENT
+              bg_opa: TRANSP
+              border_width: 0
+              pad_all: 0
+              scrollbar_mode: "OFF"
+              layout:
+                type: flex
+                flex_flow: column
+                pad_row: 6
+              widgets:
+                # Selected printer: status dot + name + state
+                - obj:
+                    width: 100%
+                    height: SIZE_CONTENT
+                    bg_opa: TRANSP
+                    border_width: 0
+                    pad_all: 0
+                    scrollbar_mode: "OFF"
+                    layout:
+                      type: flex
+                      flex_flow: row
+                      flex_align_cross: center
+                      pad_column: 10
+                    widgets:
+                      - obj:
+                          id: prn_dot
+                          width: 12
+                          height: 12
+                          radius: 6
+                          bg_color: 0x808080
+                          bg_opa: COVER
+                          border_width: 0
+                          scrollbar_mode: "OFF"
+                      - label:
+                          id: prn_name
+                          flex_grow: 1
+                          text: "No printer selected"
+                          text_font: roboto_20
+                          text_color: 0xF5F5F5
+                          long_mode: DOT
+                      - label:
+                          id: prn_state
+                          text: ""
+                          text_font: roboto_16
+                          text_color: 0xA0A0A0
+                # Progress bar (0..100 %)
+                - obj:
+                    width: 100%
+                    height: 12
+                    bg_opa: TRANSP
+                    border_width: 0
+                    pad_all: 0
+                    scrollbar_mode: "OFF"
+                    layout:
+                      type: flex
+                      flex_flow: row
+                      flex_align_cross: center
+                    widgets:
+                      - obj:
+                          width: 100%
+                          height: 8
+                          bg_color: 0x3D3D3D
+                          bg_opa: COVER
+                          border_width: 0
+                          radius: 4
+                          pad_all: 0
+                          scrollbar_mode: "OFF"
+                          widgets:
+                            - obj:
+                                id: prn_prog_fill
+                                width: 0
+                                height: 8
+                                bg_color: 0x00C64D
+                                bg_opa: COVER
+                                border_width: 0
+                                radius: 4
+                                pad_all: 0
+                                scrollbar_mode: "OFF"
+                                align: LEFT_MID
+                # Two-column detail rows
+                - obj:
+                    width: 100%
+                    height: SIZE_CONTENT
+                    bg_opa: TRANSP
+                    border_width: 0
+                    pad_all: 0
+                    scrollbar_mode: "OFF"
+                    layout:
+                      type: flex
+                      flex_flow: column
+                      pad_row: 6
+                    widgets:
+                      # Nozzle | Bed
+                      - obj:
+                          width: 100%
+                          height: SIZE_CONTENT
+                          bg_opa: TRANSP
+                          border_width: 0
+                          pad_all: 0
+                          scrollbar_mode: "OFF"
+                          layout: {type: flex, flex_flow: row, pad_column: 16}
+                          widgets:
+                            - obj:
+                                flex_grow: 1
+                                height: SIZE_CONTENT
+                                bg_opa: TRANSP
+                                border_width: 0
+                                pad_all: 0
+                                scrollbar_mode: "OFF"
+                                layout: {type: flex, flex_flow: row}
+                                widgets:
+                                  - label: {width: 80, text: "Nozzle", text_font: roboto_12, text_color: 0xA0A0A0}
+                                  - label: {id: prn_v_nozzle, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                            - obj:
+                                flex_grow: 1
+                                height: SIZE_CONTENT
+                                bg_opa: TRANSP
+                                border_width: 0
+                                pad_all: 0
+                                scrollbar_mode: "OFF"
+                                layout: {type: flex, flex_flow: row}
+                                widgets:
+                                  - label: {width: 60, text: "Bed", text_font: roboto_12, text_color: 0xA0A0A0}
+                                  - label: {id: prn_v_bed, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                      # Progress | Remaining
+                      - obj:
+                          width: 100%
+                          height: SIZE_CONTENT
+                          bg_opa: TRANSP
+                          border_width: 0
+                          pad_all: 0
+                          scrollbar_mode: "OFF"
+                          layout: {type: flex, flex_flow: row, pad_column: 16}
+                          widgets:
+                            - obj:
+                                flex_grow: 1
+                                height: SIZE_CONTENT
+                                bg_opa: TRANSP
+                                border_width: 0
+                                pad_all: 0
+                                scrollbar_mode: "OFF"
+                                layout: {type: flex, flex_flow: row}
+                                widgets:
+                                  - label: {width: 80, text: "Progress", text_font: roboto_12, text_color: 0xA0A0A0}
+                                  - label: {id: prn_v_progress, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                            - obj:
+                                flex_grow: 1
+                                height: SIZE_CONTENT
+                                bg_opa: TRANSP
+                                border_width: 0
+                                pad_all: 0
+                                scrollbar_mode: "OFF"
+                                layout: {type: flex, flex_flow: row}
+                                widgets:
+                                  - label: {width: 60, text: "Left", text_font: roboto_12, text_color: 0xA0A0A0}
+                                  - label: {id: prn_v_remaining, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                      # AMS | Loaded filament
+                      - obj:
+                          width: 100%
+                          height: SIZE_CONTENT
+                          bg_opa: TRANSP
+                          border_width: 0
+                          pad_all: 0
+                          scrollbar_mode: "OFF"
+                          layout: {type: flex, flex_flow: row, pad_column: 16}
+                          widgets:
+                            - obj:
+                                flex_grow: 1
+                                height: SIZE_CONTENT
+                                bg_opa: TRANSP
+                                border_width: 0
+                                pad_all: 0
+                                scrollbar_mode: "OFF"
+                                layout: {type: flex, flex_flow: row}
+                                widgets:
+                                  - label: {width: 80, text: "AMS", text_font: roboto_12, text_color: 0xA0A0A0}
+                                  - label: {id: prn_v_ams, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                            - obj:
+                                flex_grow: 1
+                                height: SIZE_CONTENT
+                                bg_opa: TRANSP
+                                border_width: 0
+                                pad_all: 0
+                                scrollbar_mode: "OFF"
+                                layout: {type: flex, flex_flow: row}
+                                widgets:
+                                  - label: {width: 60, text: "Loaded", text_font: roboto_12, text_color: 0xA0A0A0}
+                                  - label: {id: prn_v_loaded, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                      # Build plate | Backend
+                      - obj:
+                          width: 100%
+                          height: SIZE_CONTENT
+                          bg_opa: TRANSP
+                          border_width: 0
+                          pad_all: 0
+                          scrollbar_mode: "OFF"
+                          layout: {type: flex, flex_flow: row, pad_column: 16}
+                          widgets:
+                            - obj:
+                                flex_grow: 1
+                                height: SIZE_CONTENT
+                                bg_opa: TRANSP
+                                border_width: 0
+                                pad_all: 0
+                                scrollbar_mode: "OFF"
+                                layout: {type: flex, flex_flow: row}
+                                widgets:
+                                  - label: {width: 80, text: "Build plate", text_font: roboto_12, text_color: 0xA0A0A0}
+                                  - label: {id: prn_v_plate, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                            - obj:
+                                flex_grow: 1
+                                height: SIZE_CONTENT
+                                bg_opa: TRANSP
+                                border_width: 0
+                                pad_all: 0
+                                scrollbar_mode: "OFF"
+                                layout: {type: flex, flex_flow: row}
+                                widgets:
+                                  - label: {width: 60, text: "Backend", text_font: roboto_12, text_color: 0xA0A0A0}
+                                  - label: {id: prn_v_backend, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                      # IP address | Uptime
+                      - obj:
+                          width: 100%
+                          height: SIZE_CONTENT
+                          bg_opa: TRANSP
+                          border_width: 0
+                          pad_all: 0
+                          scrollbar_mode: "OFF"
+                          layout: {type: flex, flex_flow: row, pad_column: 16}
+                          widgets:
+                            - obj:
+                                flex_grow: 1
+                                height: SIZE_CONTENT
+                                bg_opa: TRANSP
+                                border_width: 0
+                                pad_all: 0
+                                scrollbar_mode: "OFF"
+                                layout: {type: flex, flex_flow: row}
+                                widgets:
+                                  - label: {width: 80, text: "IP address", text_font: roboto_12, text_color: 0xA0A0A0}
+                                  - label: {id: prn_v_ip, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                            - obj:
+                                flex_grow: 1
+                                height: SIZE_CONTENT
+                                bg_opa: TRANSP
+                                border_width: 0
+                                pad_all: 0
+                                scrollbar_mode: "OFF"
+                                layout: {type: flex, flex_flow: row}
+                                widgets:
+                                  - label: {width: 60, text: "Uptime", text_font: roboto_12, text_color: 0xA0A0A0}
+                                  - label: {id: prn_v_uptime, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                      # Job (full width)
+                      - obj:
+                          width: 100%
+                          height: SIZE_CONTENT
+                          bg_opa: TRANSP
+                          border_width: 0
+                          pad_all: 0
+                          scrollbar_mode: "OFF"
+                          layout: {type: flex, flex_flow: row}
+                          widgets:
+                            - label: {width: 80, text: "Job", text_font: roboto_12, text_color: 0xA0A0A0}
+                            - label: {id: prn_v_job, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+          # ======== RIGHT: preview card ========
+          - obj:
+              width: 152
+              height: 152
+              styles: sty_card
+              scrollbar_mode: "OFF"
+              layout:
+                type: flex
+                flex_flow: column
+                flex_align_main: center
+                flex_align_cross: center
+                # LVGL flex centres children inside their track, and the track
+                # itself is only as wide as the image (140) unless it is
+                # centred too — without this the image sits flush left.
+                flex_align_track: center
+              widgets:
+                # Current/last print plate thumbnail (GET /printers/{id}/cover,
+                # declared as platform: online_image in the entry YAML).
+                # Explicit 140x140 size (same as the online_image resize) so
+                # the flex centering works from the first frame: the runtime
+                # image starts as 0x0 until its first download, which otherwise
+                # leaves the widget's position off-centre.
+                - image:
+                    id: prn_cover
+                    src: img_printer_cover
+                    width: 140
+                    height: 140
+    # ---- Change printer ----
+    - obj:
+        width: 100%
+        height: 52
+        bg_opa: TRANSP
+        border_width: 0
+        pad_all: 0
+        pad_left: 12
+        pad_right: 12
+        pad_bottom: 8
+        scrollbar_mode: "OFF"
+        layout:
+          type: flex
+          flex_flow: row
+        widgets:
+          - button:
+              width: 100%
+              height: 40
+              styles: sty_accent_btn
+              on_click:
+                then:
+                  - lambda: 'lv_obj_set_hidden(id(printer_modal), false);'
+              widgets:
+                - label:
+                    text: "CHANGE PRINTER"
+                    text_font: roboto_16
+                    text_color: 0xFFFFFF
+                    align: CENTER

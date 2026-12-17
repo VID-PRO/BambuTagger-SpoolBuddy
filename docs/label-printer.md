@@ -29,7 +29,7 @@ Add the package next to the main one in your console's YAML:
 packages:
   # ... the espoolbuddy package, as before ...
   label_printer:
-    url: https://github.com/CSchlipp/espoolbuddy.git
+    url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
     ref: ${espoolbuddy_ref}
     path: espoolbuddy
     files: [label_printer_m220.yaml]
@@ -82,7 +82,7 @@ substitutions:
 packages:
   # ... the espoolbuddy package, as before ...
   label_printer:
-    url: https://github.com/CSchlipp/espoolbuddy.git
+    url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
     ref: ${espoolbuddy_ref}
     path: espoolbuddy
     files: [label_printer_brother_ql.yaml]

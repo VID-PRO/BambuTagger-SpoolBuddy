@@ -25,6 +25,7 @@ on:
       - 'espoolbuddy/**'
       - 'espoolbuddy_console.yaml'
       - 'espoolbuddy_console_pandatouch.yaml'
+      - 'espoolbuddy_console_esp32-8048s043.yaml'
       - 'espoolbuddy_console_scale.yaml'
       - 'espoolbuddy_console_lite.yaml'
       - 'espoolbuddy_scale.yaml'
@@ -58,6 +59,9 @@ jobs:
         #                    Touch — exercises the resolution-independent
         #                    layout on a second screen size/board, and
         #                    bambuddy_nfc's I2C transport.
+        # Console/Sunton   = same UI on the 4.3" 800x480 Sunton ESP32-8048S043
+        #                    (mipi_rgb model + GT911 polling, bambuddy_nfc SPI
+        #                    with IRQ) — a third panel and another pinout.
         # Console/Scale    = WT32-SC01 Plus on SpoolmanScale wiring: NAU7802 + PN532
         #                    sharing one I2C bus, scale: local on a console.
         # Console/Lite     = Lite UI bundle (bundles/console_lite.yaml), 172x320
@@ -87,6 +91,7 @@ jobs:
         config:
           - espoolbuddy_console.yaml
           - espoolbuddy_console_pandatouch.yaml
+          - espoolbuddy_console_esp32-8048s043.yaml
           - espoolbuddy_console_scale.yaml
           - espoolbuddy_console_lite.yaml
           - espoolbuddy_scale.yaml
@@ -124,7 +129,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.platformio
-          key: platformio-${{ runner.os }}-${{ hashFiles('espoolbuddy_console.yaml', 'espoolbuddy_console_pandatouch.yaml', 'espoolbuddy_console_scale.yaml', 'espoolbuddy_console_lite.yaml', 'espoolbuddy_scale.yaml') }}
+          key: platformio-${{ runner.os }}-${{ hashFiles('espoolbuddy_console.yaml', 'espoolbuddy_console_pandatouch.yaml', 'espoolbuddy_console_esp32-8048s043.yaml', 'espoolbuddy_console_scale.yaml', 'espoolbuddy_console_lite.yaml', 'espoolbuddy_scale.yaml') }}
           restore-keys: |
             platformio-${{ runner.os }}-
 

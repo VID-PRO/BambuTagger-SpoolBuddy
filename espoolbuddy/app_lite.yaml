@@ -350,11 +350,11 @@ script:
           lv_label_set_text(id(lite_nfc_sleep_lbl), nfc_txt[m]);
           // Off in amber: a tag no longer wakes the screen.
           lv_obj_set_style_text_color(id(lite_nfc_sleep_lbl),
-              lv_color_hex(m == 0 ? 0xFFB74D : 0x4ECDC4), LV_PART_MAIN);
+              lv_color_hex(m == 0 ? 0xFFB74D : 0x00C64D), LV_PART_MAIN);
           bool cl = id(clear_location_on_ams_load) != 0;
           lv_label_set_text(id(lite_clearloc_lbl), cl ? "On" : "Off");
           lv_obj_set_style_text_color(id(lite_clearloc_lbl),
-              lv_color_hex(cl ? 0x4ECDC4 : 0xB4B4D0), LV_PART_MAIN);
+              lv_color_hex(cl ? 0x00C64D : 0xA0A0A0), LV_PART_MAIN);
           if (id(sleep_timeout_min) == 0) snprintf(buf, sizeof(buf), "Never");
           else snprintf(buf, sizeof(buf), "%d min", id(sleep_timeout_min));
           lv_label_set_text(id(lite_sleep_lbl), buf);
@@ -581,7 +581,7 @@ script:
           // name (the printer is on the settings tile; the icon shows whether
           // it's connected).
           lv_obj_set_style_text_color(id(lite_ic_printer),
-              lv_color_hex(s.printer_connected ? 0x4CAF50 : 0xF44336), LV_PART_MAIN);
+              lv_color_hex(s.printer_connected ? 0x00AE42 : 0xF44336), LV_PART_MAIN);
           {
             static int prev_clock_min = -2;
             static bool prev_clock_24h = true;
@@ -678,7 +678,7 @@ script:
             if (fi.spool_id > 0) snprintf(idbuf, sizeof(idbuf), "#%d", fi.spool_id);
             lv_label_set_text(id(lite_spoolid), idbuf);
 
-            uint32_t cv = fi.color_hex.empty() ? 0x444466
+            uint32_t cv = fi.color_hex.empty() ? 0x4A4A4A
                         : (uint32_t) strtoul(fi.color_hex.substr(0, 6).c_str(), nullptr, 16);
             lv_obj_set_style_img_recolor(id(lite_spool_fill), lv_color_hex(cv), LV_PART_MAIN);
 
@@ -722,7 +722,7 @@ script:
             std::string uid_txt = "UID " + s.last_tag_uid;
             lv_label_set_text(id(lite_unlinked_uid), uid_txt.c_str());
 
-            uint32_t tint = 0x444466;
+            uint32_t tint = 0x4A4A4A;
             if (tf.valid) {
               std::string info = !tf.detailed_type.empty() ? tf.detailed_type : tf.material;
               if (fmt != "bambu_lab" && !tf.brand.empty()) info = tf.brand + " " + info;
@@ -732,12 +732,12 @@ script:
                 info += wb;
               }
               lv_label_set_text(id(lite_unlinked_info), info.c_str());
-              lv_obj_set_style_text_color(id(lite_unlinked_info), lv_color_hex(0xDDDDEE), LV_PART_MAIN);
+              lv_obj_set_style_text_color(id(lite_unlinked_info), lv_color_hex(0xF5F5F5), LV_PART_MAIN);
               if (tf.color_hex.size() >= 6)
                 tint = (uint32_t) strtoul(tf.color_hex.substr(0, 6).c_str(), nullptr, 16);
             } else {
               lv_label_set_text(id(lite_unlinked_info), "No filament info on tag");
-              lv_obj_set_style_text_color(id(lite_unlinked_info), lv_color_hex(0xB0B2E0), LV_PART_MAIN);
+              lv_obj_set_style_text_color(id(lite_unlinked_info), lv_color_hex(0xA0A0A0), LV_PART_MAIN);
             }
             lv_obj_set_style_img_recolor(id(lite_unlinked_fill), lv_color_hex(tint), LV_PART_MAIN);
 
@@ -773,13 +773,13 @@ script:
               std::string msg = note ? s.assign_note_short : std::string("Assigned: ") + s.assign_slot_desc;
               bool teal = note && s.assign_note_loading;
               bool amber = note ? !teal : !s.assign_warn.empty();
-              uint32_t fg = teal ? 0x6FE3D6 : amber ? 0xF0B44C : 0x4CAF50;
+              uint32_t fg = teal ? 0x00C64D : amber ? 0xF0B44C : 0x00AE42;
               lv_label_set_text(id(lite_assign_text), msg.c_str());
               lv_obj_set_style_text_color(id(lite_assign_text), lv_color_hex(fg), LV_PART_MAIN);
               lv_obj_set_style_bg_color(id(lite_assign_banner),
-                  lv_color_hex(teal ? 0x0F2A2C : amber ? 0x332610 : 0x1A3520), LV_PART_MAIN);
+                  lv_color_hex(teal ? 0x1E2A22 : amber ? 0x332610 : 0x223326), LV_PART_MAIN);
               lv_obj_set_style_border_color(id(lite_assign_banner),
-                  lv_color_hex(teal ? 0x2B8F86 : amber ? 0xC08A2E : 0x4CAF50), LV_PART_MAIN);
+                  lv_color_hex(teal ? 0x00AE42 : amber ? 0xC08A2E : 0x00AE42), LV_PART_MAIN);
             }
             if (qw) {
               // Live label (full UI: lbl_nfc_weight_btn)
@@ -791,10 +791,10 @@ script:
                 else
                   snprintf(wshort, sizeof(wshort), "Quick Weight\n%.0f g", s.weight_grams);
                 lv_label_set_text(id(lite_weight_btn_lbl), wshort);
-                lv_obj_set_style_text_color(id(lite_weight_btn_lbl), lv_color_hex(0x4CAF50), LV_PART_MAIN);
+                lv_obj_set_style_text_color(id(lite_weight_btn_lbl), lv_color_hex(0x00AE42), LV_PART_MAIN);
               } else {
                 lv_label_set_text(id(lite_weight_btn_lbl), "Quick Weight");
-                lv_obj_set_style_text_color(id(lite_weight_btn_lbl), lv_color_hex(0x4ECDC4), LV_PART_MAIN);
+                lv_obj_set_style_text_color(id(lite_weight_btn_lbl), lv_color_hex(0x00C64D), LV_PART_MAIN);
               }
             }
             auto show = [](lv_obj_t *o, bool v) {
@@ -814,7 +814,7 @@ script:
               lv_label_set_text(id(lite_wp_weight), wbuf);
               lv_label_set_text(id(lite_wp_stable), s.weight_stable ? "Stable" : "");
               lv_obj_set_style_text_color(id(lite_wp_stable),
-                  lv_color_hex(s.weight_stable ? 0x4CAF50 : 0xB0B2E0), LV_PART_MAIN);
+                  lv_color_hex(s.weight_stable ? 0x00AE42 : 0xA0A0A0), LV_PART_MAIN);
             } else {
               lv_label_set_text(id(lite_wp_weight), "---");
               lv_label_set_text(id(lite_wp_stable), "");
@@ -831,11 +831,11 @@ script:
               if (np > 1) snprintf(nb, sizeof(nb), "%d / %d", sel + 1, np);
               lv_label_set_text(id(lite_printer_sub), nb);
               lv_obj_set_style_text_color(id(lite_printer_icon),
-                  lv_color_hex(s.printer_connected ? 0x4CAF50 : 0xF44336), LV_PART_MAIN);
+                  lv_color_hex(s.printer_connected ? 0x00AE42 : 0xF44336), LV_PART_MAIN);
             } else {
               lv_label_set_text(id(lite_printer_name), "No printers");
               lv_label_set_text(id(lite_printer_sub), "");
-              lv_obj_set_style_text_color(id(lite_printer_icon), lv_color_hex(0x9A9AC0), LV_PART_MAIN);
+              lv_obj_set_style_text_color(id(lite_printer_icon), lv_color_hex(0xA0A0A0), LV_PART_MAIN);
             }
             // Power tile (full UI: qs_tile_plug). Shown only for the printer's
             // power plug: the full UI's plug list doesn't fit the Lite.
@@ -845,7 +845,7 @@ script:
                 if (p.id == s.power_plug_id) { plug_on = p.on; break; }
               lv_label_set_text(id(lite_plug_sub), plug_on ? "On" : "Off");
               lv_obj_set_style_text_color(id(lite_plug_icon),
-                  lv_color_hex(plug_on ? 0x4CAF50 : 0x9A9AC0), LV_PART_MAIN);
+                  lv_color_hex(plug_on ? 0x00AE42 : 0xA0A0A0), LV_PART_MAIN);
               lv_obj_set_hidden(id(lite_tile_plug), false);
             } else {
               lv_obj_set_hidden(id(lite_tile_plug), true);
@@ -855,13 +855,13 @@ script:
                         || s.backend_state == bambuddy_api::BackendState::CONNECTING;
             lv_label_set_text(id(lite_ic_wifi), wifi_up ? "\U000F05A9" : "\U000F05AA");
             lv_obj_set_style_text_color(id(lite_ic_wifi),
-                lv_color_hex(wifi_up ? 0x4CAF50 : 0xB0B2E0), LV_PART_MAIN);
+                lv_color_hex(wifi_up ? 0x00AE42 : 0xA0A0A0), LV_PART_MAIN);
             bool api_ok = s.backend_state == bambuddy_api::BackendState::REGISTERED;
             lv_label_set_text(id(lite_ic_api), api_ok ? "\U000F0160" : "\U000F0164");
             lv_obj_set_style_text_color(id(lite_ic_api),
-                lv_color_hex(api_ok ? 0x4CAF50 : 0xF44336), LV_PART_MAIN);
+                lv_color_hex(api_ok ? 0x00AE42 : 0xF44336), LV_PART_MAIN);
             lv_obj_set_style_text_color(id(lite_ic_scale),
-                lv_color_hex(s.scale_ok ? 0x4CAF50 : 0xB0B2E0), LV_PART_MAIN);
+                lv_color_hex(s.scale_ok ? 0x00AE42 : 0xA0A0A0), LV_PART_MAIN);
           }
 
 interval:

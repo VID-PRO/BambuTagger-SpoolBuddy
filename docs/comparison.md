@@ -1,10 +1,11 @@
 ← [Back to README](../README.md)
 
-# ESPoolBuddy vs. SpoolBuddy
+# BambuTagger - SpoolBuddy vs. SpoolBuddy
 
-ESPoolBuddy is a from-scratch reimplementation of Bambuddy's official
-[SpoolBuddy](https://wiki.bambuddy.cool/spoolbuddy/) client. Both talk to the
-same Bambuddy backend API and cover the same basic job: scan a spool's tag,
+It's based on the open-source
+[ESPoolBuddy](https://github.com/CSchlipp/espoolbuddy)
+project, running natively on ESP32 instead.
+Both talk to the same Bambuddy backend API and cover the same basic job: scan a spool's tag,
 weigh it, and keep the Bambuddy inventory in sync. They get there on very
 different hardware, and each is the better choice for some setups. This page
 tries to lay that out fairly. Where something is a trade-off rather than a
@@ -17,7 +18,7 @@ clear win, it says so.
 
 ## At a glance
 
-| | **SpoolBuddy** (official) | **ESPoolBuddy** (this project) |
+| | **SpoolBuddy** (official) | **BambuTagger - SpoolBuddy** (this project) |
 |---|---|---|
 | Maintained by | The Bambuddy author, as part of Bambuddy | An independent community project |
 | Compute | Raspberry Pi 4B / Pi 5 running Raspberry Pi OS | ESP32-S3 microcontroller running ESPHome firmware |
@@ -26,7 +27,7 @@ clear win, it says so.
 | NFC reader | PN5180 (SPI) | PN532 (SPI with IRQ, or I²C) |
 | Scale | Built in: NAU7802 ADC + load cell under the device | Separate, optional device: HX711 ADC + load cell on its own ESP32-S3. Opt-in and untested: an HX711 wired [into the console](console-builtin-scale.md), no ready-made case |
 | Form factor | One unit: screen, reader and scale together | Usually two units: a console, plus an optional scale that can sit elsewhere |
-| Print control (pause / resume / progress) | No, the kiosk only shows AMS, inventory and spool screens | No, only AMS and spool screens |
+| Print control (pause / resume / progress) | No, the kiosk only shows AMS, inventory and spool screens | Yes |
 | Can host Bambuddy itself | Yes ("full local mode" on the same Pi) | No, needs Bambuddy running somewhere else |
 | Storage / OS upkeep | microSD card, Linux OS updates | None; firmware lives in on-board flash |
 | Boot time | A Linux boot plus the browser starting | A few seconds |
@@ -84,24 +85,24 @@ storage-location tags, AMS-removal staging) works on both.
 
 - **It's the official client.** SpoolBuddy is built by the same person who
   builds Bambuddy, and its UI *is* Bambuddy's web frontend. When Bambuddy gains
-  a feature, SpoolBuddy usually gets it straight away. ESPoolBuddy has to
+  a feature, SpoolBuddy usually gets it straight away. BambuTagger - SpoolBuddy has to
   reimplement each feature in firmware, so it can lag behind. A backend API
   change can also break it until it's patched here.
 - **Bigger screen.** 7″ at 1024×600 is noticeably roomier than either
-  ESPoolBuddy console, especially the 3.5″ WT32-SC01 Plus.
+  BambuTagger - SpoolBuddy console, especially the 3.5″ WT32-SC01 Plus.
 - **One box, optionally including the server.** Reader, scale and screen sit
   in a single unit. If you don't already run Bambuddy, the same Pi can host it,
   so you don't need a separate server at all.
 - **Remote management from Bambuddy.** Bambuddy can push updates to a
-  SpoolBuddy over SSH and run real NFC/scale diagnostics on it. ESPoolBuddy
+  SpoolBuddy over SSH and run real NFC/scale diagnostics on it. BambuTagger - SpoolBuddy
   can't accept SSH, and it answers the diagnostic commands with placeholder
   results (see the [API reference](api-reference.md#backend-commands-handled)).
   You update it through ESPHome instead.
 - **Settings changes without reflashing.** Backend URL and API key can be
-  changed on a running Pi. On ESPoolBuddy these live in `secrets.yaml`, and a
+  changed on a running Pi. On BambuTagger - SpoolBuddy these live in `secrets.yaml`, and a
   change from Bambuddy only lasts until the next reboot, unless you reflash.
 
-### Where ESPoolBuddy is ahead
+### Where BambuTagger - SpoolBuddy is ahead
 
 - **Cost.** About a third of the price for a comparable console + scale setup
   (see the [table above](#at-a-glance)).
@@ -141,7 +142,7 @@ storage-location tags, AMS-removal staging) works on both.
 - don't have a Bambuddy server yet and want one box to run everything;
 - already have a Raspberry Pi and a touchscreen lying around.
 
-**Pick ESPoolBuddy if you:**
+**Pick BambuTagger - SpoolBuddy if you:**
 
 - want the cheapest reasonable way to get an NFC console and scale for
   Bambuddy;
@@ -151,7 +152,7 @@ storage-location tags, AMS-removal staging) works on both.
 - already run ESPHome / Home Assistant, or already own SpoolEase hardware
   or a Panda Touch.
 
-Within ESPoolBuddy, the [Lite](console-lite.md) is the pick for a tiny,
+Within BambuTagger - SpoolBuddy, the [Lite](console-lite.md) is the pick for a tiny,
 cheap screen next to the AMS that mostly just scans, weighs and assigns.
 Choose a full console if you want to manage spools on the device itself.
 

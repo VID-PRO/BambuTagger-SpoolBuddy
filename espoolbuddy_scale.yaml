@@ -48,7 +48,7 @@ esp32:
 external_components:
   - source:
       type: git
-      url: https://github.com/CSchlipp/espoolbuddy.git
+      url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
       ref: ${espoolbuddy_ref}
       path: components
     components: [bambuddy_api, bambuddy_nfc]
@@ -58,7 +58,7 @@ external_components:
 # status LED. Hardware and settings stay here.
 packages:
   espoolbuddy:
-    url: https://github.com/CSchlipp/espoolbuddy.git
+    url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
     ref: ${espoolbuddy_ref}
     path: espoolbuddy
     files: [bundles/scale.yaml]

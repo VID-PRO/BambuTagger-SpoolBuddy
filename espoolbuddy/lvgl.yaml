@@ -9,9 +9,10 @@
 # page obj's width/height. Everything below the root sizes relative to its
 # parent via flex/percent, not the screen.
 #
-#   Header       fixed height   title + status message + wifi/api icons
-#   Content slot flex_grow: 1   one of 4 stacked containers (Scale/NFC/AMS/Cfg)
-#   Bottom nav   fixed height   4 icon buttons
+#   Header       fixed height   brand + clock + wifi/api/scale icons
+#   Content slot flex_grow: 1   one of 7 stacked containers (Printer/Scale/NFC/AMS/Cfg/Inventory)
+#   Status bar   fixed height   green LED + "System Ready"/status message
+#   Bottom nav   fixed height   7 tabs, icon + label, active tab in green
 # ============================================================================
 lvgl:
   displays:
@@ -29,45 +30,45 @@ lvgl:
   buffer_size: 100%
   color_depth: 16
   rotation: ${screen_rotation}
-  bg_color: 0x12121A
+  bg_color: 0x1A1A1A
   default_font: roboto_16
 
   style_definitions:
     - id: sty_bar
-      bg_color: 0x0D0D16
+      bg_color: 0x2D2D2D
       bg_opa: COVER
       border_width: 0
       pad_all: 0
     - id: sty_panel
-      bg_color: 0x12121A
+      bg_color: 0x1A1A1A
       bg_opa: COVER
       border_width: 0
       pad_all: 0
     - id: sty_card
-      bg_color: 0x1B1B2A
+      bg_color: 0x2D2D2D
       bg_opa: COVER
       border_width: 0
       radius: 6
       pad_all: 0
     - id: sty_ams_row
-      bg_color: 0x1B1B2A
+      bg_color: 0x2D2D2D
       bg_opa: COVER
       border_width: 1
-      border_color: 0x454572
+      border_color: 0x3D3D3D
       border_opa: COVER
       radius: 6
       pad_all: 0
     - id: sty_navbtn
-      bg_color: 0x0D0D16
+      bg_color: 0x2D2D2D
       bg_opa: COVER
       border_width: 0
       radius: 0
       pad_all: 0
     - id: sty_accent_btn
-      bg_color: 0x1A2A50
-      border_color: 0x4A7ACC
+      bg_color: 0x00AE42
+      border_color: 0x00C64D
       border_width: 1
-      text_color: 0x7BB4FF
+      text_color: 0x00C64D
       radius: 6
     # Storage-location badge — dark purple bg/border/text, matching Bambuddy's
     # own UI convention for a linked location. First purple accent in the app.
@@ -88,12 +89,12 @@ lvgl:
         - obj:
             width: ${screen_width}
             height: ${screen_height}
-            bg_color: 0x12121A
+            bg_color: 0x1A1A1A
             border_width: 0
             pad_all: 0
             scrollbar_mode: "OFF"
             # Quick Settings drawer gesture, handled here on the root obj so one
-            # pair of triggers covers all four tabs and every widget in them.
+            # pair of triggers covers all seven tabs and every widget in them.
             # qs_open decides whether opening is allowed right now.
             #
             # gesture_bubble must be off on exactly this obj. LVGL picks the
@@ -142,7 +143,7 @@ lvgl:
             widgets:
 
               # ---------------- MAIN FLEX COLUMN ----------------
-              # Header (fixed height) / content slot (flex_grow, one of 4
+              # Header (fixed height) / content slot (flex_grow, one of 7
               # stacked tab panels shown at a time) / bottom nav (fixed
               # height). Modals and the wake guard are declared as siblings
               # of this wrapper (further down), NOT inside it, so a flex
@@ -158,22 +159,22 @@ lvgl:
                   layout:
                     type: flex
                     flex_flow: column
-                    # Header/content/nav must butt flush -- LVGL's default obj
-                    # style has a non-zero pad_row, which otherwise inserts an
-                    # unwanted gap between every flex child here and pushes the
-                    # bottom nav (and AMS/settings content) off-screen.
-                    pad_row: 0
+                    # A small gap between the header, the content slot, the
+                    # status strip and the bottom nav keeps the panels visually
+                    # separated. app.yaml's AMS row-height maths subtracts the
+                    # same 3 gaps (CHROME_GAP) -- keep both in sync.
+                    pad_row: 6
                   widgets:
 
                     # ---------------- HEADER ----------------
-                    # Title (left) + scrolling status message (middle,
-                    # flex_grow so it fills whatever space is left) +
-                    # wifi/api/scale/printer status icons (right, their own
-                    # nested flex row so mutual spacing comes from
-                    # pad_column instead of hardcoded x offsets).
+                    # Brand (left) + clock (middle, flex_grow so it fills
+                    # whatever space is left) + wifi/api/scale/printer status
+                    # icons (right, their own nested flex row so mutual
+                    # spacing comes from pad_column instead of hardcoded x
+                    # offsets).
                     - obj:
                         width: 100%
-                        height: 30
+                        height: 40
                         styles: sty_bar
                         scrollbar_mode: "OFF"
                         layout:
@@ -182,46 +183,23 @@ lvgl:
                           flex_align_cross: center
                         pad_left: 8
                         widgets:
-                          # "EspoolBuddy" — pun on ESP(32) + SpoolBuddy. The
-                          # "Esp" is highlighted via LVGL recolor.
+                          # Brand logo (Logo/klein.png, green "BambuTagger"
+                          # wordmark on transparent), vertically centred by the
+                          # header's flex cross alignment.
+                          - image:
+                              id: ic_brand
+                              src: img_logo_small
+                          # Clock — owns the flex-grow slot between the brand
+                          # and the status icons. The status message moved to
+                          # the Bambu-style status strip above the bottom nav.
                           - label:
-                              text: "#4ECDC4 Esp#oolBuddy"
-                              text_font: roboto_20
-                              text_color: 0xE0E0FF
-                              recolor: true
-                          # Clock + status share one flex-grow slot between the
-                          # title and the status icons. The UI interval lambda
-                          # shows the status message (scrolling) when there is
-                          # one, else the clock. This inner obj is NOT itself a
-                          # flex container, so the two labels' own align still
-                          # works to center them within it.
-                          - obj:
+                              id: lbl_clock
                               flex_grow: 1
-                              height: 100%
-                              bg_opa: TRANSP
-                              border_width: 0
-                              pad_all: 0
-                              scrollbar_mode: "OFF"
-                              widgets:
-                                - label:
-                                    id: lbl_status
-                                    width: 100%
-                                    text: ""
-                                    text_font: roboto_12
-                                    text_color: 0xCCCCDD
-                                    long_mode: SCROLL_CIRCULAR
-                                    text_align: CENTER
-                                    align: CENTER
-                                    hidden: true
-                                - label:
-                                    id: lbl_clock
-                                    width: 100%
-                                    text: "--:--"
-                                    text_font: roboto_16
-                                    text_color: 0xE0E0FF
-                                    long_mode: SCROLL_CIRCULAR
-                                    text_align: CENTER
-                                    align: CENTER
+                              text: "--:--"
+                              text_font: roboto_16
+                              text_color: 0xFFFFFF
+                              long_mode: SCROLL_CIRCULAR
+                              text_align: CENTER
                           - obj:
                               height: 100%
                               bg_opa: TRANSP
@@ -235,38 +213,56 @@ lvgl:
                                 flex_align_cross: center
                                 pad_column: 4
                               widgets:
+                                # Icons are vertically centred by giving each
+                                # label the full 40 px header height and an
+                                # 8 px top pad: the mdi glyph sits at the top of
+                                # its line box, so centring the box alone leaves
+                                # them ~4 px high. text_align keeps each glyph
+                                # centred in its 28 px slot.
                                 - label:
                                     id: ic_wifi
                                     width: 28
+                                    height: 40
+                                    pad_top: 8
                                     text: "\U000F05AA"
                                     text_font: mdi_24
-                                    text_color: 0x8585B8
+                                    text_color: 0x808080
+                                    text_align: CENTER
                                 - label:
                                     id: ic_api
                                     width: 28
+                                    height: 40
+                                    pad_top: 8
                                     text: "\U000F0164"
                                     text_font: mdi_24
-                                    text_color: 0x8585B8
+                                    text_color: 0x808080
+                                    text_align: CENTER
                                 - label:
                                     id: ic_scale
                                     width: 28
+                                    height: 40
+                                    pad_top: 8
                                     text: "\U000F0472"
                                     text_font: mdi_24
-                                    text_color: 0x8585B8
+                                    text_color: 0x808080
+                                    text_align: CENTER
                                 - label:
                                     id: ic_printer
                                     width: 28
+                                    height: 40
+                                    pad_top: 8
                                     text: "\U000F042B"
                                     text_font: mdi_24
-                                    text_color: 0x8585B8
+                                    text_color: 0x808080
+                                    text_align: CENTER
 
                     # ---------------- CONTENT SLOT ----------------
-                    # Holds the 4 stacked tab panels (only one visible at a
+                    # Holds the 7 stacked tab panels (only one visible at a
                     # time via `hidden:` toggled by apply_tab in
                     # app.yaml — untouched here). This obj is NOT
                     # itself a flex container: each panel is width/height
                     # 100% and, with no layout on the parent, defaults to
-                    # position (0,0) — i.e. the 4 panels overlap exactly as
+                    # position (0,0) — i.e. the 7 panels overlap exactly as
                     # they did with explicit x:0/y:0 before.
                     - obj:
                         flex_grow: 1
@@ -311,14 +307,14 @@ lvgl:
                                           width: 100%
                                           text: "WEIGHT"
                                           text_font: roboto_16
-                                          text_color: 0x7B9EFF
+                                          text_color: 0x00C64D
                                           text_align: CENTER
                                       - label:
                                           id: lbl_weight
                                           width: 100%
                                           text: ""
                                           text_font: roboto_40
-                                          text_color: 0x4ECDC4
+                                          text_color: 0x00C64D
                                           text_align: CENTER
                                       # No fixed y any more — this label is a normal
                                       # flex item now. Previously an app.yaml lambda
@@ -333,7 +329,7 @@ lvgl:
                                           width: 100%
                                           text: ""
                                           text_font: roboto_16
-                                          text_color: 0x8888AA
+                                          text_color: 0x808080
                                           text_align: CENTER
 
                                 # ---- Action buttons — pinned to the bottom ----
@@ -365,7 +361,7 @@ lvgl:
                                             - label:
                                                 text: "TARE"
                                                 text_font: roboto_16
-                                                text_color: 0x7BB4FF
+                                                text_color: 0xFFFFFF
                                                 align: CENTER
                                       - button:
                                           id: btn_calibrate
@@ -379,12 +375,18 @@ lvgl:
                                             - label:
                                                 text: "CALIBRATE"
                                                 text_font: roboto_16
-                                                text_color: 0x7BB4FF
+                                                text_color: 0xFFFFFF
                                                 align: CENTER
+
+                          - !include lvgl/tab_home.yaml
+
+                          - !include lvgl/tab_printer.yaml
 
                           - !include lvgl/tab_nfc.yaml
 
                           - !include lvgl/tab_ams.yaml
+
+                          - !include lvgl/tab_inventory.yaml
 
                           # ================ CONTENT: SETTINGS ================
                           - obj:
@@ -423,13 +425,13 @@ lvgl:
                                                 text: "Settings"
                                                 text_font: roboto_20
                                                 pad_top: 5
-                                                text_color: 0x7B9EFF
+                                                text_color: 0x00C64D
                                                 text_align: CENTER
                                                 align: CENTER
                                       - obj:
                                           width: 100%
                                           height: 1
-                                          bg_color: 0x454572
+                                          bg_color: 0x3D3D3D
                                           bg_opa: COVER
                                           border_width: 0
                                           radius: 0
@@ -470,8 +472,8 @@ lvgl:
                                                   then:
                                                     - lambda: 'lv_obj_set_hidden(id(content_system), false);'
                                                 widgets:
-                                                  - label: {flex_grow: 1, text: "System", text_font: roboto_16, pad_top: 4, text_color: 0xDDDDEE}
-                                                  - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x7B9EFF}
+                                                  - label: {flex_grow: 1, text: "System", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5}
+                                                  - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x00C64D}
                                             - button:
                                                 id: btn_features_page
                                                 grid_cell_row_pos: 1
@@ -489,8 +491,8 @@ lvgl:
                                                   then:
                                                     - lambda: 'lv_obj_set_hidden(id(content_features), false);'
                                                 widgets:
-                                                  - label: {flex_grow: 1, text: "Features", text_font: roboto_16, pad_top: 4, text_color: 0xDDDDEE}
-                                                  - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x7B9EFF}
+                                                  - label: {flex_grow: 1, text: "Features", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5}
+                                                  - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x00C64D}
                                             - button:
                                                 id: btn_storage_page
                                                 grid_cell_row_pos: 2
@@ -510,8 +512,8 @@ lvgl:
                                                         lv_obj_set_hidden(id(content_storage), false);
                                                         bambuddy->request_storage_locations();
                                                 widgets:
-                                                  - label: {flex_grow: 1, text: "Storage Locations", text_font: roboto_16, pad_top: 4, text_color: 0xDDDDEE}
-                                                  - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x7B9EFF}
+                                                  - label: {flex_grow: 1, text: "Storage Locations", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5}
+                                                  - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x00C64D}
 
                                 # ---- App version (bottom-left; text set in apply_tab from
                                 #      esphome.project.version via ESPHOME_PROJECT_VERSION).
@@ -521,7 +523,7 @@ lvgl:
                                     id: lbl_version
                                     text: ""
                                     text_font: roboto_12
-                                    text_color: 0x8585B8
+                                    text_color: 0x808080
                                     x: 10
                                     y: 6
                                     align: TOP_LEFT
@@ -536,7 +538,7 @@ lvgl:
                                     id: content_system
                                     width: 100%
                                     height: 100%
-                                    bg_color: 0x12121A
+                                    bg_color: 0x1A1A1A
                                     bg_opa: COVER
                                     border_width: 0
                                     radius: 0
@@ -567,20 +569,20 @@ lvgl:
                                                   then:
                                                     - lambda: 'lv_obj_set_hidden(id(content_system), true);'
                                                 widgets:
-                                                  - label: {text: "\U000F0141", text_font: mdi_24, text_color: 0x7B9EFF, align: CENTER}
+                                                  - label: {text: "\U000F0141", text_font: mdi_24, text_color: 0x00C64D, align: CENTER}
                                             - label:
                                                 width: 100%
                                                 text: "System"
                                                 text_font: roboto_20
                                                 pad_top: 5
-                                                text_color: 0x7B9EFF
+                                                text_color: 0x00C64D
                                                 text_align: CENTER
                                                 align: CENTER
                                       # Separator
                                       - obj:
                                           width: 100%
                                           height: 1
-                                          bg_color: 0x454572
+                                          bg_color: 0x3D3D3D
                                           bg_opa: COVER
                                           border_width: 0
                                           radius: 0
@@ -625,7 +627,7 @@ lvgl:
                                                       text: "Printer"
                                                       text_font: roboto_16
                                                       pad_top: 4
-                                                      text_color: 0xAAAAAA
+                                                      text_color: 0xA0A0A0
                                                   - button:
                                                       id: btn_printer_pick
                                                       flex_grow: 1
@@ -643,9 +645,9 @@ lvgl:
                                                         then:
                                                           - lambda: 'lv_obj_set_hidden(id(printer_modal), false);'
                                                       widgets:
-                                                        - label: {id: lbl_printer_sel_icon, width: 24, text: "\U000F0765", text_font: mdi_24, pad_top: 6, text_color: 0x666688}
-                                                        - label: {id: lbl_printer_sel, flex_grow: 1, text: "—", text_font: roboto_16, pad_top: 4, text_color: 0xDDDDEE, long_mode: DOT}
-                                                        - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x7B9EFF}
+                                                        - label: {id: lbl_printer_sel_icon, width: 24, text: "\U000F0765", text_font: mdi_24, pad_top: 6, text_color: 0x707070}
+                                                        - label: {id: lbl_printer_sel, flex_grow: 1, text: "—", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5, long_mode: DOT}
+                                                        - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x00C64D}
 
                                             # ---- Row: Backlight brightness (slider 25–100%, 5% steps) ----
                                             - obj:
@@ -670,7 +672,7 @@ lvgl:
                                                       text: "Brightness"
                                                       text_font: roboto_16
                                                       pad_top: 4
-                                                      text_color: 0xAAAAAA
+                                                      text_color: 0xA0A0A0
                                                   - slider:
                                                       id: sl_brightness
                                                       flex_grow: 1
@@ -700,7 +702,7 @@ lvgl:
                                                       text: "100%"
                                                       text_font: roboto_16
                                                       pad_top: 4
-                                                      text_color: 0xDDDDEE
+                                                      text_color: 0xF5F5F5
                                                       text_align: RIGHT
 
                                             # ---- Row: Sleep settings (opens the nested sleep subpage) ----
@@ -726,7 +728,7 @@ lvgl:
                                                       text: "Sleep"
                                                       text_font: roboto_16
                                                       pad_top: 4
-                                                      text_color: 0xAAAAAA
+                                                      text_color: 0xA0A0A0
                                                   - button:
                                                       id: btn_sleep_page
                                                       flex_grow: 1
@@ -743,8 +745,8 @@ lvgl:
                                                         then:
                                                           - lambda: 'lv_obj_set_hidden(id(content_sleep), false);'
                                                       widgets:
-                                                        - label: {flex_grow: 1, text: "Sleep settings", text_font: roboto_16, pad_top: 4, text_color: 0xDDDDEE}
-                                                        - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x7B9EFF}
+                                                        - label: {flex_grow: 1, text: "Sleep settings", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5}
+                                                        - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x00C64D}
 
                                             # ---- Row: Reboot (confirms via confirm_modal) ----
                                             - obj:
@@ -769,7 +771,7 @@ lvgl:
                                                       text: "Reboot"
                                                       text_font: roboto_16
                                                       pad_top: 4
-                                                      text_color: 0xAAAAAA
+                                                      text_color: 0xA0A0A0
                                                   - button:
                                                       id: btn_reboot
                                                       flex_grow: 1
@@ -788,7 +790,7 @@ lvgl:
                                     id: content_features
                                     width: 100%
                                     height: 100%
-                                    bg_color: 0x12121A
+                                    bg_color: 0x1A1A1A
                                     bg_opa: COVER
                                     border_width: 0
                                     radius: 0
@@ -819,20 +821,20 @@ lvgl:
                                                   then:
                                                     - lambda: 'lv_obj_set_hidden(id(content_features), true);'
                                                 widgets:
-                                                  - label: {text: "\U000F0141", text_font: mdi_24, text_color: 0x7B9EFF, align: CENTER}
+                                                  - label: {text: "\U000F0141", text_font: mdi_24, text_color: 0x00C64D, align: CENTER}
                                             - label:
                                                 width: 100%
                                                 text: "Features"
                                                 text_font: roboto_20
                                                 pad_top: 5
-                                                text_color: 0x7B9EFF
+                                                text_color: 0x00C64D
                                                 text_align: CENTER
                                                 align: CENTER
                                       # Separator
                                       - obj:
                                           width: 100%
                                           height: 1
-                                          bg_color: 0x454572
+                                          bg_color: 0x3D3D3D
                                           bg_opa: COVER
                                           border_width: 0
                                           radius: 0
@@ -878,7 +880,7 @@ lvgl:
                                                       text: "Sound"
                                                       text_font: roboto_16
                                                       pad_top: 4
-                                                      text_color: 0xAAAAAA
+                                                      text_color: 0xA0A0A0
                                                   - button:
                                                       id: btn_sound_off
                                                       flex_grow: 1
@@ -890,7 +892,7 @@ lvgl:
                                                           - lambda: 'id(sound_enabled) = 0;'
                                                           - script.execute: update_sound_btn
                                                       widgets:
-                                                        - label: {id: lbl_sound_off, text: "Off", text_font: roboto_16, pad_top: 4, text_color: 0x8888AA, align: CENTER}
+                                                        - label: {id: lbl_sound_off, text: "Off", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
                                                   - button:
                                                       id: btn_sound_low
                                                       flex_grow: 1
@@ -903,7 +905,7 @@ lvgl:
                                                               id: select_chime_level
                                                               level: 0
                                                       widgets:
-                                                        - label: {id: lbl_sound_low, text: "Low", text_font: roboto_16, pad_top: 4, text_color: 0x8888AA, align: CENTER}
+                                                        - label: {id: lbl_sound_low, text: "Low", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
                                                   - button:
                                                       id: btn_sound_med
                                                       flex_grow: 1
@@ -916,7 +918,7 @@ lvgl:
                                                               id: select_chime_level
                                                               level: 1
                                                       widgets:
-                                                        - label: {id: lbl_sound_med, text: "Med", text_font: roboto_16, pad_top: 4, text_color: 0x8888AA, align: CENTER}
+                                                        - label: {id: lbl_sound_med, text: "Med", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
                                                   - button:
                                                       id: btn_sound_high
                                                       flex_grow: 1
@@ -929,7 +931,7 @@ lvgl:
                                                               id: select_chime_level
                                                               level: 2
                                                       widgets:
-                                                        - label: {id: lbl_sound_high, text: "High", text_font: roboto_16, pad_top: 4, text_color: 0x8888AA, align: CENTER}
+                                                        - label: {id: lbl_sound_high, text: "High", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
 
                                             # ---- Row: Clear Location on AMS Load (Off | On segments) ----
                                             - obj:
@@ -956,7 +958,7 @@ lvgl:
                                                       text_font: roboto_16
                                                       long_mode: DOT
                                                       pad_top: 4
-                                                      text_color: 0xAAAAAA
+                                                      text_color: 0xA0A0A0
                                                   - button:
                                                       id: btn_clearloc_off
                                                       flex_grow: 1
@@ -970,7 +972,7 @@ lvgl:
                                                               bambuddy->set_clear_location_on_ams_load(false);
                                                           - script.execute: update_clearloc_btn
                                                       widgets:
-                                                        - label: {id: lbl_clearloc_off, text: "Off", text_font: roboto_16, pad_top: 4, text_color: 0x8888AA, align: CENTER}
+                                                        - label: {id: lbl_clearloc_off, text: "Off", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
                                                   - button:
                                                       id: btn_clearloc_on
                                                       flex_grow: 1
@@ -984,7 +986,7 @@ lvgl:
                                                               bambuddy->set_clear_location_on_ams_load(true);
                                                           - script.execute: update_clearloc_btn
                                                       widgets:
-                                                        - label: {id: lbl_clearloc_on, text: "On", text_font: roboto_16, pad_top: 4, text_color: 0x8888AA, align: CENTER}
+                                                        - label: {id: lbl_clearloc_on, text: "On", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
 
                                             # ---- Row: AMS rows per screen (1 | 2 | 3 | 5 segments;
                                             #      "5" hidden on Console, screen_height < 400) ----
@@ -1012,7 +1014,7 @@ lvgl:
                                                       text_font: roboto_16
                                                       long_mode: DOT
                                                       pad_top: 4
-                                                      text_color: 0xAAAAAA
+                                                      text_color: 0xA0A0A0
                                                   - button:
                                                       id: btn_ams_rows_1
                                                       flex_grow: 1
@@ -1024,7 +1026,7 @@ lvgl:
                                                           - lambda: 'id(ams_rows_per_page) = 1;'
                                                           - script.execute: update_ams_rows_btn
                                                       widgets:
-                                                        - label: {id: lbl_ams_rows_1, text: "1", text_font: roboto_16, pad_top: 4, text_color: 0x8888AA, align: CENTER}
+                                                        - label: {id: lbl_ams_rows_1, text: "1", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
                                                   - button:
                                                       id: btn_ams_rows_2
                                                       flex_grow: 1
@@ -1036,7 +1038,7 @@ lvgl:
                                                           - lambda: 'id(ams_rows_per_page) = 2;'
                                                           - script.execute: update_ams_rows_btn
                                                       widgets:
-                                                        - label: {id: lbl_ams_rows_2, text: "2", text_font: roboto_16, pad_top: 4, text_color: 0x8888AA, align: CENTER}
+                                                        - label: {id: lbl_ams_rows_2, text: "2", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
                                                   - button:
                                                       id: btn_ams_rows_3
                                                       flex_grow: 1
@@ -1048,7 +1050,7 @@ lvgl:
                                                           - lambda: 'id(ams_rows_per_page) = 3;'
                                                           - script.execute: update_ams_rows_btn
                                                       widgets:
-                                                        - label: {id: lbl_ams_rows_3, text: "3", text_font: roboto_16, pad_top: 4, text_color: 0x8888AA, align: CENTER}
+                                                        - label: {id: lbl_ams_rows_3, text: "3", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
                                                   - button:
                                                       id: btn_ams_rows_5
                                                       flex_grow: 1
@@ -1061,7 +1063,7 @@ lvgl:
                                                           - lambda: 'id(ams_rows_per_page) = 5;'
                                                           - script.execute: update_ams_rows_btn
                                                       widgets:
-                                                        - label: {id: lbl_ams_rows_5, text: "5", text_font: roboto_16, pad_top: 4, text_color: 0x8888AA, align: CENTER}
+                                                        - label: {id: lbl_ams_rows_5, text: "5", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
 
                                 # ---- Sleep settings subpage (nested — opened from within
                                 #      content_system; overlays the full content_cfg area) ----
@@ -1069,7 +1071,7 @@ lvgl:
                                     id: content_sleep
                                     width: 100%
                                     height: 100%
-                                    bg_color: 0x12121A
+                                    bg_color: 0x1A1A1A
                                     bg_opa: COVER
                                     border_width: 0
                                     radius: 0
@@ -1100,20 +1102,20 @@ lvgl:
                                                   then:
                                                     - lambda: 'lv_obj_set_hidden(id(content_sleep), true);'
                                                 widgets:
-                                                  - label: {text: "\U000F0141", text_font: mdi_24, text_color: 0x7B9EFF, align: CENTER}
+                                                  - label: {text: "\U000F0141", text_font: mdi_24, text_color: 0x00C64D, align: CENTER}
                                             - label:
                                                 width: 100%
                                                 text: "Sleep Settings"
                                                 text_font: roboto_20
                                                 pad_top: 5
-                                                text_color: 0x7B9EFF
+                                                text_color: 0x00C64D
                                                 text_align: CENTER
                                                 align: CENTER
                                       # Separator
                                       - obj:
                                           width: 100%
                                           height: 1
-                                          bg_color: 0x454572
+                                          bg_color: 0x3D3D3D
                                           bg_opa: COVER
                                           border_width: 0
                                           radius: 0
@@ -1158,7 +1160,7 @@ lvgl:
                                                       text: "Dim after"
                                                       text_font: roboto_16
                                                       pad_top: 4
-                                                      text_color: 0xAAAAAA
+                                                      text_color: 0xA0A0A0
                                                   - button:
                                                       id: btn_dim_dec
                                                       width: 44
@@ -1169,14 +1171,14 @@ lvgl:
                                                         then:
                                                           - script.execute: {id: dim_timeout_step, delta: -1}
                                                       widgets:
-                                                        - label: {text: "-", text_font: roboto_20, pad_top: 5, text_color: 0xDDDDEE, align: CENTER}
+                                                        - label: {text: "-", text_font: roboto_20, pad_top: 5, text_color: 0xF5F5F5, align: CENTER}
                                                   - label:
                                                       id: lbl_dim_timeout
                                                       flex_grow: 1
                                                       text: "5 min"
                                                       text_font: roboto_16
                                                       pad_top: 4
-                                                      text_color: 0xDDDDEE
+                                                      text_color: 0xF5F5F5
                                                       text_align: CENTER
                                                   - button:
                                                       id: btn_dim_inc
@@ -1188,7 +1190,7 @@ lvgl:
                                                         then:
                                                           - script.execute: {id: dim_timeout_step, delta: 1}
                                                       widgets:
-                                                        - label: {text: "+", text_font: roboto_20, pad_top: 5, text_color: 0xDDDDEE, align: CENTER}
+                                                        - label: {text: "+", text_font: roboto_20, pad_top: 5, text_color: 0xF5F5F5, align: CENTER}
 
                                             # ---- Row: Sleep after (inactivity timeout) (-/value/+) ----
                                             - obj:
@@ -1213,7 +1215,7 @@ lvgl:
                                                       text: "Sleep after"
                                                       text_font: roboto_16
                                                       pad_top: 4
-                                                      text_color: 0xAAAAAA
+                                                      text_color: 0xA0A0A0
                                                   - button:
                                                       id: btn_sleep_dec
                                                       width: 44
@@ -1230,14 +1232,14 @@ lvgl:
                                                               id(sleep_timeout_min) = m;
                                                               id(update_sleep_timeout_lbl).execute();
                                                       widgets:
-                                                        - label: {text: "-", text_font: roboto_20, pad_top: 5, text_color: 0xDDDDEE, align: CENTER}
+                                                        - label: {text: "-", text_font: roboto_20, pad_top: 5, text_color: 0xF5F5F5, align: CENTER}
                                                   - label:
                                                       id: lbl_sleep_timeout
                                                       flex_grow: 1
                                                       text: "10 min"
                                                       text_font: roboto_16
                                                       pad_top: 4
-                                                      text_color: 0xDDDDEE
+                                                      text_color: 0xF5F5F5
                                                       text_align: CENTER
                                                   - button:
                                                       id: btn_sleep_inc
@@ -1255,7 +1257,7 @@ lvgl:
                                                               id(sleep_timeout_min) = m;
                                                               id(update_sleep_timeout_lbl).execute();
                                                       widgets:
-                                                        - label: {text: "+", text_font: roboto_20, pad_top: 5, text_color: 0xDDDDEE, align: CENTER}
+                                                        - label: {text: "+", text_font: roboto_20, pad_top: 5, text_color: 0xF5F5F5, align: CENTER}
 
                                             # ---- Row: NFC in sleep (Off | Slow | On) ----
                                             - obj:
@@ -1281,7 +1283,7 @@ lvgl:
                                                       text: "NFC in sleep"
                                                       text_font: roboto_16
                                                       pad_top: 4
-                                                      text_color: 0xAAAAAA
+                                                      text_color: 0xA0A0A0
                                                   - button:
                                                       id: btn_nfc_off
                                                       flex_grow: 1
@@ -1293,7 +1295,7 @@ lvgl:
                                                           - lambda: 'id(nfc_sleep_mode) = 0;'
                                                           - script.execute: update_nfc_sleep_btn
                                                       widgets:
-                                                        - label: {id: lbl_nfc_off, text: "Off", text_font: roboto_16, pad_top: 4, text_color: 0x8888AA, align: CENTER}
+                                                        - label: {id: lbl_nfc_off, text: "Off", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
                                                   - button:
                                                       id: btn_nfc_slow
                                                       flex_grow: 1
@@ -1305,7 +1307,7 @@ lvgl:
                                                           - lambda: 'id(nfc_sleep_mode) = 1;'
                                                           - script.execute: update_nfc_sleep_btn
                                                       widgets:
-                                                        - label: {id: lbl_nfc_slow, text: "Slow", text_font: roboto_16, pad_top: 4, text_color: 0x8888AA, align: CENTER}
+                                                        - label: {id: lbl_nfc_slow, text: "Slow", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
                                                   - button:
                                                       id: btn_nfc_on
                                                       flex_grow: 1
@@ -1317,7 +1319,7 @@ lvgl:
                                                           - lambda: 'id(nfc_sleep_mode) = 2;'
                                                           - script.execute: update_nfc_sleep_btn
                                                       widgets:
-                                                        - label: {id: lbl_nfc_on, text: "On", text_font: roboto_16, pad_top: 4, text_color: 0x8888AA, align: CENTER}
+                                                        - label: {id: lbl_nfc_on, text: "On", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
 
                                             # ---- Row: WiFi in sleep (Power Save | Off) ----
                                             - obj:
@@ -1343,7 +1345,7 @@ lvgl:
                                                       text: "WiFi in sleep"
                                                       text_font: roboto_16
                                                       pad_top: 4
-                                                      text_color: 0xAAAAAA
+                                                      text_color: 0xA0A0A0
                                                   - button:
                                                       id: btn_wifi_ps
                                                       flex_grow: 1
@@ -1355,7 +1357,7 @@ lvgl:
                                                           - lambda: 'id(wifi_sleep_mode) = 0;'
                                                           - script.execute: update_wifi_sleep_btn
                                                       widgets:
-                                                        - label: {id: lbl_wifi_ps, text: "Power Save", text_font: roboto_16, pad_top: 4, text_color: 0x8888AA, align: CENTER}
+                                                        - label: {id: lbl_wifi_ps, text: "Power Save", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
                                                   - button:
                                                       id: btn_wifi_off
                                                       flex_grow: 1
@@ -1367,7 +1369,7 @@ lvgl:
                                                           - lambda: 'id(wifi_sleep_mode) = 1;'
                                                           - script.execute: update_wifi_sleep_btn
                                                       widgets:
-                                                        - label: {id: lbl_wifi_off, text: "Off", text_font: roboto_16, pad_top: 4, text_color: 0x8888AA, align: CENTER}
+                                                        - label: {id: lbl_wifi_off, text: "Off", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
 
                                 # ---- Storage Locations subpage (overlays full content_cfg
                                 #      area, same pattern as content_system/content_features/
@@ -1380,7 +1382,7 @@ lvgl:
                                     id: content_storage
                                     width: 100%
                                     height: 100%
-                                    bg_color: 0x12121A
+                                    bg_color: 0x1A1A1A
                                     bg_opa: COVER
                                     border_width: 0
                                     radius: 0
@@ -1411,20 +1413,20 @@ lvgl:
                                                   then:
                                                     - lambda: 'lv_obj_set_hidden(id(content_storage), true);'
                                                 widgets:
-                                                  - label: {text: "\U000F0141", text_font: mdi_24, text_color: 0x7B9EFF, align: CENTER}
+                                                  - label: {text: "\U000F0141", text_font: mdi_24, text_color: 0x00C64D, align: CENTER}
                                             - label:
                                                 width: 100%
                                                 text: "Storage Locations"
                                                 text_font: roboto_20
                                                 pad_top: 5
-                                                text_color: 0x7B9EFF
+                                                text_color: 0x00C64D
                                                 text_align: CENTER
                                                 align: CENTER
                                       # Separator
                                       - obj:
                                           width: 100%
                                           height: 1
-                                          bg_color: 0x454572
+                                          bg_color: 0x3D3D3D
                                           bg_opa: COVER
                                           border_width: 0
                                           radius: 0
@@ -1448,10 +1450,58 @@ lvgl:
                                             pad_row: 6
                                           widgets: []
 
-                    # ---------------- BOTTOM NAV ----------------
+                    # ---------------- STATUS BAR ----------------
+                    # Mirrors the SpoolBuddy Pi kiosk's status strip: a green
+                    # LED plus either "System Ready" or the transient status
+                    # message from app.yaml. The clock stays in the top bar.
                     - obj:
                         width: 100%
-                        height: 40
+                        height: 26
+                        styles: sty_bar
+                        border_width: 1
+                        border_color: 0x3D3D3D
+                        border_opa: COVER
+                        scrollbar_mode: "OFF"
+                        pad_all: 0
+                        widgets:
+                          # LED pinned left; the text is centred in the strip
+                          # (horizontal and vertical), like the Pi's status
+                          # row. 26 px padding on both sides keeps the centred
+                          # scroll text clear of the LED.
+                          - obj:
+                              id: status_led
+                              width: 8
+                              height: 8
+                              radius: 4
+                              bg_color: 0x00AE42
+                              bg_opa: COVER
+                              border_width: 0
+                              scrollbar_mode: "OFF"
+                              align: LEFT_MID
+                              x: 10
+                          - label:
+                              id: lbl_status
+                              width: 100%
+                              pad_left: 26
+                              pad_right: 26
+                              text: "System Ready"
+                              text_font: roboto_12
+                              text_color: 0x00C64D
+                              text_align: CENTER
+                              long_mode: SCROLL_CIRCULAR
+                              align: CENTER
+
+                    # ---------------- BOTTOM NAV ----------------
+                    # SpoolBuddy-style tabs: icon over label, active tab in
+                    # Bambu green on the darker page background, inactive in
+                    # grey on the bar colour. app.yaml recolours the icon,
+                    # label and button background from apply_tab.
+                    # Order matches the Pi's left-to-right menu: Printer,
+                    # AMS, Write, Inventory, Scale, Settings. Tab IDs are
+                    # 5/0/1/4/2/3 respectively.
+                    - obj:
+                        width: 100%
+                        height: 48
                         styles: sty_bar
                         scrollbar_mode: "OFF"
                         layout:
@@ -1459,9 +1509,75 @@ lvgl:
                           flex_flow: row
                         widgets:
                           - button:
+                              id: nav_btn_home
                               flex_grow: 1
-                              height: 40
+                              height: 48
                               styles: sty_navbtn
+                              scrollbar_mode: "OFF"
+                              layout:
+                                type: flex
+                                flex_flow: column
+                                flex_align_main: center
+                                flex_align_cross: center
+                                pad_row: 1
+                              on_click:
+                                then:
+                                  - lambda: id(active_tab) = 6;
+                                  - script.execute: apply_tab
+                              widgets:
+                                - label:
+                                    id: tic_home
+                                    text: "\U000F02DC"
+                                    text_font: mdi_30
+                                    text_color: 0x808080
+                                - label:
+                                    id: nav_lbl_home
+                                    width: 100%
+                                    text: "Home"
+                                    text_font: roboto_12
+                                    text_color: 0x808080
+                                    text_align: CENTER
+                          - button:
+                              id: nav_btn_printer
+                              flex_grow: 1
+                              height: 48
+                              styles: sty_navbtn
+                              scrollbar_mode: "OFF"
+                              layout:
+                                type: flex
+                                flex_flow: column
+                                flex_align_main: center
+                                flex_align_cross: center
+                                pad_row: 1
+                              on_click:
+                                then:
+                                  - lambda: id(active_tab) = 5;
+                                  - script.execute: apply_tab
+                              widgets:
+                                - label:
+                                    id: tic_printer
+                                    text: "\U000F042B"
+                                    text_font: mdi_30
+                                    text_color: 0x808080
+                                - label:
+                                    id: nav_lbl_printer
+                                    width: 100%
+                                    text: "Printer"
+                                    text_font: roboto_12
+                                    text_color: 0x808080
+                                    text_align: CENTER
+                          - button:
+                              id: nav_btn_ams
+                              flex_grow: 1
+                              height: 48
+                              styles: sty_navbtn
+                              scrollbar_mode: "OFF"
+                              layout:
+                                type: flex
+                                flex_flow: column
+                                flex_align_main: center
+                                flex_align_cross: center
+                                pad_row: 1
                               on_click:
                                 then:
                                   - lambda: id(active_tab) = 0;
@@ -1470,13 +1586,27 @@ lvgl:
                                 - image:
                                     id: tic_ams
                                     src: img_ams_tab
-                                    align: CENTER
-                                    image_recolor: 0x4ECDC4
+                                    image_recolor: 0x00C64D
                                     image_recolor_opa: COVER
+                                - label:
+                                    id: nav_lbl_ams
+                                    width: 100%
+                                    text: "AMS"
+                                    text_font: roboto_12
+                                    text_color: 0x00C64D
+                                    text_align: CENTER
                           - button:
+                              id: nav_btn_nfc
                               flex_grow: 1
-                              height: 40
+                              height: 48
                               styles: sty_navbtn
+                              scrollbar_mode: "OFF"
+                              layout:
+                                type: flex
+                                flex_flow: column
+                                flex_align_main: center
+                                flex_align_cross: center
+                                pad_row: 1
                               on_click:
                                 then:
                                   - lambda: id(active_tab) = 1;
@@ -1486,12 +1616,55 @@ lvgl:
                                     id: tic_nfc
                                     text: "\U000F0396"
                                     text_font: mdi_30
-                                    text_color: 0x8585B8
-                                    align: CENTER
+                                    text_color: 0x808080
+                                - label:
+                                    id: nav_lbl_nfc
+                                    width: 100%
+                                    text: "Write"
+                                    text_font: roboto_12
+                                    text_color: 0x808080
+                                    text_align: CENTER
                           - button:
+                              id: nav_btn_inv
                               flex_grow: 1
-                              height: 40
+                              height: 48
                               styles: sty_navbtn
+                              scrollbar_mode: "OFF"
+                              layout:
+                                type: flex
+                                flex_flow: column
+                                flex_align_main: center
+                                flex_align_cross: center
+                                pad_row: 1
+                              on_click:
+                                then:
+                                  - lambda: id(active_tab) = 4;
+                                  - script.execute: apply_tab
+                              widgets:
+                                - label:
+                                    id: tic_inv
+                                    text: "\U000F003C"
+                                    text_font: mdi_30
+                                    text_color: 0x808080
+                                - label:
+                                    id: nav_lbl_inv
+                                    width: 100%
+                                    text: "Inventory"
+                                    text_font: roboto_12
+                                    text_color: 0x808080
+                                    text_align: CENTER
+                          - button:
+                              id: nav_btn_scale
+                              flex_grow: 1
+                              height: 48
+                              styles: sty_navbtn
+                              scrollbar_mode: "OFF"
+                              layout:
+                                type: flex
+                                flex_flow: column
+                                flex_align_main: center
+                                flex_align_cross: center
+                                pad_row: 1
                               on_click:
                                 then:
                                   - lambda: id(active_tab) = 2;
@@ -1501,12 +1674,26 @@ lvgl:
                                     id: tic_scale
                                     text: "\U000F0472"
                                     text_font: mdi_30
-                                    text_color: 0x8585B8
-                                    align: CENTER
+                                    text_color: 0x808080
+                                - label:
+                                    id: nav_lbl_scale
+                                    width: 100%
+                                    text: "Scale"
+                                    text_font: roboto_12
+                                    text_color: 0x808080
+                                    text_align: CENTER
                           - button:
+                              id: nav_btn_cfg
                               flex_grow: 1
-                              height: 40
+                              height: 48
                               styles: sty_navbtn
+                              scrollbar_mode: "OFF"
+                              layout:
+                                type: flex
+                                flex_flow: column
+                                flex_align_main: center
+                                flex_align_cross: center
+                                pad_row: 1
                               on_click:
                                 then:
                                   - lambda: id(active_tab) = 3;
@@ -1516,8 +1703,217 @@ lvgl:
                                     id: tic_cfg
                                     text: "\U000F0493"
                                     text_font: mdi_30
-                                    text_color: 0x8585B8
-                                    align: CENTER
+                                    text_color: 0x808080
+                                - label:
+                                    id: nav_lbl_cfg
+                                    width: 100%
+                                    text: "Settings"
+                                    text_font: roboto_12
+                                    text_color: 0x808080
+                                    text_align: CENTER
+
+              # ================ INVENTORY: SPOOL INFO CARD ================
+              # Mirrors the Pi kiosk: tapping an Inventory row opens the spool's
+              # details. The row triggers lookup_spool(id) — the same
+              # GET /inventory/spools/{id} the spool-ID keypad uses — so the
+              # card gets material, subtype, brand, colour name and hex without
+              # any backend change. app.yaml repaints the fields while the card
+              # is visible; a dim scrim closes it on an outside tap, and the
+              # card itself swallows taps (objs are clickable in this config,
+              # and events don't bubble), so it stays open while reading.
+              - obj:
+                  id: inv_modal
+                  width: 100%
+                  height: 100%
+                  bg_color: 0x000000
+                  bg_opa: 50%
+                  border_width: 0
+                  pad_all: 0
+                  scrollbar_mode: "OFF"
+                  hidden: true
+                  on_click:
+                    then:
+                      - script.execute: inv_close
+                  widgets:
+                    - obj:
+                        id: inv_modal_card
+                        width: 400
+                        height: SIZE_CONTENT
+                        align: CENTER
+                        bg_color: 0x2D2D2D
+                        bg_opa: COVER
+                        border_color: 0x3D3D3D
+                        border_width: 2
+                        border_opa: COVER
+                        radius: 12
+                        pad_all: 0
+                        scrollbar_mode: "OFF"
+                        shadow_width: 16
+                        shadow_offset_y: 6
+                        shadow_color: 0x000000
+                        shadow_opa: COVER
+                        layout:
+                          type: flex
+                          flex_flow: column
+                          pad_row: 0
+                        widgets:
+                          # ---- Title bar ----
+                          - obj:
+                              width: 100%
+                              height: 34
+                              styles: sty_bar
+                              scrollbar_mode: "OFF"
+                              pad_left: 12
+                              pad_right: 12
+                              layout:
+                                type: flex
+                                flex_flow: row
+                                flex_align_cross: center
+                              widgets:
+                                # No close button on purpose: tapping the dimmed
+                                # backdrop closes the card (inv_modal on_click).
+                                - label:
+                                    id: inv_modal_title
+                                    flex_grow: 1
+                                    text: "Spool"
+                                    text_font: roboto_16
+                                    text_color: 0x00C64D
+                          # ---- Body ----
+                          - obj:
+                              width: 100%
+                              height: SIZE_CONTENT
+                              bg_opa: TRANSP
+                              border_width: 0
+                              pad_all: 12
+                              scrollbar_mode: "OFF"
+                              layout:
+                                type: flex
+                                flex_flow: column
+                                pad_row: 8
+                              widgets:
+                                # Colour dot + material / brand · colour name
+                                - obj:
+                                    width: 100%
+                                    height: SIZE_CONTENT
+                                    bg_opa: TRANSP
+                                    border_width: 0
+                                    pad_all: 0
+                                    scrollbar_mode: "OFF"
+                                    layout:
+                                      type: flex
+                                      flex_flow: row
+                                      flex_align_cross: center
+                                      pad_column: 12
+                                    widgets:
+                                      - obj:
+                                          id: inv_modal_swatch
+                                          width: 44
+                                          height: 44
+                                          radius: 22
+                                          bg_color: 0x4A4A4A
+                                          bg_opa: COVER
+                                          border_width: 1
+                                          border_color: 0x3D3D3D
+                                          scrollbar_mode: "OFF"
+                                      - obj:
+                                          flex_grow: 1
+                                          height: SIZE_CONTENT
+                                          bg_opa: TRANSP
+                                          border_width: 0
+                                          pad_all: 0
+                                          scrollbar_mode: "OFF"
+                                          layout:
+                                            type: flex
+                                            flex_flow: column
+                                          widgets:
+                                            - label:
+                                                id: inv_modal_name
+                                                width: 100%
+                                                text: "Loading..."
+                                                text_font: roboto_20
+                                                text_color: 0xF5F5F5
+                                                long_mode: DOT
+                                            - label:
+                                                id: inv_modal_sub
+                                                width: 100%
+                                                text: ""
+                                                text_font: roboto_12
+                                                text_color: 0xA0A0A0
+                                                long_mode: DOT
+                                # ---- Detail rows: label left, value right ----
+                                - obj:
+                                    width: 100%
+                                    height: 1
+                                    bg_color: 0x3D3D3D
+                                    bg_opa: COVER
+                                    border_width: 0
+                                    pad_all: 0
+                                    scrollbar_mode: "OFF"
+                                - obj:
+                                    width: 100%
+                                    height: SIZE_CONTENT
+                                    bg_opa: TRANSP
+                                    border_width: 0
+                                    pad_all: 0
+                                    scrollbar_mode: "OFF"
+                                    layout:
+                                      type: flex
+                                      flex_flow: row
+                                    widgets:
+                                      - label: {width: 100, text: "Material", text_font: roboto_12, text_color: 0xA0A0A0}
+                                      - label: {id: inv_modal_mat, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                                - obj:
+                                    width: 100%
+                                    height: SIZE_CONTENT
+                                    bg_opa: TRANSP
+                                    border_width: 0
+                                    pad_all: 0
+                                    scrollbar_mode: "OFF"
+                                    layout:
+                                      type: flex
+                                      flex_flow: row
+                                    widgets:
+                                      - label: {width: 100, text: "Brand", text_font: roboto_12, text_color: 0xA0A0A0}
+                                      - label: {id: inv_modal_brand, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                                - obj:
+                                    width: 100%
+                                    height: SIZE_CONTENT
+                                    bg_opa: TRANSP
+                                    border_width: 0
+                                    pad_all: 0
+                                    scrollbar_mode: "OFF"
+                                    layout:
+                                      type: flex
+                                      flex_flow: row
+                                    widgets:
+                                      - label: {width: 100, text: "Colour", text_font: roboto_12, text_color: 0xA0A0A0}
+                                      - label: {id: inv_modal_colour, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                                - obj:
+                                    width: 100%
+                                    height: SIZE_CONTENT
+                                    bg_opa: TRANSP
+                                    border_width: 0
+                                    pad_all: 0
+                                    scrollbar_mode: "OFF"
+                                    layout:
+                                      type: flex
+                                      flex_flow: row
+                                    widgets:
+                                      - label: {width: 100, text: "Colour code", text_font: roboto_12, text_color: 0xA0A0A0}
+                                      - label: {id: inv_modal_hex, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                                - button:
+                                    width: 100%
+                                    height: 40
+                                    styles: sty_accent_btn
+                                    on_click:
+                                      then:
+                                        - script.execute: inv_close
+                                    widgets:
+                                      - label:
+                                          text: "CLOSE"
+                                          text_font: roboto_16
+                                          text_color: 0xFFFFFF
+                                          align: CENTER
 
               # ================ SPOOL DETAIL MODAL ================
               # Single card — no full-screen dim backdrop. Sized as a
@@ -1543,9 +1939,9 @@ lvgl:
                   width: 440
                   height: 226
                   align: CENTER
-                  bg_color: 0x1A1A2C
+                  bg_color: 0x2D2D2D
                   bg_opa: COVER
-                  border_color: 0x8585B8
+                  border_color: 0x808080
                   border_width: 2
                   border_opa: COVER
                   radius: 12
@@ -1570,11 +1966,11 @@ lvgl:
                         pad_all: 0
                         scrollbar_mode: "OFF"
                         widgets:
-                          - image: {id: modal_spool_fill,  src: img_spool_fill_lg,  align: CENTER, image_recolor: 0x6666AA, image_recolor_opa: COVER}
-                          - obj: {id: modal_spool_hub, align: CENTER, width: 30, height: 30, radius: 15, bg_color: 0x1A1A2C, bg_opa: COVER, border_width: 1, border_color: 0x555577, pad_all: 0, scrollbar_mode: "OFF"}
+                          - image: {id: modal_spool_fill,  src: img_spool_fill_lg,  align: CENTER, image_recolor: 0x808080, image_recolor_opa: COVER}
+                          - obj: {id: modal_spool_hub, align: CENTER, width: 30, height: 30, radius: 15, bg_color: 0x2D2D2D, bg_opa: COVER, border_width: 1, border_color: 0x4A4A4A, pad_all: 0, scrollbar_mode: "OFF"}
                           - image: {id: modal_spool_shine, src: img_spool_shine_lg, align: CENTER}
                     # Spool ID — below icon in left column (hidden when no inventory ID)
-                    - label: {id: modal_spoolid, x: 12, y: 96, width: 80, height: 14, text: "", text_font: roboto_12, text_color: 0xBBBBCC, text_align: CENTER, align: TOP_LEFT, hidden: true}
+                    - label: {id: modal_spoolid, x: 12, y: 96, width: 80, height: 14, text: "", text_font: roboto_12, text_color: 0xA0A0A0, text_align: CENTER, align: TOP_LEFT, hidden: true}
                     # ---- Right column text layout (x=104) ----
                     #  y: 12  [Brand ── 324 px ─────────────────────────────── ]
                     #  y: 36  [Material type + subtype ── 324 px ──────────────]
@@ -1585,18 +1981,18 @@ lvgl:
                     #  y:148  [═══════ weight bar 324 px ═══════════════════════]
                     #  y:172  ─── separator ──────────────────────────────────
                     #  y:180  [Clear Assignment] [Close]
-                    - label: {id: modal_brand,        x: 104, y: 12,  width: 324, height: 22, text: "", text_font: roboto_20, text_color: 0xBBBBCC, long_mode: DOT,  align: TOP_LEFT}
+                    - label: {id: modal_brand,        x: 104, y: 12,  width: 324, height: 22, text: "", text_font: roboto_20, text_color: 0xA0A0A0, long_mode: DOT,  align: TOP_LEFT}
                     - label: {id: modal_type,         x: 104, y: 36,  width: 324, height: 32, text: "", text_font: roboto_28, text_color: 0xFFFFFF, long_mode: DOT,  align: TOP_LEFT}
                     # Col-A row 3 — colour
-                    - obj:   {id: modal_color_swatch,  x: 104, y: 70,  width: 52,  height: 20, bg_color: 0x555577, bg_opa: COVER, border_color: 0x8888AA, border_width: 1, radius: 3, scrollbar_mode: "OFF"}
-                    - label: {id: modal_colorhex,      x: 162, y: 73,  width: 164, height: 16, text: "", text_font: roboto_12, text_color: 0xBBBBCC,  long_mode: DOT, align: TOP_LEFT}
+                    - obj:   {id: modal_color_swatch,  x: 104, y: 70,  width: 52,  height: 20, bg_color: 0x4A4A4A, bg_opa: COVER, border_color: 0x808080, border_width: 1, radius: 3, scrollbar_mode: "OFF"}
+                    - label: {id: modal_colorhex,      x: 162, y: 73,  width: 164, height: 16, text: "", text_font: roboto_12, text_color: 0xA0A0A0,  long_mode: DOT, align: TOP_LEFT}
                     # Col-B — temperature, AMS name (line 1) + slot number (line 2)
-                    - label: {id: modal_temps,         x: 272, y: 70,  width: 156, height: 20, text: "", text_font: roboto_16, text_color: 0xDDDDEE,  align: TOP_LEFT}
-                    - label: {id: modal_slotinfo,      x: 272, y: 92,  width: 156, height: 18, text: "", text_font: roboto_16, text_color: 0x7B9EFF,  long_mode: DOT, align: TOP_LEFT}
-                    - label: {id: modal_slotnum,       x: 272, y: 110, width: 156, height: 14, text: "", text_font: roboto_12, text_color: 0x5566BB,  align: TOP_LEFT}
+                    - label: {id: modal_temps,         x: 272, y: 70,  width: 156, height: 20, text: "", text_font: roboto_16, text_color: 0xF5F5F5,  align: TOP_LEFT}
+                    - label: {id: modal_slotinfo,      x: 272, y: 92,  width: 156, height: 18, text: "", text_font: roboto_16, text_color: 0x00C64D,  long_mode: DOT, align: TOP_LEFT}
+                    - label: {id: modal_slotnum,       x: 272, y: 110, width: 156, height: 14, text: "", text_font: roboto_12, text_color: 0x808080,  align: TOP_LEFT}
                     # Weight row — current weight (left, larger) + total (right, muted)
-                    - label: {id: modal_weight_cur,    x: 104, y: 126, width: 160, height: 18, text: "", text_font: roboto_16, text_color: 0xDDDDEE,  align: TOP_LEFT, hidden: true}
-                    - label: {id: modal_weight_tot,    x: 268, y: 128, width: 160, height: 16, text: "", text_font: roboto_12, text_color: 0x8888AA,  text_align: RIGHT, align: TOP_LEFT, hidden: true}
+                    - label: {id: modal_weight_cur,    x: 104, y: 126, width: 160, height: 18, text: "", text_font: roboto_16, text_color: 0xF5F5F5,  align: TOP_LEFT, hidden: true}
+                    - label: {id: modal_weight_tot,    x: 268, y: 128, width: 160, height: 16, text: "", text_font: roboto_12, text_color: 0x808080,  text_align: RIGHT, align: TOP_LEFT, hidden: true}
                     # Weight bar — full col-A+B width
                     - bar:
                         id: modal_weight_bar
@@ -1607,18 +2003,18 @@ lvgl:
                         min_value: 0
                         max_value: 100
                         value: 0
-                        bg_color: 0x2A2A3C
+                        bg_color: 0x3D3D3D
                         bg_opa: COVER
                         border_width: 0
                         radius: 5
                         pad_all: 0
                         hidden: true
                         indicator:
-                          bg_color: 0x22C55E
+                          bg_color: 0x00AE42
                           bg_opa: COVER
                           radius: 5
                     # ---- Separator ----
-                    - obj: {x: 12, y: 172, width: 416, height: 1, bg_color: 0x454572, bg_opa: COVER, border_width: 0, radius: 0, scrollbar_mode: "OFF"}
+                    - obj: {x: 12, y: 172, width: 416, height: 1, bg_color: 0x3D3D3D, bg_opa: COVER, border_width: 0, radius: 0, scrollbar_mode: "OFF"}
                     # ---- Bottom button row: Clear (left) | [Print] | Close (right) ----
                     - obj:
                         x: 12
@@ -1655,8 +2051,8 @@ lvgl:
                               id: modal_print_btn
                               flex_grow: 1
                               height: 38
-                              bg_color: 0x1E2040
-                              border_color: 0x7BB4FF
+                              bg_color: 0x2D2D2D
+                              border_color: 0x00C64D
                               border_width: 2
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -1676,13 +2072,13 @@ lvgl:
                                       }
                                       #endif
                               widgets:
-                                - label: {id: modal_print_lbl, width: 100%, text: "Print Label", text_font: roboto_16, text_color: 0x7BB4FF, text_align: CENTER, long_mode: WRAP, align: CENTER}
+                                - label: {id: modal_print_lbl, width: 100%, text: "Print Label", text_font: roboto_16, text_color: 0x00C64D, text_align: CENTER, long_mode: WRAP, align: CENTER}
                           - button:
                               id: modal_close_btn
                               flex_grow: 1
                               height: 38
-                              bg_color: 0x1E2040
-                              border_color: 0x8585B8
+                              bg_color: 0x2D2D2D
+                              border_color: 0x808080
                               border_width: 2
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -1690,7 +2086,7 @@ lvgl:
                                 then:
                                   - lambda: "lv_obj_set_hidden(id(ams_modal_card), true);"
                               widgets:
-                                - label: {text: "Close", text_font: roboto_16, text_color: 0xDDDDEE, align: CENTER}
+                                - label: {text: "Close", text_font: roboto_16, text_color: 0xF5F5F5, align: CENTER}
 
               # ================ PRINTER PICKER MODAL =========================
               # printer_modal is now the full-screen click-blocking backdrop
@@ -1720,9 +2116,9 @@ lvgl:
                         height: SIZE_CONTENT
                         max_height: 90%
                         align: CENTER
-                        bg_color: 0x1A1A2C
+                        bg_color: 0x2D2D2D
                         bg_opa: COVER
-                        border_color: 0x8585B8
+                        border_color: 0x808080
                         border_width: 2
                         border_opa: COVER
                         radius: 12
@@ -1746,13 +2142,13 @@ lvgl:
                           - label:
                               text: "Select Printer"
                               text_font: roboto_20
-                              text_color: 0x7BB4FF
+                              text_color: 0x00C64D
                           - label:
                               id: cfg_empty
                               width: 100%
                               text: "No printers found"
                               text_font: roboto_16
-                              text_color: 0x8888AA
+                              text_color: 0x808080
                               text_align: CENTER
                           # Scrollable list -- up to 25 printers. See the README's
                           # Troubleshooting section for why this is a static ceiling, not a
@@ -1794,8 +2190,8 @@ lvgl:
                                           bambuddy->set_selected_printer(0);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p0_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p0_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p0_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p0_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p1
                                   width: 100%
@@ -1816,8 +2212,8 @@ lvgl:
                                           bambuddy->set_selected_printer(1);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p1_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p1_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p1_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p1_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p2
                                   width: 100%
@@ -1838,8 +2234,8 @@ lvgl:
                                           bambuddy->set_selected_printer(2);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p2_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p2_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p2_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p2_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p3
                                   width: 100%
@@ -1860,8 +2256,8 @@ lvgl:
                                           bambuddy->set_selected_printer(3);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p3_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p3_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p3_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p3_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p4
                                   width: 100%
@@ -1882,8 +2278,8 @@ lvgl:
                                           bambuddy->set_selected_printer(4);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p4_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p4_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p4_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p4_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p5
                                   width: 100%
@@ -1904,8 +2300,8 @@ lvgl:
                                           bambuddy->set_selected_printer(5);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p5_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p5_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p5_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p5_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p6
                                   width: 100%
@@ -1926,8 +2322,8 @@ lvgl:
                                           bambuddy->set_selected_printer(6);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p6_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p6_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p6_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p6_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p7
                                   width: 100%
@@ -1948,8 +2344,8 @@ lvgl:
                                           bambuddy->set_selected_printer(7);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p7_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p7_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p7_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p7_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p8
                                   width: 100%
@@ -1970,8 +2366,8 @@ lvgl:
                                           bambuddy->set_selected_printer(8);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p8_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p8_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p8_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p8_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p9
                                   width: 100%
@@ -1992,8 +2388,8 @@ lvgl:
                                           bambuddy->set_selected_printer(9);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p9_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p9_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p9_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p9_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p10
                                   width: 100%
@@ -2014,8 +2410,8 @@ lvgl:
                                           bambuddy->set_selected_printer(10);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p10_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p10_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p10_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p10_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p11
                                   width: 100%
@@ -2036,8 +2432,8 @@ lvgl:
                                           bambuddy->set_selected_printer(11);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p11_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p11_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p11_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p11_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p12
                                   width: 100%
@@ -2058,8 +2454,8 @@ lvgl:
                                           bambuddy->set_selected_printer(12);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p12_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p12_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p12_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p12_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p13
                                   width: 100%
@@ -2080,8 +2476,8 @@ lvgl:
                                           bambuddy->set_selected_printer(13);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p13_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p13_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p13_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p13_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p14
                                   width: 100%
@@ -2102,8 +2498,8 @@ lvgl:
                                           bambuddy->set_selected_printer(14);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p14_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p14_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p14_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p14_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p15
                                   width: 100%
@@ -2124,8 +2520,8 @@ lvgl:
                                           bambuddy->set_selected_printer(15);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p15_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p15_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p15_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p15_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p16
                                   width: 100%
@@ -2146,8 +2542,8 @@ lvgl:
                                           bambuddy->set_selected_printer(16);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p16_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p16_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p16_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p16_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p17
                                   width: 100%
@@ -2168,8 +2564,8 @@ lvgl:
                                           bambuddy->set_selected_printer(17);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p17_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p17_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p17_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p17_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p18
                                   width: 100%
@@ -2190,8 +2586,8 @@ lvgl:
                                           bambuddy->set_selected_printer(18);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p18_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p18_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p18_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p18_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p19
                                   width: 100%
@@ -2212,8 +2608,8 @@ lvgl:
                                           bambuddy->set_selected_printer(19);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p19_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p19_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p19_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p19_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p20
                                   width: 100%
@@ -2234,8 +2630,8 @@ lvgl:
                                           bambuddy->set_selected_printer(20);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p20_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p20_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p20_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p20_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p21
                                   width: 100%
@@ -2256,8 +2652,8 @@ lvgl:
                                           bambuddy->set_selected_printer(21);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p21_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p21_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p21_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p21_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p22
                                   width: 100%
@@ -2278,8 +2674,8 @@ lvgl:
                                           bambuddy->set_selected_printer(22);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p22_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p22_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p22_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p22_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p23
                                   width: 100%
@@ -2300,8 +2696,8 @@ lvgl:
                                           bambuddy->set_selected_printer(23);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p23_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p23_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p23_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p23_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                               - button:
                                   id: cfg_p24
                                   width: 100%
@@ -2322,14 +2718,14 @@ lvgl:
                                           bambuddy->set_selected_printer(24);
                                           lv_obj_set_hidden(id(printer_modal), true);
                                   widgets:
-                                    - label: {id: cfg_p24_d, width: 26, text: "", text_font: mdi_24, text_color: 0x8888AA}
-                                    - label: {id: cfg_p24_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                                    - label: {id: cfg_p24_d, width: 26, text: "", text_font: mdi_24, text_color: 0x808080}
+                                    - label: {id: cfg_p24_n, flex_grow: 1, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                           - button:
                               id: btn_printer_close
                               width: 100%
                               height: 32
-                              bg_color: 0x252540
-                              border_color: 0x8585B8
+                              bg_color: 0x333333
+                              border_color: 0x808080
                               border_width: 1
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -2337,7 +2733,7 @@ lvgl:
                                 then:
                                   - lambda: 'lv_obj_set_hidden(id(printer_modal), true);'
                               widgets:
-                                - label: {text: "Close", text_font: roboto_16, text_color: 0xDDDDEE, align: CENTER}
+                                - label: {text: "Close", text_font: roboto_16, text_color: 0xF5F5F5, align: CENTER}
 
               # ================ CONFIRM MODAL ================================
               # Reusable confirmation for destructive actions. confirm_action
@@ -2351,9 +2747,9 @@ lvgl:
                   width: 85%
                   height: SIZE_CONTENT
                   align: CENTER
-                  bg_color: 0x1A1A2C
+                  bg_color: 0x2D2D2D
                   bg_opa: COVER
-                  border_color: 0x8585B8
+                  border_color: 0x808080
                   border_width: 2
                   border_opa: COVER
                   radius: 12
@@ -2378,13 +2774,13 @@ lvgl:
                     - label:
                         text: "Are you sure?"
                         text_font: roboto_20
-                        text_color: 0x7BB4FF
+                        text_color: 0x00C64D
                     - label:
                         id: confirm_msg
                         width: 100%
                         text: ""
                         text_font: roboto_16
-                        text_color: 0xDDDDEE
+                        text_color: 0xF5F5F5
                         long_mode: WRAP
                     - obj:
                         width: 100%
@@ -2402,8 +2798,8 @@ lvgl:
                               id: confirm_cancel_btn
                               flex_grow: 1
                               height: 40
-                              bg_color: 0x1E2040
-                              border_color: 0x8585B8
+                              bg_color: 0x2D2D2D
+                              border_color: 0x808080
                               border_width: 2
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -2413,7 +2809,7 @@ lvgl:
                                       id(confirm_action) = 0;
                                       lv_obj_set_hidden(id(confirm_modal), true);
                               widgets:
-                                - label: {text: "Cancel", text_font: roboto_16, text_color: 0xDDDDEE, align: CENTER}
+                                - label: {text: "Cancel", text_font: roboto_16, text_color: 0xF5F5F5, align: CENTER}
                           # Unlink confirm only, for an NTAG with data on this
                           # reader (shown by confirm_open): unlink, then erase it.
                           - button:
@@ -2485,9 +2881,9 @@ lvgl:
                   width: 85%
                   height: SIZE_CONTENT
                   align: CENTER
-                  bg_color: 0x1A1A2C
+                  bg_color: 0x2D2D2D
                   bg_opa: COVER
-                  border_color: 0x8585B8
+                  border_color: 0x808080
                   border_width: 2
                   border_opa: COVER
                   radius: 12
@@ -2515,22 +2911,22 @@ lvgl:
                         width: 100%
                         text: "Tag"
                         text_font: roboto_20
-                        text_color: 0x7BB4FF
+                        text_color: 0x00C64D
                         text_align: CENTER
                     - label:
                         id: tag_menu_sub
                         width: 100%
                         text: ""
                         text_font: roboto_12
-                        text_color: 0xAAAACC
+                        text_color: 0xA0A0A0
                         text_align: CENTER
                         long_mode: DOT
                     - button:
                         id: tag_menu_write_btn
                         width: 100%
                         height: 40
-                        bg_color: 0x0D2B14
-                        border_color: 0x4CAF50
+                        bg_color: 0x1E2A20
+                        border_color: 0x00AE42
                         border_width: 2
                         radius: 6
                         scrollbar_mode: "OFF"
@@ -2550,7 +2946,7 @@ lvgl:
                                 id(confirm_open)->execute(5, std::string("Overwrite the data on this tag?"),
                                                           std::string("Overwrite"));
                         widgets:
-                          - label: {id: tag_menu_write_lbl, text: "Write spool to tag", text_font: roboto_16, text_color: 0x4CAF50, align: CENTER}
+                          - label: {id: tag_menu_write_lbl, text: "Write spool to tag", text_font: roboto_16, text_color: 0x00AE42, align: CENTER}
                     - button:
                         id: tag_menu_unlink_btn
                         width: 100%
@@ -2570,8 +2966,8 @@ lvgl:
                         id: tag_menu_cancel_btn
                         width: 100%
                         height: 40
-                        bg_color: 0x1E2040
-                        border_color: 0x8585B8
+                        bg_color: 0x2D2D2D
+                        border_color: 0x808080
                         border_width: 2
                         radius: 6
                         scrollbar_mode: "OFF"
@@ -2579,7 +2975,7 @@ lvgl:
                           then:
                             - script.execute: tag_menu_close
                         widgets:
-                          - label: {text: "Cancel", text_font: roboto_16, text_color: 0xDDDDEE, align: CENTER}
+                          - label: {text: "Cancel", text_font: roboto_16, text_color: 0xF5F5F5, align: CENTER}
 
               # ================ TAG WRITE MODAL ===============================
               # Shows a tag write from request to result: asking Bambuddy,
@@ -2593,9 +2989,9 @@ lvgl:
                   width: 85%
                   height: SIZE_CONTENT
                   align: CENTER
-                  bg_color: 0x1A1A2C
+                  bg_color: 0x2D2D2D
                   bg_opa: COVER
-                  border_color: 0x3A6A9C
+                  border_color: 0x007A2E
                   border_width: 2
                   border_opa: COVER
                   radius: 12
@@ -2622,7 +3018,7 @@ lvgl:
                         id: tag_write_icon
                         text: "\U000F0396"
                         text_font: mdi_48
-                        text_color: 0x7BB4FF
+                        text_color: 0x00C64D
                     - label:
                         id: tag_write_title
                         width: 100%
@@ -2635,7 +3031,7 @@ lvgl:
                         width: 100%
                         text: ""
                         text_font: roboto_16
-                        text_color: 0xDDDDEE
+                        text_color: 0xF5F5F5
                         text_align: CENTER
                         long_mode: WRAP
                     - obj:
@@ -2654,8 +3050,8 @@ lvgl:
                               id: btn_tag_write_cancel
                               flex_grow: 1
                               height: 40
-                              bg_color: 0x1E2040
-                              border_color: 0x8585B8
+                              bg_color: 0x2D2D2D
+                              border_color: 0x808080
                               border_width: 2
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -2663,13 +3059,13 @@ lvgl:
                                 then:
                                   - lambda: 'bambuddy->cancel_tag_write();'
                               widgets:
-                                - label: {text: "Cancel", text_font: roboto_16, text_color: 0xDDDDEE, align: CENTER}
+                                - label: {text: "Cancel", text_font: roboto_16, text_color: 0xF5F5F5, align: CENTER}
                           - button:
                               id: btn_tag_write_ok
                               flex_grow: 1
                               height: 40
-                              bg_color: 0x0D2B14
-                              border_color: 0x4CAF50
+                              bg_color: 0x1E2A20
+                              border_color: 0x00AE42
                               border_width: 2
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -2677,7 +3073,7 @@ lvgl:
                                 then:
                                   - lambda: 'bambuddy->dismiss_tag_write();'
                               widgets:
-                                - label: {text: "OK", text_font: roboto_16, text_color: 0x4CAF50, align: CENTER}
+                                - label: {text: "OK", text_font: roboto_16, text_color: 0x00AE42, align: CENTER}
 
               # ================ SPOOL-ID KEYPAD ===============================
               # Enter a number on a 10-key pad. keypad_mode says what for:
@@ -2692,9 +3088,9 @@ lvgl:
                   width: 95%
                   height: 95%
                   align: CENTER
-                  bg_color: 0x1A1A2C
+                  bg_color: 0x2D2D2D
                   bg_opa: COVER
-                  border_color: 0x8585B8
+                  border_color: 0x808080
                   border_width: 2
                   border_opa: COVER
                   radius: 12
@@ -2727,14 +3123,14 @@ lvgl:
                           flex_flow: column
                           pad_row: 8
                         widgets:
-                          - label: {id: keypad_title, width: 100%, text: "Assign spool", text_font: roboto_20, text_color: 0x7BB4FF, long_mode: DOT}
-                          - label: {id: keypad_subtitle, width: 100%, text: "", text_font: roboto_16, text_color: 0xDDDDEE, long_mode: DOT}
+                          - label: {id: keypad_title, width: 100%, text: "Assign spool", text_font: roboto_20, text_color: 0x00C64D, long_mode: DOT}
+                          - label: {id: keypad_subtitle, width: 100%, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
                           - obj:
                               width: 100%
                               height: 54
-                              bg_color: 0x12121A
+                              bg_color: 0x1A1A1A
                               bg_opa: COVER
-                              border_color: 0x4ECDC4
+                              border_color: 0x00C64D
                               border_width: 2
                               radius: 8
                               pad_all: 0
@@ -2746,9 +3142,9 @@ lvgl:
                                 flex_align_cross: center
                                 pad_column: 10
                               widgets:
-                                - label: {id: keypad_prefix, text: "#", text_font: roboto_28, text_color: 0x777799}
+                                - label: {id: keypad_prefix, text: "#", text_font: roboto_28, text_color: 0x808080}
                                 - label: {id: keypad_number, text: "", text_font: roboto_28, text_color: 0xFFFFFF}
-                                - label: {id: keypad_unit, text: "", text_font: roboto_28, text_color: 0x777799}
+                                - label: {id: keypad_unit, text: "", text_font: roboto_28, text_color: 0x808080}
                           - obj:
                               id: keypad_preview
                               width: 100%
@@ -2764,7 +3160,7 @@ lvgl:
                                 flex_align_cross: center
                                 pad_column: 8
                               widgets:
-                                - obj: {id: keypad_swatch, width: 22, height: 22, radius: 11, bg_color: 0x555577, bg_opa: COVER, border_width: 1, border_color: 0x555577, pad_all: 0, scrollbar_mode: "OFF"}
+                                - obj: {id: keypad_swatch, width: 22, height: 22, radius: 11, bg_color: 0x4A4A4A, bg_opa: COVER, border_width: 1, border_color: 0x4A4A4A, pad_all: 0, scrollbar_mode: "OFF"}
                                 - obj:
                                     flex_grow: 1
                                     height: SIZE_CONTENT
@@ -2778,14 +3174,14 @@ lvgl:
                                       pad_row: 2
                                     widgets:
                                       - label: {id: keypad_spool_name, width: 100%, text: "", text_font: roboto_16, text_color: 0xFFFFFF, long_mode: DOT}
-                                      - label: {id: keypad_spool_detail, width: 100%, text: "", text_font: roboto_12, text_color: 0xAAAACC, long_mode: DOT}
+                                      - label: {id: keypad_spool_detail, width: 100%, text: "", text_font: roboto_12, text_color: 0xA0A0A0, long_mode: DOT}
                           - obj: {width: 100%, flex_grow: 1, bg_opa: TRANSP, border_width: 0, pad_all: 0}
                           - button:
                               id: btn_keypad_cancel
                               width: 100%
                               height: 46
-                              bg_color: 0x1E2040
-                              border_color: 0x8585B8
+                              bg_color: 0x2D2D2D
+                              border_color: 0x808080
                               border_width: 2
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -2793,7 +3189,7 @@ lvgl:
                                 then:
                                   - lambda: 'lv_obj_set_hidden(id(keypad_modal), true);'
                               widgets:
-                                - label: {text: "Cancel", text_font: roboto_16, text_color: 0xDDDDEE, align: CENTER}
+                                - label: {text: "Cancel", text_font: roboto_16, text_color: 0xF5F5F5, align: CENTER}
                     # ---- Right: 1-9, then backspace / 0 / Enter ----
                     - obj:
                         flex_grow: 3
@@ -2814,8 +3210,8 @@ lvgl:
                           - button:
                               grid_cell_row_pos: 0
                               grid_cell_column_pos: 0
-                              bg_color: 0x1E2040
-                              border_color: 0x5A5A8A
+                              bg_color: 0x2D2D2D
+                              border_color: 0x4A4A4A
                               border_width: 1
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -2827,8 +3223,8 @@ lvgl:
                           - button:
                               grid_cell_row_pos: 0
                               grid_cell_column_pos: 1
-                              bg_color: 0x1E2040
-                              border_color: 0x5A5A8A
+                              bg_color: 0x2D2D2D
+                              border_color: 0x4A4A4A
                               border_width: 1
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -2840,8 +3236,8 @@ lvgl:
                           - button:
                               grid_cell_row_pos: 0
                               grid_cell_column_pos: 2
-                              bg_color: 0x1E2040
-                              border_color: 0x5A5A8A
+                              bg_color: 0x2D2D2D
+                              border_color: 0x4A4A4A
                               border_width: 1
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -2853,8 +3249,8 @@ lvgl:
                           - button:
                               grid_cell_row_pos: 1
                               grid_cell_column_pos: 0
-                              bg_color: 0x1E2040
-                              border_color: 0x5A5A8A
+                              bg_color: 0x2D2D2D
+                              border_color: 0x4A4A4A
                               border_width: 1
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -2866,8 +3262,8 @@ lvgl:
                           - button:
                               grid_cell_row_pos: 1
                               grid_cell_column_pos: 1
-                              bg_color: 0x1E2040
-                              border_color: 0x5A5A8A
+                              bg_color: 0x2D2D2D
+                              border_color: 0x4A4A4A
                               border_width: 1
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -2879,8 +3275,8 @@ lvgl:
                           - button:
                               grid_cell_row_pos: 1
                               grid_cell_column_pos: 2
-                              bg_color: 0x1E2040
-                              border_color: 0x5A5A8A
+                              bg_color: 0x2D2D2D
+                              border_color: 0x4A4A4A
                               border_width: 1
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -2892,8 +3288,8 @@ lvgl:
                           - button:
                               grid_cell_row_pos: 2
                               grid_cell_column_pos: 0
-                              bg_color: 0x1E2040
-                              border_color: 0x5A5A8A
+                              bg_color: 0x2D2D2D
+                              border_color: 0x4A4A4A
                               border_width: 1
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -2905,8 +3301,8 @@ lvgl:
                           - button:
                               grid_cell_row_pos: 2
                               grid_cell_column_pos: 1
-                              bg_color: 0x1E2040
-                              border_color: 0x5A5A8A
+                              bg_color: 0x2D2D2D
+                              border_color: 0x4A4A4A
                               border_width: 1
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -2918,8 +3314,8 @@ lvgl:
                           - button:
                               grid_cell_row_pos: 2
                               grid_cell_column_pos: 2
-                              bg_color: 0x1E2040
-                              border_color: 0x5A5A8A
+                              bg_color: 0x2D2D2D
+                              border_color: 0x4A4A4A
                               border_width: 1
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -2944,8 +3340,8 @@ lvgl:
                           - button:
                               grid_cell_row_pos: 3
                               grid_cell_column_pos: 1
-                              bg_color: 0x1E2040
-                              border_color: 0x5A5A8A
+                              bg_color: 0x2D2D2D
+                              border_color: 0x4A4A4A
                               border_width: 1
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -2958,8 +3354,8 @@ lvgl:
                               id: btn_keypad_enter
                               grid_cell_row_pos: 3
                               grid_cell_column_pos: 2
-                              bg_color: 0x0D2B14
-                              border_color: 0x4CAF50
+                              bg_color: 0x1E2A20
+                              border_color: 0x00AE42
                               border_width: 2
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -2967,7 +3363,7 @@ lvgl:
                                 then:
                                   - script.execute: keypad_enter
                               widgets:
-                                - label: {id: keypad_enter_lbl, text: "Assign", text_font: roboto_16, text_color: 0x4CAF50, align: CENTER}
+                                - label: {id: keypad_enter_lbl, text: "Assign", text_font: roboto_16, text_color: 0x00AE42, align: CENTER}
 
               # ================ LOCATION LINK MODAL ===========================
               # Shown while "link mode" is armed (Storage Locations screen's
@@ -2984,9 +3380,9 @@ lvgl:
                   width: 85%
                   height: SIZE_CONTENT
                   align: CENTER
-                  bg_color: 0x1A1A2C
+                  bg_color: 0x2D2D2D
                   bg_opa: COVER
-                  border_color: 0x8585B8
+                  border_color: 0x808080
                   border_width: 2
                   border_opa: COVER
                   radius: 12
@@ -3012,20 +3408,20 @@ lvgl:
                         id: location_link_title
                         text: "Waiting for tag..."
                         text_font: roboto_20
-                        text_color: 0x7BB4FF
+                        text_color: 0x00C64D
                     - label:
                         id: location_link_msg
                         width: 100%
                         text: ""
                         text_font: roboto_16
-                        text_color: 0xDDDDEE
+                        text_color: 0xF5F5F5
                         long_mode: WRAP
                     - button:
                         id: location_link_cancel_btn
                         width: 100%
                         height: 40
-                        bg_color: 0x1E2040
-                        border_color: 0x8585B8
+                        bg_color: 0x2D2D2D
+                        border_color: 0x808080
                         border_width: 2
                         radius: 6
                         scrollbar_mode: "OFF"
@@ -3038,7 +3434,7 @@ lvgl:
                           # "Dismiss" rather than "Cancel" — this button also
                           # doubles as the acknowledge button for the "tag
                           # already linked elsewhere" conflict message above.
-                          - label: {text: "Dismiss", text_font: roboto_16, text_color: 0xDDDDEE, align: CENTER}
+                          - label: {text: "Dismiss", text_font: roboto_16, text_color: 0xF5F5F5, align: CENTER}
 
               # ================ SMART PLUG LIST POPUP =========================
               # Opened by a long-press on the Power quick-settings tile. Lists
@@ -3077,9 +3473,9 @@ lvgl:
                         height: SIZE_CONTENT
                         max_height: 90%
                         align: CENTER
-                        bg_color: 0x1A1A2C
+                        bg_color: 0x2D2D2D
                         bg_opa: COVER
-                        border_color: 0x8585B8
+                        border_color: 0x808080
                         border_width: 2
                         border_opa: COVER
                         radius: 12
@@ -3103,7 +3499,7 @@ lvgl:
                           - label:
                               text: "Smart Plugs"
                               text_font: roboto_20
-                              text_color: 0x7BB4FF
+                              text_color: 0x00C64D
                           - obj:
                               id: plug_list_rows
                               width: 100%
@@ -3122,8 +3518,8 @@ lvgl:
                               id: plug_list_close_btn
                               width: 100%
                               height: 40
-                              bg_color: 0x1E2040
-                              border_color: 0x8585B8
+                              bg_color: 0x2D2D2D
+                              border_color: 0x808080
                               border_width: 2
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -3131,7 +3527,7 @@ lvgl:
                                 then:
                                   - lambda: 'lv_obj_set_hidden(id(plug_list_modal), true);'
                               widgets:
-                                - label: {text: "Close", text_font: roboto_16, text_color: 0xDDDDEE, align: CENTER}
+                                - label: {text: "Close", text_font: roboto_16, text_color: 0xF5F5F5, align: CENTER}
 
               # ================ PLATE CLEAR POPUP =============================
               # Almost-full-screen confirmation shown when the backend reports
@@ -3145,9 +3541,9 @@ lvgl:
                   width: 85%
                   height: SIZE_CONTENT
                   align: CENTER
-                  bg_color: 0x1B5E20
+                  bg_color: 0x007A2E
                   bg_opa: COVER
-                  border_color: 0x4CAF50
+                  border_color: 0x00AE42
                   border_width: 3
                   border_opa: COVER
                   radius: 16
@@ -3203,8 +3599,8 @@ lvgl:
                               id: btn_plateclear_discard
                               flex_grow: 1
                               height: 40
-                              bg_color: 0x0F3D14
-                              border_color: 0xA5D6A7
+                              bg_color: 0x1E2A20
+                              border_color: 0x7ED694
                               border_width: 2
                               radius: 6
                               scrollbar_mode: "OFF"
@@ -3235,7 +3631,7 @@ lvgl:
                                       lv_obj_set_hidden(id(plate_clear_popup), true);
                                       bambuddy->confirm_plate_cleared();
                               widgets:
-                                - label: {text: "Confirm", text_font: roboto_16, text_color: 0x1B5E20, align: CENTER}
+                                - label: {text: "Confirm", text_font: roboto_16, text_color: 0x007A2E, align: CENTER}
 
               # ================ QUICK SETTINGS ================================
               # Android-style drawer, slid in and out by animating translate_y
@@ -3292,9 +3688,9 @@ lvgl:
                   width: 100%
                   height: SIZE_CONTENT
                   align: TOP_MID
-                  bg_color: 0x0D0D16
+                  bg_color: 0x2D2D2D
                   bg_opa: COVER
-                  border_color: 0x454572
+                  border_color: 0x3D3D3D
                   border_width: 2
                   border_side: BOTTOM
                   radius: 0
@@ -3319,7 +3715,7 @@ lvgl:
                         width: 100%
                         text: "Quick Settings"
                         text_font: roboto_20
-                        text_color: 0x7BB4FF
+                        text_color: 0x00C64D
                         text_align: CENTER
                     # Tiles keep their size and centre instead of stretching, so
                     # the Panda Touch's extra 320 px of width becomes margin.
@@ -3358,7 +3754,7 @@ lvgl:
                               max_width: 150
                               height: 96
                               styles: sty_card
-                              border_color: 0x454572
+                              border_color: 0x3D3D3D
                               border_width: 1
                               pad_all: 6
                               shadow_width: 0
@@ -3399,17 +3795,17 @@ lvgl:
                                   - script.execute: qs_close
                                   - lambda: 'lv_obj_set_hidden(id(plug_list_modal), false);'
                               widgets:
-                                - label: {id: qs_plug_icon, text: "\U000F06A5", text_font: mdi_30, text_color: 0x666688}
-                                - label: {text: "Power", text_font: roboto_16, text_color: 0xDDDDEE}
+                                - label: {id: qs_plug_icon, text: "\U000F06A5", text_font: mdi_30, text_color: 0x707070}
+                                - label: {text: "Power", text_font: roboto_16, text_color: 0xF5F5F5}
                                 - label: {id: qs_plug_sub, width: 100%, text: "-", text_font: roboto_12,
-                                          text_color: 0xBBBBCC, text_align: CENTER, long_mode: DOT}
+                                          text_color: 0xA0A0A0, text_align: CENTER, long_mode: DOT}
                           - button:
                               id: qs_tile_printer
                               width: 30%
                               max_width: 150
                               height: 96
                               styles: sty_card
-                              border_color: 0x454572
+                              border_color: 0x3D3D3D
                               border_width: 1
                               pad_all: 6
                               shadow_width: 0
@@ -3442,17 +3838,17 @@ lvgl:
                                   - script.execute: qs_close
                                   - lambda: 'lv_obj_set_hidden(id(printer_modal), false);'
                               widgets:
-                                - label: {id: qs_printer_icon, text: "\U000F042B", text_font: mdi_30, text_color: 0x666688}
-                                - label: {text: "Printer", text_font: roboto_16, text_color: 0xDDDDEE}
+                                - label: {id: qs_printer_icon, text: "\U000F042B", text_font: mdi_30, text_color: 0x707070}
+                                - label: {text: "Printer", text_font: roboto_16, text_color: 0xF5F5F5}
                                 - label: {id: qs_printer_sub, width: 100%, text: "-", text_font: roboto_12,
-                                          text_color: 0xBBBBCC, text_align: CENTER, long_mode: DOT}
+                                          text_color: 0xA0A0A0, text_align: CENTER, long_mode: DOT}
                           - button:
                               id: qs_tile_sound
                               width: 30%
                               max_width: 150
                               height: 96
                               styles: sty_card
-                              border_color: 0x454572
+                              border_color: 0x3D3D3D
                               border_width: 1
                               pad_all: 6
                               shadow_width: 0
@@ -3469,10 +3865,10 @@ lvgl:
                                   - lambda: 'id(sound_enabled) = id(sound_enabled) ? 0 : 1;'
                                   - script.execute: update_sound_btn
                               widgets:
-                                - label: {id: qs_sound_icon, text: "\U000F057E", text_font: mdi_30, text_color: 0x4ECDC4}
-                                - label: {text: "Sound", text_font: roboto_16, text_color: 0xDDDDEE}
+                                - label: {id: qs_sound_icon, text: "\U000F057E", text_font: mdi_30, text_color: 0x00C64D}
+                                - label: {text: "Sound", text_font: roboto_16, text_color: 0xF5F5F5}
                                 - label: {id: qs_sound_sub, width: 100%, text: "On", text_font: roboto_12,
-                                          text_color: 0xBBBBCC, text_align: CENTER, long_mode: DOT}
+                                          text_color: 0xA0A0A0, text_align: CENTER, long_mode: DOT}
                     # Grab handle — the tappable equivalent of the swipe-up.
                     - button:
                         id: qs_close_btn
@@ -3494,7 +3890,7 @@ lvgl:
                           then:
                             - script.execute: qs_dismiss
                         widgets:
-                          - label: {text: "\U000F0143", text_font: mdi_24, text_color: 0x8585B8, align: CENTER}
+                          - label: {text: "\U000F0143", text_font: mdi_24, text_color: 0x808080, align: CENTER}
 
               # ================ WAKE GUARD ====================================
               # Full-screen transparent overlay that sits on top of all other

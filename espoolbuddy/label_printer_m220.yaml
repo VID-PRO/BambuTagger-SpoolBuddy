@@ -9,7 +9,7 @@
 #   packages:
 #     espoolbuddy: ...                # as before
 #     label_printer:
-#       url: https://github.com/CSchlipp/espoolbuddy.git
+#       url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
 #       ref: ${espoolbuddy_ref}
 #       path: espoolbuddy
 #       files: [label_printer_m220.yaml]
@@ -36,7 +36,7 @@ substitutions:
 external_components:
   - source:
       type: git
-      url: https://github.com/CSchlipp/espoolbuddy.git
+      url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
       ref: ${espoolbuddy_ref}
       path: components
     components: [label_printer, label_printer_phomemo, label_printer_ble]

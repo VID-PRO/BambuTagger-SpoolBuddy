@@ -104,7 +104,7 @@ psram:
 external_components:
   - source:
       type: git
-      url: https://github.com/CSchlipp/espoolbuddy.git
+      url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
       ref: ${espoolbuddy_ref}
       path: components
     components: [bambuddy_api, bambuddy_nfc]
@@ -112,7 +112,7 @@ external_components:
 
 packages:
   espoolbuddy:
-    url: https://github.com/CSchlipp/espoolbuddy.git
+    url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
     ref: ${espoolbuddy_ref}
     path: espoolbuddy
     files: [version.yaml, app.yaml, assets.yaml, lvgl.yaml]

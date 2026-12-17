@@ -11,13 +11,14 @@ you're flashing:
 |---|---|
 | Console — WT32-SC01 Plus | [`espoolbuddy_console.yaml`](../espoolbuddy_console.yaml) |
 | Console — Panda Touch | [`espoolbuddy_console_pandatouch.yaml`](../espoolbuddy_console_pandatouch.yaml) |
+| Console — Sunton ESP32-8048S043 | [`espoolbuddy_console_esp32-8048s043.yaml`](../espoolbuddy_console_esp32-8048s043.yaml) |
 | Console with built-in scale — [SpoolmanScale hardware](console-builtin-scale.md#spoolmanscale-hardware-nau7802) | [`espoolbuddy_console_scale.yaml`](../espoolbuddy_console_scale.yaml) |
 | Console — Lite (Waveshare ESP32-S3-Touch-LCD-1.47) | [`espoolbuddy_console_lite.yaml`](../espoolbuddy_console_lite.yaml) |
 | Scale | [`espoolbuddy_scale.yaml`](../espoolbuddy_scale.yaml) |
 
 ## 1. Get Bambuddy running first
 
-ESPoolBuddy is a client for [Bambuddy](https://github.com/maziggy/bambuddy).
+BambuTagger - SpoolBuddy is a client for [Bambuddy](https://github.com/maziggy/bambuddy).
 Install and configure it first (it needs your Bambu Lab printer's LAN IP +
 access code, or cloud credentials), then create an API key for this device
 under Bambuddy's device settings — you'll need it below.
@@ -40,7 +41,7 @@ just two files: your device's YAML, and a `secrets.yaml` beside it.
 With the CLI, download the one file for your device:
 
 ```bash
-curl -O https://raw.githubusercontent.com/CSchlipp/espoolbuddy/main/<console file>
+curl -O https://raw.githubusercontent.com/VID-PRO/BambuTagger-SpoolBuddy/main/<console file>
 ```
 
 In the ESPHome Dashboard or the Home Assistant add-on, create a new device
@@ -76,7 +77,7 @@ substitutions:
 ```
 
 That one value covers the components, the shared UI packages and the images
-alike — see [releases](https://github.com/CSchlipp/espoolbuddy/releases) for
+alike — see [releases](https://github.com/VID-PRO/BambuTagger-SpoolBuddy/releases) for
 what's available.
 
 ### Full or Lite UI

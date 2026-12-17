@@ -1,11 +1,11 @@
-# ESPoolBuddy
+# BambuTagger - SpoolBuddy
 
-[![ESPHome Compile](https://github.com/CSchlipp/espoolbuddy/actions/workflows/esphome-compile.yml/badge.svg)](https://github.com/CSchlipp/espoolbuddy/actions/workflows/esphome-compile.yml)
-[![GitHub stars](https://img.shields.io/github/stars/CSchlipp/espoolbuddy?style=social)](https://github.com/CSchlipp/espoolbuddy/stargazers)
+[![ESPHome Compile](https://github.com/VID-PRO/BambuTagger-SpoolBuddy/actions/workflows/esphome-compile.yml/badge.svg)](https://github.com/VID-PRO/BambuTagger-SpoolBuddy/actions/workflows/esphome-compile.yml)
+[![GitHub stars](https://img.shields.io/github/stars/VID-PRO/BambuTagger-SpoolBuddy?style=social)](https://github.com/VID-PRO/BambuTagger-SpoolBuddy/stargazers)
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-support-ffdd00?logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/cschlipp)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-support-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/cschlipp)
 
-**ESPoolBuddy** turns a couple of cheap ESP32-S3 boards into an NFC-tagged
+**BambuTagger - SpoolBuddy** turns a couple of cheap ESP32-S3 boards into an NFC-tagged
 filament spool tracker for [Bambuddy](https://github.com/maziggy/bambuddy) —
 scan a spool's tag, load it into your AMS, and it's identified and assigned
 automatically. No Raspberry Pi, no SD card, no Linux image to maintain —
@@ -13,16 +13,16 @@ just [ESPHome](https://esphome.io) firmware flashed straight onto the
 boards.
 
 <p align="center">
-  <img src="docs/images/ui/full/pandatouch-ams.png" alt="ESPoolBuddy console showing the AMS tab: each AMS unit of the selected printer with its spools' colours, materials and spool IDs, remaining-filament bars, temperature and humidity" width="640"><br>
+  <img src="docs/images/ui/full/pandatouch-ams.png" alt="BambuTagger - SpoolBuddy console showing the AMS tab: each AMS unit of the selected printer with its spools' colours, materials and spool IDs, remaining-filament bars, temperature and humidity" width="640"><br>
   <sub>The console's AMS view: every loaded spool with its material, Bambuddy spool ID and remaining filament.
   <a href="#using-it-day-to-day">More screens below.</a></sub>
 </p>
 
-It's a from-scratch reimplementation of Bambuddy's official
-[SpoolBuddy](https://github.com/maziggy/bambuddy/tree/main/spoolbuddy)
-client (which normally runs on a Raspberry Pi) — same idea, same backend
-API, running natively on ESP32 instead. Not sure which one suits you? See the
-**[ESPoolBuddy vs. SpoolBuddy comparison](docs/comparison.md)** for an honest
+It's based on the open-source
+[ESPoolBuddy](https://github.com/CSchlipp/espoolbuddy)
+project — ESPHome firmware that runs natively on ESP32 instead of a Raspberry Pi.
+Not sure which one suits you? See the
+**[BambuTagger - SpoolBuddy vs. SpoolBuddy comparison](docs/comparison.md)** for an honest
 look at features and cost.
 
 ## What you can build
@@ -75,19 +75,19 @@ firmware talks to over the network — you'll need a
 
 ## Pick your console
 
-| | [WT32-SC01 Plus](docs/console-wt32sc01.md) ⭐ recommended | [Panda Touch](docs/console-pandatouch.md) | [Lite](docs/console-lite.md) |
-|---|---|---|---|
-| Screen | 3.5″, 480×320 | 5″, 800×480 | 1.47″, 172×320 (Waveshare ESP32-S3-Touch-LCD-1.47) |
-| NFC built in | ✅ | ✅ via an external PN532 on I²C (or use the [Scale](docs/scale.md)) | ✅ via an external PN532 on I²C |
-| Speaker built in | ✅ | ❌ | ❌ |
-| 3D-printed case | [Handheld case](https://makerworld.com/en/models/3043887-nfc-handheld-case-bambuddy-spoolease-and-more#profileId-3423196) or any SpoolEase console case | [PandaTouch NFC cover](https://makerworld.com/en/models/3356046-pandatouch-nfc-cover#profileId-3815048) — holds the PN532 beside the screen, magnetic dock still usable | — |
-| Why pick it | Full feature set, smaller footprint | Bigger screen, one self-contained board, less to wire | Tiny and cheap; scan, load and Quick Weight with almost no tapping. No on-device spool management |
+| | [WT32-SC01 Plus](docs/console-wt32sc01.md) ⭐ recommended | [Panda Touch](docs/console-pandatouch.md) | [Sunton ESP32-8048S043](docs/console-esp32-8048s043.md) | [Lite](docs/console-lite.md) |
+|---|---|---|---|---|
+| Screen | 3.5″, 480×320 | 5″, 800×480 | 4.3″, 800×480 | 1.47″, 172×320 (Waveshare ESP32-S3-Touch-LCD-1.47) |
+| NFC built in | ✅ | ✅ via an external PN532 on I²C (or use the [Scale](docs/scale.md)) | ✅ via an external PN532 on SPI | ✅ via an external PN532 on I²C |
+| Speaker built in | ✅ | ❌ | ❌ | ❌ |
+| 3D-printed case | [Handheld case](https://makerworld.com/en/models/3043887-nfc-handheld-case-bambuddy-spoolease-and-more#profileId-3423196) or any SpoolEase console case | [PandaTouch NFC cover](https://makerworld.com/en/models/3356046-pandatouch-nfc-cover#profileId-3815048) — holds the PN532 beside the screen, magnetic dock still usable | — | — |
+| Why pick it | Full feature set, smaller footprint | Bigger screen, one self-contained board, less to wire | Cheap, widely available 800×480 board; NFC on the free microSD/header pins | Tiny and cheap; scan, load and Quick Weight with almost no tapping. No on-device spool management |
 
-The WT32-SC01 Plus and Panda Touch run the identical tabbed UI — only the
-hardware pinout differs. The Lite runs a compact single-screen UI on top of
-the same firmware logic. Whichever you pick, you can add a
-[Scale](docs/scale.md) later for automatic weighing — it brings its own NFC
-reader too, and it can feed several consoles at once.
+The WT32-SC01 Plus, Panda Touch and Sunton ESP32-8048S043 run the identical
+tabbed UI — only the hardware pinout differs. The Lite runs a compact
+single-screen UI on top of the same firmware logic. Whichever you pick, you
+can add a [Scale](docs/scale.md) later for automatic weighing — it brings its
+own NFC reader too, and it can feed several consoles at once.
 
 ---
 
@@ -150,7 +150,7 @@ LEDs mean.
 
 ## More documentation
 
-- **[ESPoolBuddy vs. SpoolBuddy](docs/comparison.md)** — how this compares
+- **[BambuTagger - SpoolBuddy vs. SpoolBuddy](docs/comparison.md)** — how this compares
   to the official Raspberry Pi client, feature by feature and on cost
 - **[Setup & flashing](docs/setup.md)** — install ESPHome, secrets, first
   flash, OTA updates
@@ -173,21 +173,24 @@ LEDs mean.
 
 ## Credits & related projects
 
-This project stands on the shoulders of two other open-source projects:
+This project stands on the shoulders of three other open-source projects:
 
 - **[Bambuddy](https://github.com/maziggy/bambuddy)** by
   [maziggy](https://github.com/maziggy) — the backend server this firmware
   talks to. It manages your spool inventory, Bambu Lab printer/AMS polling,
   and the original Raspberry-Pi SpoolBuddy client that this firmware
   reimplements. **You need a running Bambuddy instance before an
-  ESPoolBuddy device is useful** — see its repo for setup.
+  BambuTagger - SpoolBuddy device is useful** — see its repo for setup.
+- **[ESPoolBuddy](https://github.com/CSchlipp/espoolbuddy)** by
+  [CSchlipp](https://github.com/CSchlipp) — the original ESP32/ESPHome
+  SpoolBuddy client that BambuTagger - SpoolBuddy is based on.
 - **[SpoolEase](https://github.com/yanshay/SpoolEase)** by
   [yanshay](https://github.com/yanshay) ([spoolease.io](https://www.spoolease.io/))
   — the hardware design the WT32-SC01 Plus console is built around. The
   console/scale wiring and two-device concept are based on SpoolEase's
   excellent [hardware build guide](https://docs.spoolease.io/docs/build-setup/console-build)
   and case designs on [MakerWorld](https://makerworld.com/en/models/1138678-spoolease-console-nfc-rfid-filament-management).
-  ESPoolBuddy reuses that hardware but is a from-scratch ESPHome firmware
+  BambuTagger - SpoolBuddy reuses that hardware but is a from-scratch ESPHome firmware
   speaking the Bambuddy API — it's not SpoolEase's firmware and isn't
   affiliated with or supported by the SpoolEase project.
 
@@ -216,8 +219,8 @@ By using it, you accept the following:
 
 ## Support this project
 
-If ESPoolBuddy saved you a trip to the hardware store or an evening of
-sorting spools, consider [starring the repo](https://github.com/CSchlipp/espoolbuddy) —
+If BambuTagger - SpoolBuddy saved you a trip to the hardware store or an evening of
+sorting spools, consider [starring the repo](https://github.com/VID-PRO/BambuTagger-SpoolBuddy) —
 it helps others find it — or supporting ongoing development via
 [Buy Me a Coffee](https://www.buymeacoffee.com/cschlipp) or
 [Ko-fi](https://ko-fi.com/cschlipp). Any of these is appreciated, none is
