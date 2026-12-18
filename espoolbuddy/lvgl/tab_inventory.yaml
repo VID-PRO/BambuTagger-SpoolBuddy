@@ -1,14 +1,11 @@
 # ============================================================================
 # CONTENT: INVENTORY
 #
-# The SpoolBuddy Pi kiosk's Inventory page. Data source is the backend's full
-# active spool list (bambuddy_api: inventory_spools — every spool, tagged ones
-# included), refreshed whenever the tab is entered. Rows are built dynamically
-# by the render_inventory script in app.yaml, so the list scales with the
-# inventory instead of being capped at a fixed number of YAML widgets.
-#
-# Layout: title bar, subtitle band, then a scrollable list that takes the
-# remaining height. Rows are 35 px + 3 px gap, eight visible per page.
+# Pi SpoolBuddy kiosk style: search field (opens the on-screen keyboard modal),
+# a horizontally scrollable row of filter pills (All / In AMS / per material),
+# and a scrollable auto-fill card grid. Cards and pills are built dynamically
+# from DisplayState.inventory_spools by the render_inventory script in
+# app.yaml, so the page scales with the inventory and needs no fixed widgets.
 # ============================================================================
 obj:
   id: content_inv
@@ -16,61 +13,137 @@ obj:
   height: 100%
   styles: sty_panel
   scrollbar_mode: "OFF"
-  hidden: true
-  pad_all: 0
+  pad_all: 8
   layout:
     type: flex
     flex_flow: column
-    pad_row: 0
+    pad_row: 6
   widgets:
+    # ---- Search field (tap the field to open the keyboard) ----
     - obj:
+        id: inv_search_bar
         width: 100%
-        height: 28
-        styles: sty_bar
+        height: 36
+        bg_color: 0x2D2D2D
+        bg_opa: COVER
+        border_color: 0x3D3D3D
+        border_width: 1
+        border_opa: COVER
+        radius: 8
+        pad_all: 0
+        pad_right: 4
         scrollbar_mode: "OFF"
         layout:
           type: flex
           flex_flow: row
           flex_align_cross: center
+          flex_align_track: center
+          pad_column: 2
         widgets:
-          - label:
-              width: 100%
-              text: "Inventory"
-              text_font: roboto_20
-              text_color: 0x00C64D
-              text_align: CENTER
+          - button:
+              id: inv_search_open
+              flex_grow: 1
+              height: 100%
+              bg_opa: TRANSP
+              border_width: 0
+              radius: 0
+              pad_all: 0
+              pad_left: 10
+              shadow_width: 0
+              scrollbar_mode: "OFF"
+              layout:
+                type: flex
+                flex_flow: row
+                flex_align_cross: center
+                flex_align_track: center
+                pad_column: 6
+              on_click:
+                then:
+                  - script.execute:
+                      id: text_modal_open
+                      title: "Search spools"
+                      mode: 0
+              widgets:
+                - label:
+                    text: "\U000F0349"
+                    text_font: mdi_16
+                    text_color: 0x808080
+                - label:
+                    id: inv_search_lbl
+                    flex_grow: 1
+                    text: "Search spools..."
+                    text_font: roboto_16
+                    text_color: 0x808080
+                    long_mode: DOT
+          - button:
+              id: inv_search_clear
+              width: 30
+              height: 30
+              bg_opa: TRANSP
+              border_width: 0
+              radius: 15
+              pad_all: 0
+              shadow_width: 0
+              scrollbar_mode: "OFF"
+              hidden: true
+              on_click:
+                then:
+                  - lambda: |-
+                      id(inv_search) = "";
+                      id(render_inventory).execute();
+              widgets:
+                - label:
+                    text: "\U000F0156"
+                    text_font: mdi_16
+                    text_color: 0xA0A0A0
+                    align: CENTER
+    # ---- Filter pills (rebuilt by render_inventory) ----
     - obj:
+        id: inv_pills
         width: 100%
-        height: 18
+        height: 28
         bg_opa: TRANSP
         border_width: 0
         pad_all: 0
-        pad_left: 8
         scrollbar_mode: "OFF"
+        scrollable: true
         layout:
           type: flex
           flex_flow: row
           flex_align_cross: center
-        widgets:
-          - label:
-              id: inv_sub
-              flex_grow: 1
-              text: "Loading..."
-              text_font: roboto_12
-              text_color: 0xA0A0A0
+          flex_align_track: center
+          pad_column: 6
+        widgets: []
+    # ---- Scrollable card grid ----
     - obj:
-        id: inv_list
+        id: inv_scroll
         width: 100%
         flex_grow: 1
         bg_opa: TRANSP
         border_width: 0
         pad_all: 0
-        pad_left: 8
-        pad_right: 8
-        # Eight rows at 35 px + 3 px gap fill the panel; the rest scroll.
-        scrollbar_mode: "ON"
-        layout:
-          type: flex
-          flex_flow: column
-          pad_row: 3
-        widgets: []
+        pad_right: 10
+        scrollbar_mode: "AUTO"
+        scrollable: true
+        widgets:
+          - obj:
+              id: inv_list
+              width: 100%
+              height: SIZE_CONTENT
+              bg_opa: TRANSP
+              border_width: 0
+              pad_all: 0
+              scrollbar_mode: "OFF"
+              scrollable: false
+              layout:
+                type: flex
+                flex_flow: column
+              widgets: []
+          - label:
+              id: inv_empty
+              width: 100%
+              text: "Loading..."
+              text_font: roboto_16
+              text_color: 0x808080
+              text_align: CENTER
+              align: CENTER

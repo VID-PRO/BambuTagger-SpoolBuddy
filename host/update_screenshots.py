@@ -54,7 +54,9 @@ SHARED = [
 # Screens only one UI has.
 FULL_ONLY = ["ams", "ams-slot", "quick-settings", "nfc-picker", "spool-keypad",
              "tag-menu", "tag-write-waiting", "tag-write-done", "tag-chip",
-             "settings-features", "settings-storage"]
+             "settings-features", "settings-storage",
+             "inventory", "inventory-detail", "write-existing", "write-selected",
+             "write-new", "write-replace"]
 LITE_ONLY = ["spool-actions", "unlinked-actions", "settings", "settings-more"]
 
 # (width, height, {snapshot name: output file name}, run config, output dir).
@@ -65,6 +67,8 @@ VARIANTS = [
     (800, 480, {
         "ams": "pandatouch-ams.png",
         "nfc-spool": "pandatouch-nfc-spool.png",
+        "inventory": "pandatouch-inventory.png",
+        "write-selected": "pandatouch-write.png",
     }, FULL, OUT_FULL),
     (172, 320, {n: f"{n}.png" for n in SHARED + LITE_ONLY}, LITE, OUT_LITE),
 ]

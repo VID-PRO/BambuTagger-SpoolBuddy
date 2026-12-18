@@ -46,7 +46,7 @@ esphome:
         - snapshot.take: {id: main_display, filename: ams}
 
         # Slot detail popup (row 0, slot 1 = PETG on AMS A)
-        - lambda: 'lv_obj_send_event(id(hit_r0s1), LV_EVENT_CLICKED, nullptr);'
+        - lambda: 'id(modal_ams_id) = 0; id(modal_tray_slot) = 1; id(open_ams_modal).execute();'
         - delay: 1200ms
         - snapshot.take: {id: main_display, filename: ams-slot}
         - lambda: 'lv_obj_send_event(id(modal_close_btn), LV_EVENT_CLICKED, nullptr);'
@@ -56,6 +56,35 @@ esphome:
         - delay: 1200ms
         - snapshot.take: {id: main_display, filename: quick-settings}
         - script.execute: qs_close
+
+        # ==== Inventory (Pi-style pill/card grid) ====
+        - lambda: 'id(active_tab) = 4;'
+        - script.execute: apply_tab
+        - delay: 1200ms
+        - snapshot.take: {id: main_display, filename: inventory}
+        - script.execute: {id: inv_open, spool_id: 36}
+        - delay: 1200ms
+        - snapshot.take: {id: main_display, filename: inventory-detail}
+        - script.execute: inv_close
+
+        # ==== Write Tag (Pi-style three tabs + NFC status panel) ====
+        - lambda: 'id(active_tab) = 1;'
+        - script.execute: apply_tab
+        - delay: 1200ms
+        - snapshot.take: {id: main_display, filename: write-existing}
+        - lambda: 'id(write_selected) = 42; id(render_write).execute();'
+        - delay: 1200ms
+        - snapshot.take: {id: main_display, filename: write-selected}
+        - script.execute: {id: write_set_tab, tab: 1}
+        - delay: 1200ms
+        - snapshot.take: {id: main_display, filename: write-new}
+        - script.execute: {id: write_set_tab, tab: 2}
+        - lambda: 'id(write_selected) = 39; id(render_write).execute();'
+        - delay: 1200ms
+        - snapshot.take: {id: main_display, filename: write-replace}
+        - lambda: 'id(write_selected) = 0; id(active_tab) = 6;'
+        - script.execute: apply_tab
+        - delay: 1200ms
 
         # ==== Weighing (Scale tab) ====
         - lambda: 'id(active_tab) = 2;'
@@ -72,8 +101,8 @@ esphome:
         - snapshot.take: {id: main_display, filename: scale-no-scale}
         - lambda: 'bambuddy->sim_scale_reading(1023.4f, true);'
 
-        # ==== Scan + auto-assign (NFC tab) ====
-        - lambda: 'id(active_tab) = 1;'
+        # ==== Scan + auto-assign (Home tab: the scan flow overlays the dashboard) ====
+        - lambda: 'id(active_tab) = 6;'
         - script.execute: apply_tab
         - delay: 1200ms
         - snapshot.take: {id: main_display, filename: nfc-waiting}

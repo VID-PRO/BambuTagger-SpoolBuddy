@@ -120,27 +120,15 @@ lvgl:
                 - lambda: |-
                     if (lv_indev_t *indev = lv_indev_active()) lv_indev_wait_release(indev);
                 - script.execute: qs_dismiss
-            # Horizontal swipes page the AMS tab, in the direction the content
-            # would move: swipe left for the next page, right for the previous.
-            # ams_page_step decides whether a step is allowed. These live here
-            # with the vertical ones because LVGL delivers a gesture to exactly
-            # one widget — the nearest ancestor without gesture_bubble — so this
-            # obj is where every gesture in the tree arrives.
-            on_swipe_left:
-              then:
-                - lambda: |-
-                    if (lv_indev_t *indev = lv_indev_active()) lv_indev_wait_release(indev);
-                - script.execute:
-                    id: ams_page_step
-                    delta: 1
-            on_swipe_right:
-              then:
-                - lambda: |-
-                    if (lv_indev_t *indev = lv_indev_active()) lv_indev_wait_release(indev);
-                - script.execute:
-                    id: ams_page_step
-                    delta: -1
             widgets:
+              # Keeps LVGL's dropdown widget compiled in for the Write Tag
+              # page's Material selector (built dynamically in app.yaml).
+              - dropdown:
+                  id: dummy_dropdown
+                  hidden: true
+                  width: 10
+                  height: 10
+                  options: ["PLA", "PETG"]
 
               # ---------------- MAIN FLEX COLUMN ----------------
               # Header (fixed height) / content slot (flex_grow, one of 7
@@ -387,6 +375,8 @@ lvgl:
                           - !include lvgl/tab_printer.yaml
 
                           - !include lvgl/tab_nfc.yaml
+
+                          - !include lvgl/tab_write.yaml
 
                           - !include lvgl/tab_ams.yaml
 
@@ -855,7 +845,7 @@ lvgl:
                                           layout:
                                             type: grid
                                             grid_columns: ["FR(1)"]
-                                            grid_rows: ["FR(1)", "FR(1)", "FR(1)", "FR(1)"]
+                                            grid_rows: ["FR(1)", "FR(1)"]
                                             grid_cell_x_align: stretch
                                             grid_cell_y_align: stretch
                                             pad_row: 6
@@ -940,7 +930,7 @@ lvgl:
                                             # ---- Row: Clear Location on AMS Load (Off | On segments) ----
                                             - obj:
                                                 id: row_clearloc_toggle
-                                                grid_cell_row_pos: 2
+                                                grid_cell_row_pos: 1
                                                 grid_cell_column_pos: 0
                                                 bg_opa: TRANSP
                                                 border_width: 0
@@ -991,83 +981,6 @@ lvgl:
                                                           - script.execute: update_clearloc_btn
                                                       widgets:
                                                         - label: {id: lbl_clearloc_on, text: "On", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
-
-                                            # ---- Row: AMS rows per screen (1 | 2 | 3 | 5 segments;
-                                            #      "5" hidden on Console, screen_height < 400) ----
-                                            - obj:
-                                                id: row_ams_rows_toggle
-                                                grid_cell_row_pos: 1
-                                                grid_cell_column_pos: 0
-                                                bg_opa: TRANSP
-                                                border_width: 0
-                                                pad_left: 14
-                                                pad_top: 0
-                                                pad_bottom: 0
-                                                pad_right: 10
-                                                scrollbar_mode: "OFF"
-                                                layout:
-                                                  type: flex
-                                                  flex_flow: row
-                                                  flex_align_cross: center
-                                                  flex_align_track: center
-                                                  pad_column: 6
-                                                widgets:
-                                                  - label:
-                                                      width: 100
-                                                      text: "Rows/Page"
-                                                      text_font: roboto_16
-                                                      long_mode: DOT
-                                                      pad_top: 4
-                                                      text_color: 0xA0A0A0
-                                                  - button:
-                                                      id: btn_ams_rows_1
-                                                      flex_grow: 1
-                                                      height: 32
-                                                      styles: sty_card
-                                                      scrollbar_mode: "OFF"
-                                                      on_click:
-                                                        then:
-                                                          - lambda: 'id(ams_rows_per_page) = 1;'
-                                                          - script.execute: update_ams_rows_btn
-                                                      widgets:
-                                                        - label: {id: lbl_ams_rows_1, text: "1", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
-                                                  - button:
-                                                      id: btn_ams_rows_2
-                                                      flex_grow: 1
-                                                      height: 32
-                                                      styles: sty_card
-                                                      scrollbar_mode: "OFF"
-                                                      on_click:
-                                                        then:
-                                                          - lambda: 'id(ams_rows_per_page) = 2;'
-                                                          - script.execute: update_ams_rows_btn
-                                                      widgets:
-                                                        - label: {id: lbl_ams_rows_2, text: "2", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
-                                                  - button:
-                                                      id: btn_ams_rows_3
-                                                      flex_grow: 1
-                                                      height: 32
-                                                      styles: sty_card
-                                                      scrollbar_mode: "OFF"
-                                                      on_click:
-                                                        then:
-                                                          - lambda: 'id(ams_rows_per_page) = 3;'
-                                                          - script.execute: update_ams_rows_btn
-                                                      widgets:
-                                                        - label: {id: lbl_ams_rows_3, text: "3", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
-                                                  - button:
-                                                      id: btn_ams_rows_5
-                                                      flex_grow: 1
-                                                      height: 32
-                                                      styles: sty_card
-                                                      scrollbar_mode: "OFF"
-                                                      hidden: !lambda "return ${screen_height} < 400;"
-                                                      on_click:
-                                                        then:
-                                                          - lambda: 'id(ams_rows_per_page) = 5;'
-                                                          - script.execute: update_ams_rows_btn
-                                                      widgets:
-                                                        - label: {id: lbl_ams_rows_5, text: "5", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
 
                                 # ---- Sleep settings subpage (nested — opened from within
                                 #      content_system; overlays the full content_cfg area) ----
@@ -1720,15 +1633,11 @@ lvgl:
                                     text_color: 0x808080
                                     text_align: CENTER
 
-              # ================ INVENTORY: SPOOL INFO CARD ================
-              # Mirrors the Pi kiosk: tapping an Inventory row opens the spool's
-              # details. The row triggers lookup_spool(id) — the same
-              # GET /inventory/spools/{id} the spool-ID keypad uses — so the
-              # card gets material, subtype, brand, colour name and hex without
-              # any backend change. app.yaml repaints the fields while the card
-              # is visible; a dim scrim closes it on an outside tap, and the
-              # card itself swallows taps (objs are clickable in this config,
-              # and events don't bubble), so it stays open while reading.
+              # ================ INVENTORY: SPOOL DETAIL SHEET ================
+              # Pi kiosk style detail card: AMS location badge, spool visual,
+              # colour name + remaining weight + fill bar, and a two-column
+              # detail grid. Tapping the dimmed backdrop closes it (no close X
+              # in the title bar); the card itself swallows taps.
               - obj:
                   id: inv_modal
                   width: 100%
@@ -1745,7 +1654,7 @@ lvgl:
                   widgets:
                     - obj:
                         id: inv_modal_card
-                        width: 400
+                        width: 430
                         height: SIZE_CONTENT
                         align: CENTER
                         bg_color: 0x2D2D2D
@@ -1768,7 +1677,7 @@ lvgl:
                           # ---- Title bar ----
                           - obj:
                               width: 100%
-                              height: 34
+                              height: 30
                               styles: sty_bar
                               scrollbar_mode: "OFF"
                               pad_left: 12
@@ -1792,14 +1701,14 @@ lvgl:
                               height: SIZE_CONTENT
                               bg_opa: TRANSP
                               border_width: 0
-                              pad_all: 12
+                              pad_all: 10
                               scrollbar_mode: "OFF"
                               layout:
                                 type: flex
                                 flex_flow: column
-                                pad_row: 8
+                                pad_row: 6
                               widgets:
-                                # Colour dot + material / brand · colour name
+                                # Spool visual + name/sub/AMS badge/remaining
                                 - obj:
                                     width: 100%
                                     height: SIZE_CONTENT
@@ -1814,15 +1723,32 @@ lvgl:
                                       pad_column: 12
                                     widgets:
                                       - obj:
-                                          id: inv_modal_swatch
-                                          width: 44
-                                          height: 44
-                                          radius: 22
-                                          bg_color: 0x4A4A4A
-                                          bg_opa: COVER
-                                          border_width: 1
-                                          border_color: 0x3D3D3D
+                                          width: 56
+                                          height: 56
+                                          bg_opa: TRANSP
+                                          border_width: 0
+                                          pad_all: 0
                                           scrollbar_mode: "OFF"
+                                          widgets:
+                                            - image:
+                                                id: inv_modal_spool_img
+                                                src: img_spool_fill_56
+                                                width: 56
+                                                height: 56
+                                                image_recolor: 0x808080
+                                                image_recolor_opa: COVER
+                                                align: CENTER
+                                            - obj:
+                                                width: 18
+                                                height: 18
+                                                radius: 9
+                                                bg_color: 0x2D2D2D
+                                                bg_opa: COVER
+                                                border_width: 1
+                                                border_color: 0x1A1A1A
+                                                pad_all: 0
+                                                scrollbar_mode: "OFF"
+                                                align: CENTER
                                       - obj:
                                           flex_grow: 1
                                           height: SIZE_CONTENT
@@ -1833,7 +1759,15 @@ lvgl:
                                           layout:
                                             type: flex
                                             flex_flow: column
+                                            pad_row: 0
                                           widgets:
+                                            - label:
+                                                id: inv_modal_ams
+                                                width: 100%
+                                                text: ""
+                                                text_font: roboto_12
+                                                text_color: 0x00C64D
+                                                long_mode: DOT
                                             - label:
                                                 id: inv_modal_name
                                                 width: 100%
@@ -1848,15 +1782,35 @@ lvgl:
                                                 text_font: roboto_12
                                                 text_color: 0xA0A0A0
                                                 long_mode: DOT
-                                # ---- Detail rows: label left, value right ----
+                                            - label:
+                                                id: inv_modal_remaining
+                                                width: 100%
+                                                text: ""
+                                                text_font: roboto_16
+                                                text_color: 0xF5F5F5
+                                # Remaining fill bar
                                 - obj:
                                     width: 100%
-                                    height: 1
+                                    height: 8
                                     bg_color: 0x3D3D3D
                                     bg_opa: COVER
                                     border_width: 0
+                                    radius: 4
                                     pad_all: 0
                                     scrollbar_mode: "OFF"
+                                    widgets:
+                                      - obj:
+                                          id: inv_modal_bar_fill
+                                          width: 0%
+                                          height: 100%
+                                          bg_color: 0x00AE42
+                                          bg_opa: COVER
+                                          border_width: 0
+                                          radius: 4
+                                          pad_all: 0
+                                          scrollbar_mode: "OFF"
+                                          align: LEFT_MID
+                                # Detail grid: two columns
                                 - obj:
                                     width: 100%
                                     height: SIZE_CONTENT
@@ -1867,51 +1821,145 @@ lvgl:
                                     layout:
                                       type: flex
                                       flex_flow: row
+                                      pad_column: 12
                                     widgets:
-                                      - label: {width: 100, text: "Material", text_font: roboto_12, text_color: 0xA0A0A0}
-                                      - label: {id: inv_modal_mat, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
-                                - obj:
-                                    width: 100%
-                                    height: SIZE_CONTENT
-                                    bg_opa: TRANSP
-                                    border_width: 0
-                                    pad_all: 0
-                                    scrollbar_mode: "OFF"
-                                    layout:
-                                      type: flex
-                                      flex_flow: row
-                                    widgets:
-                                      - label: {width: 100, text: "Brand", text_font: roboto_12, text_color: 0xA0A0A0}
-                                      - label: {id: inv_modal_brand, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
-                                - obj:
-                                    width: 100%
-                                    height: SIZE_CONTENT
-                                    bg_opa: TRANSP
-                                    border_width: 0
-                                    pad_all: 0
-                                    scrollbar_mode: "OFF"
-                                    layout:
-                                      type: flex
-                                      flex_flow: row
-                                    widgets:
-                                      - label: {width: 100, text: "Colour", text_font: roboto_12, text_color: 0xA0A0A0}
-                                      - label: {id: inv_modal_colour, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
-                                - obj:
-                                    width: 100%
-                                    height: SIZE_CONTENT
-                                    bg_opa: TRANSP
-                                    border_width: 0
-                                    pad_all: 0
-                                    scrollbar_mode: "OFF"
-                                    layout:
-                                      type: flex
-                                      flex_flow: row
-                                    widgets:
-                                      - label: {width: 100, text: "Colour code", text_font: roboto_12, text_color: 0xA0A0A0}
-                                      - label: {id: inv_modal_hex, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                                      - obj:
+                                          flex_grow: 1
+                                          height: SIZE_CONTENT
+                                          bg_opa: TRANSP
+                                          border_width: 0
+                                          pad_all: 0
+                                          scrollbar_mode: "OFF"
+                                          layout:
+                                            type: flex
+                                            flex_flow: column
+                                            pad_row: 3
+                                          widgets:
+                                            - obj:
+                                                width: 100%
+                                                height: SIZE_CONTENT
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_all: 0
+                                                scrollbar_mode: "OFF"
+                                                layout: {type: flex, flex_flow: row}
+                                                widgets:
+                                                  - label: {text: "Material", text_font: roboto_12, text_color: 0x808080}
+                                                  - label: {id: inv_modal_mat, flex_grow: 1, text: "-", text_font: roboto_12, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                                            - obj:
+                                                width: 100%
+                                                height: SIZE_CONTENT
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_all: 0
+                                                scrollbar_mode: "OFF"
+                                                layout: {type: flex, flex_flow: row}
+                                                widgets:
+                                                  - label: {text: "Brand", text_font: roboto_12, text_color: 0x808080}
+                                                  - label: {id: inv_modal_brand, flex_grow: 1, text: "-", text_font: roboto_12, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                                            - obj:
+                                                width: 100%
+                                                height: SIZE_CONTENT
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_all: 0
+                                                scrollbar_mode: "OFF"
+                                                layout: {type: flex, flex_flow: row}
+                                                widgets:
+                                                  - label: {text: "Colour", text_font: roboto_12, text_color: 0x808080}
+                                                  - label: {id: inv_modal_colour, flex_grow: 1, text: "-", text_font: roboto_12, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                                            - obj:
+                                                width: 100%
+                                                height: SIZE_CONTENT
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_all: 0
+                                                scrollbar_mode: "OFF"
+                                                layout: {type: flex, flex_flow: row}
+                                                widgets:
+                                                  - label: {text: "Core", text_font: roboto_12, text_color: 0x808080}
+                                                  - label: {id: inv_modal_core, flex_grow: 1, text: "-", text_font: roboto_12, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                                            - obj:
+                                                width: 100%
+                                                height: SIZE_CONTENT
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_all: 0
+                                                scrollbar_mode: "OFF"
+                                                layout: {type: flex, flex_flow: row}
+                                                widgets:
+                                                  - label: {text: "Location", text_font: roboto_12, text_color: 0x808080}
+                                                  - label: {id: inv_modal_loc, flex_grow: 1, text: "-", text_font: roboto_12, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                                      - obj:
+                                          flex_grow: 1
+                                          height: SIZE_CONTENT
+                                          bg_opa: TRANSP
+                                          border_width: 0
+                                          pad_all: 0
+                                          scrollbar_mode: "OFF"
+                                          layout:
+                                            type: flex
+                                            flex_flow: column
+                                            pad_row: 3
+                                          widgets:
+                                            - obj:
+                                                width: 100%
+                                                height: SIZE_CONTENT
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_all: 0
+                                                scrollbar_mode: "OFF"
+                                                layout: {type: flex, flex_flow: row}
+                                                widgets:
+                                                  - label: {text: "Weight", text_font: roboto_12, text_color: 0x808080}
+                                                  - label: {id: inv_modal_weight, flex_grow: 1, text: "-", text_font: roboto_12, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                                            - obj:
+                                                width: 100%
+                                                height: SIZE_CONTENT
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_all: 0
+                                                scrollbar_mode: "OFF"
+                                                layout: {type: flex, flex_flow: row}
+                                                widgets:
+                                                  - label: {text: "Gross", text_font: roboto_12, text_color: 0x808080}
+                                                  - label: {id: inv_modal_gross, flex_grow: 1, text: "-", text_font: roboto_12, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                                            - obj:
+                                                width: 100%
+                                                height: SIZE_CONTENT
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_all: 0
+                                                scrollbar_mode: "OFF"
+                                                layout: {type: flex, flex_flow: row}
+                                                widgets:
+                                                  - label: {text: "Scale", text_font: roboto_12, text_color: 0x808080}
+                                                  - label: {id: inv_modal_scale, flex_grow: 1, text: "-", text_font: roboto_12, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                                            - obj:
+                                                width: 100%
+                                                height: SIZE_CONTENT
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_all: 0
+                                                scrollbar_mode: "OFF"
+                                                layout: {type: flex, flex_flow: row}
+                                                widgets:
+                                                  - label: {text: "Tag", text_font: roboto_12, text_color: 0x808080}
+                                                  - label: {id: inv_modal_tag, flex_grow: 1, text: "-", text_font: roboto_12, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                                            - obj:
+                                                width: 100%
+                                                height: SIZE_CONTENT
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_all: 0
+                                                scrollbar_mode: "OFF"
+                                                layout: {type: flex, flex_flow: row}
+                                                widgets:
+                                                  - label: {text: "Nozzle", text_font: roboto_12, text_color: 0x808080}
+                                                  - label: {id: inv_modal_nozzle, flex_grow: 1, text: "-", text_font: roboto_12, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
                                 - button:
                                     width: 100%
-                                    height: 40
+                                    height: 34
                                     styles: sty_accent_btn
                                     on_click:
                                       then:
@@ -3640,6 +3688,101 @@ lvgl:
                                       bambuddy->confirm_plate_cleared();
                               widgets:
                                 - label: {text: "Confirm", text_font: roboto_16, text_color: 0x007A2E, align: CENTER}
+
+              # ================ TEXT INPUT MODAL (ON-SCREEN KEYBOARD) =========
+              # Shared by the Inventory search field and the Write Tag form
+              # fields. App.yaml hooks the textarea's VALUE_CHANGED event and
+              # the keyboard's READY/CANCEL events; text_modal_open fills the
+              # title/initial text and picks the target via text_modal_mode.
+              - obj:
+                  id: text_modal
+                  width: 100%
+                  height: 100%
+                  bg_color: 0x000000
+                  bg_opa: 50%
+                  border_width: 0
+                  pad_all: 0
+                  scrollbar_mode: "OFF"
+                  scrollable: false
+                  hidden: true
+                  on_click:
+                    then:
+                      - script.execute: text_modal_done
+                  widgets:
+                    - obj:
+                        id: text_modal_card
+                        width: 100%
+                        height: SIZE_CONTENT
+                        align: BOTTOM_MID
+                        bg_color: 0x2D2D2D
+                        bg_opa: COVER
+                        border_color: 0x3D3D3D
+                        border_width: 2
+                        border_side: TOP
+                        radius: 12
+                        pad_all: 8
+                        scrollbar_mode: "OFF"
+                        scrollable: false
+                        layout:
+                          type: flex
+                          flex_flow: column
+                          pad_row: 6
+                        widgets:
+                          - obj:
+                              width: 100%
+                              height: 30
+                              bg_opa: TRANSP
+                              border_width: 0
+                              pad_all: 0
+                              scrollbar_mode: "OFF"
+                              layout:
+                                type: flex
+                                flex_flow: row
+                                flex_align_cross: center
+                                flex_align_track: center
+                                pad_column: 8
+                              widgets:
+                                - label:
+                                    id: text_modal_title
+                                    flex_grow: 1
+                                    text: ""
+                                    text_font: roboto_16
+                                    text_color: 0x00C64D
+                                    long_mode: DOT
+                          - textarea:
+                              id: text_modal_input
+                              width: 100%
+                              height: 38
+                              one_line: true
+                              max_length: 48
+                              text_font: roboto_16
+                              text_color: 0xF5F5F5
+                              bg_color: 0x1A1A1A
+                              border_color: 0x3D3D3D
+                              border_width: 2
+                              radius: 6
+                              pad_left: 10
+                              pad_right: 10
+                              pad_top: 7
+                              pad_bottom: 7
+                              scrollbar_mode: "OFF"
+                          # On-screen keyboard built dynamically in app.yaml
+                          # (on_boot): 5 rows of plain buttons using the UI
+                          # fonts, so no LVGL symbol font is needed.
+                          - obj:
+                              id: text_modal_keys
+                              width: 100%
+                              height: 142
+                              bg_opa: TRANSP
+                              border_width: 0
+                              pad_all: 0
+                              scrollbar_mode: "OFF"
+                              scrollable: false
+                              layout:
+                                type: flex
+                                flex_flow: column
+                                pad_row: 3
+                              widgets: []
 
               # ================ QUICK SETTINGS ================================
               # Android-style drawer, slid in and out by animating translate_y

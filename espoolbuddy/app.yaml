@@ -9,10 +9,8 @@ esphome:
         - lambda: |-
             if (!bambuddy->has_speaker()) {
               lv_obj_del(id(row_sound_toggle));
-              lv_obj_set_grid_cell(id(row_ams_rows_toggle),
-                  LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 0, 1);
               lv_obj_set_grid_cell(id(row_clearloc_toggle),
-                  LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 1, 1);
+                  LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 0, 1);
               // The quick-settings tiles row is a centred flex row, so removing
               // the Sound tile just re-centres the Printer tile — no re-flow.
               lv_obj_del(id(qs_tile_sound));
@@ -22,20 +20,11 @@ esphome:
               lv_obj_set_grid_cell(id(row_wifi_sleep_toggle),
                   LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 1, 1);
             }
-            // Clamp a value restored from NVS (e.g. from before this feature
-            // existed, or a card moved between a Console and a Panda Touch
-            // build) to this variant's actual option range.
-            {
-              const int ams_rows_max = (${screen_height} >= 400) ? 5 : 3;
-              if (id(ams_rows_per_page) > ams_rows_max) id(ams_rows_per_page) = ams_rows_max;
-              if (id(ams_rows_per_page) < 1) id(ams_rows_per_page) = 1;
-            }
             // Short (320 px) panels: compact chrome so the content area stays
             // as tall as it was before the Pi-style status strip and gaps were
             // added. Header 32 px (icons nudged to stay centred), no gap
             // between the remaining rows, and the status strip is hidden in
-            // lvgl.yaml. Mirrored by HEADER_H/STATUS_H/CHROME_GAP in the AMS
-            // row-height maths below.
+            // lvgl.yaml.
             if (${screen_height} < 400) {
               lv_obj_set_height(id(header_bar), 32);
               lv_obj_set_style_pad_row(id(main_col), 0, LV_PART_MAIN);
@@ -50,6 +39,151 @@ esphome:
             // so this is the only place that mirrors it at startup.
             bambuddy->set_clear_location_on_ams_load(id(clear_location_on_ams_load));
             bambuddy->set_chime_level(id(chime_level));
+            // Shared on-screen keyboard modal: live-update the target on
+            // textarea edits and close on the keyboard's ready/cancel keys.
+            lv_obj_add_event_cb(id(text_modal_input), [](lv_event_t *e) {
+              const char *txt = lv_textarea_get_text(id(text_modal_input));
+              int mode = id(text_modal_mode);
+              if (!txt) txt = "";
+              if (mode == 0) {
+                id(inv_search) = txt;
+                id(render_inventory).execute();
+              } else if (mode == 1) {
+                id(write_search) = txt;
+                id(render_write).execute();
+              } else if (mode == 2) {
+                id(write_new_material) = txt;
+              } else if (mode == 3) {
+                id(write_new_brand) = txt;
+              } else if (mode == 4) {
+                id(write_new_color_name) = txt;
+              } else if (mode == 5) {
+                id(write_new_weight) = txt;
+              } else if (mode == 6) {
+                id(write_new_subtype) = txt;
+              } else if (mode == 7) {
+                id(write_new_color_hex) = txt;
+              }
+            }, LV_EVENT_VALUE_CHANGED, nullptr);
+            // ---- On-screen keyboard (plain buttons, shared UI fonts) ----
+            lv_obj_t *keys = id(text_modal_keys);
+            lv_obj_set_flex_align(keys, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+            static char kb_letters[26][2];
+            static lv_obj_t *kb_letter_lbls[26];
+            static lv_obj_t *kb_shift_btn = nullptr;
+            static bool kb_shift = true;
+            for (int i = 0; i < 26; i++) {
+              kb_letters[i][0] = (char) ('A' + i);
+              kb_letters[i][1] = 0;
+              kb_letter_lbls[i] = nullptr;
+            }
+            auto kb_add_key = [](lv_obj_t *row, const char *text, lv_event_cb_t cb, void *ud,
+                                 uint32_t bg) -> lv_obj_t * {
+              lv_obj_t *b = lv_button_create(row);
+              lv_obj_set_height(b, 26);
+              lv_obj_set_flex_grow(b, 1);
+              lv_obj_set_style_pad_all(b, 0, 0);
+              lv_obj_set_style_radius(b, 5, 0);
+              lv_obj_set_style_shadow_width(b, 0, 0);
+              lv_obj_set_style_shadow_opa(b, LV_OPA_TRANSP, 0);
+              lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
+              lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+              lv_obj_set_style_border_width(b, 1, 0);
+              lv_obj_set_style_border_color(b, lv_color_hex(0x555555), 0);
+              lv_obj_t *l = lv_label_create(b);
+              lv_label_set_text(l, text);
+              lv_obj_set_style_text_font(l, id(roboto_16), 0);
+              lv_obj_set_style_text_color(l, lv_color_hex(0xF5F5F5), 0);
+              lv_obj_center(l);
+              lv_obj_remove_flag(l, LV_OBJ_FLAG_CLICKABLE);
+              lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
+              return b;
+            };
+            auto kb_add_row = [&]() -> lv_obj_t * {
+              lv_obj_t *row = lv_obj_create(keys);
+              lv_obj_set_size(row, lv_pct(100), 26);
+              lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+              lv_obj_set_style_border_width(row, 0, 0);
+              lv_obj_set_style_pad_all(row, 0, 0);
+              lv_obj_set_style_pad_column(row, 3, 0);
+              lv_obj_set_scrollable(row, false);
+              lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
+              lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+              lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+              return row;
+            };
+            auto kb_char_cb = [](lv_event_t *e) {
+              const char *s = (const char *) lv_event_get_user_data(e);
+              if (s != nullptr) lv_textarea_add_text(id(text_modal_input), s);
+              lv_textarea_set_cursor_pos(id(text_modal_input), LV_TEXTAREA_CURSOR_LAST);
+            };
+            auto kb_letter_cb = [](lv_event_t *e) {
+              int idx = (int) (intptr_t) lv_event_get_user_data(e);
+              if (idx >= 0 && idx < 26)
+                lv_textarea_add_char(id(text_modal_input), (uint32_t) (unsigned char) kb_letters[idx][0]);
+              lv_textarea_set_cursor_pos(id(text_modal_input), LV_TEXTAREA_CURSOR_LAST);
+            };
+            auto kb_back_cb = [](lv_event_t *e) {
+              lv_textarea_delete_char(id(text_modal_input));
+              lv_textarea_set_cursor_pos(id(text_modal_input), LV_TEXTAREA_CURSOR_LAST);
+            };
+            auto kb_clear_cb = [](lv_event_t *e) {
+              lv_textarea_set_text(id(text_modal_input), "");
+              lv_textarea_set_cursor_pos(id(text_modal_input), LV_TEXTAREA_CURSOR_LAST);
+              // set_text() with max_length set doesn't emit VALUE_CHANGED
+              // when the result is empty, so notify listeners explicitly.
+              lv_obj_send_event(id(text_modal_input), LV_EVENT_VALUE_CHANGED, nullptr);
+            };
+            auto kb_done_cb = [](lv_event_t *e) {
+              id(text_modal_done).execute();
+            };
+            {
+              lv_obj_t *row = kb_add_row();
+              static const char *const DIGITS[] = {"1","2","3","4","5","6","7","8","9","0"};
+              for (int i = 0; i < 10; i++)
+                kb_add_key(row, DIGITS[i], kb_char_cb, (void *) DIGITS[i], 0x3A3A3A);
+            }
+            {
+              lv_obj_t *row = kb_add_row();
+              for (int i = 0; i < 10; i++) {
+                lv_obj_t *b = kb_add_key(row, kb_letters[i], kb_letter_cb, (void *) (intptr_t) i, 0x3A3A3A);
+                kb_letter_lbls[i] = lv_obj_get_child(b, 0);
+              }
+            }
+            {
+              lv_obj_t *row = kb_add_row();
+              for (int i = 10; i < 19; i++) {
+                lv_obj_t *b = kb_add_key(row, kb_letters[i], kb_letter_cb, (void *) (intptr_t) i, 0x3A3A3A);
+                kb_letter_lbls[i] = lv_obj_get_child(b, 0);
+              }
+              kb_add_key(row, "DEL", kb_back_cb, nullptr, 0x4A2A2A);
+            }
+            {
+              lv_obj_t *row = kb_add_row();
+              for (int i = 19; i < 26; i++) {
+                lv_obj_t *b = kb_add_key(row, kb_letters[i], kb_letter_cb, (void *) (intptr_t) i, 0x3A3A3A);
+                kb_letter_lbls[i] = lv_obj_get_child(b, 0);
+              }
+              kb_add_key(row, ".", kb_char_cb, (void *) ".", 0x3A3A3A);
+              kb_add_key(row, "-", kb_char_cb, (void *) "-", 0x3A3A3A);
+              kb_add_key(row, "_", kb_char_cb, (void *) "_", 0x3A3A3A);
+            }
+            {
+              lv_obj_t *row = kb_add_row();
+              kb_shift_btn = kb_add_key(row, "Shift", [](lv_event_t *e) {
+                kb_shift = !kb_shift;
+                for (int i = 0; i < 26; i++) {
+                  kb_letters[i][0] = (char) ((kb_shift ? 'A' : 'a') + i);
+                  if (kb_letter_lbls[i] != nullptr) lv_label_set_text(kb_letter_lbls[i], kb_letters[i]);
+                }
+                lv_obj_set_style_bg_color(kb_shift_btn,
+                    lv_color_hex(kb_shift ? 0x00AE42 : 0x3A3A3A), 0);
+              }, nullptr, 0x00AE42);
+              kb_add_key(row, "Clear", kb_clear_cb, nullptr, 0x3A3A3A);
+              lv_obj_t *sp = kb_add_key(row, "Space", kb_char_cb, (void *) " ", 0x3A3A3A);
+              lv_obj_set_flex_grow(sp, 2);
+              kb_add_key(row, "Done", kb_done_cb, nullptr, 0x00AE42);
+            }
   # Weight-tab display + stable chime, run every main-loop iteration instead
   # of the 400 ms interval below. console_http_scale_weight() (bambuddy_api)
   # writes a landed scale push into display_state_ immediately from the HTTP
@@ -116,10 +250,6 @@ globals:
     restore_value: no
     initial_value: '6'
   - id: inv_modal_spool      # spool ID shown in the Inventory detail card (0 = none)
-    type: int
-    restore_value: no
-    initial_value: '0'
-  - id: ams_page             # current pagination page (0-based)
     type: int
     restore_value: no
     initial_value: '0'
@@ -215,14 +345,64 @@ globals:
     type: int                # quick-settings Printer tile's tap-to-cycle
     restore_value: no
     initial_value: '0'
-  - id: ams_rows_per_page    # AMS rows shown per page (Settings "Rows/Page" row).
-    type: int                # Console: 1/2/3. Panda Touch (screen_height>=400): 1/2/3/5.
-    restore_value: yes
-    initial_value: '${screen_height} >= 400 ? 5 : 3'   # defaults to today's visual density
   - id: clear_location_on_ams_load  # 1 = clear a spool's storage location when it's
     type: int                       # loaded into an AMS slot, 0 = leave it as-is
     restore_value: yes              # (Bambuddy itself does not clear it automatically)
     initial_value: '1'
+  # ---- Pi-style Inventory / Write page state ----
+  - id: inv_search             # Inventory search query (lower-ranked live filter)
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+  - id: inv_filter             # "" = All, "__ams__" = In AMS, else material name
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+  - id: text_modal_mode        # 0 = inventory search, 1 = write search, 2.. write form fields
+    type: int
+    restore_value: no
+    initial_value: '0'
+  # ---- Pi-style Write Tag page state ----
+  - id: write_tab              # 0 = Existing Spool, 1 = New Spool, 2 = Replace Tag
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: write_search
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+  - id: write_selected         # selected spool id (0 = none)
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: write_new_simple       # 1 = Simple view, 0 = Full view
+    type: int
+    restore_value: no
+    initial_value: '1'
+  - id: write_new_material
+    type: std::string
+    restore_value: no
+    initial_value: '"PLA"'
+  - id: write_new_subtype
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+  - id: write_new_brand
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+  - id: write_new_color_name
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+  - id: write_new_color_hex
+    type: std::string
+    restore_value: no
+    initial_value: '"808080"'
+  - id: write_new_weight
+    type: std::string
+    restore_value: no
+    initial_value: '"1000"'
 
 
 # ============================================================================
@@ -282,15 +462,26 @@ script:
           // Restore printer selection from the NVS-backed global
           bambuddy->set_selected_printer(id(selected_printer_idx));
           int t = id(active_tab);
-          // Tab ids: 0=AMS 1=Write/NFC 2=Scale 3=Settings 4=Inventory
+          // Tab ids: 0=AMS 1=Write 2=Scale 3=Settings 4=Inventory
           // 5=Printer 6=Home. The bottom nav is laid out in the Pi kiosk's
           // order (Home, Printer, AMS, Write, Inventory, Scale, Settings), so
           // nav_tab[] maps button position to tab id while the content array
-          // stays indexed by tab id.
-          lv_obj_t *content[7] = {id(content_ams), id(content_nfc), id(content_scale),
+          // stays indexed by tab id. The old scan/spool flow (nfc_flow) is an
+          // overlay on Home, shown by ui_refresh only while it has content.
+          lv_obj_t *content[7] = {id(content_ams), id(content_write), id(content_scale),
                                   id(content_cfg), id(content_inv), id(content_printer),
                                   id(content_home)};
           for (int i = 0; i < 7; i++) lv_obj_set_hidden(content[i], i != t);
+          lv_obj_set_hidden(id(nfc_flow), true);
+          // Leaving the Write tab: drop a finished write result so the global
+          // write-result modal doesn't pop up later on another tab.
+          if (t != 1) {
+            using bambuddy_api::TagWriteStage;
+            auto ws = bambuddy->snapshot();
+            if (ws.tag_write_stage == TagWriteStage::DONE ||
+                ws.tag_write_stage == TagWriteStage::FAILED)
+              bambuddy->dismiss_tag_write();
+          }
 
           lv_obj_t *tic[7] = {id(tic_home), id(tic_printer), id(tic_ams), id(tic_nfc),
                               id(tic_inv), id(tic_scale), id(tic_cfg)};
@@ -319,10 +510,11 @@ script:
           // Inventory and the Home stats share the full spool list (all
           // spools, tagged ones included); refresh on entry so a spool added
           // since the last fetch shows up.
-          if (t == 4 || t == 6) bambuddy->request_inventory_spools();
+          if (t == 1 || t == 4 || t == 6) bambuddy->request_inventory_spools();
           // Printer page preview: pull the current/last plate thumbnail on
           // entry (the online_image itself never polls).
           if (t == 5) id(refresh_printer_cover).execute();
+          if (t == 1) id(render_write).execute();
           // Always close modals when switching tabs
           lv_obj_set_hidden(id(ams_modal_card), true);
           lv_obj_set_hidden(id(printer_modal), true);
@@ -330,6 +522,7 @@ script:
           lv_obj_set_hidden(id(keypad_modal), true);
           lv_obj_set_hidden(id(location_link_modal), true);
           lv_obj_set_hidden(id(plug_list_modal), true);
+          lv_obj_set_hidden(id(text_modal), true);
           bambuddy->cancel_link_location_tag();
           id(qs_close).execute();
           id(inv_close).execute();
@@ -346,7 +539,6 @@ script:
           id(update_sleep_timeout_lbl).execute();
           id(update_dim_timeout_lbl).execute();
           id(update_backlight_brightness).execute();
-          id(update_ams_rows_btn).execute();
           id(update_clearloc_btn).execute();
           // Close the Settings subpages when switching away from settings
           lv_obj_set_hidden(id(content_sleep), true);
@@ -457,137 +649,1564 @@ script:
             lv_obj_set_style_text_color(lbl, lv_color_hex(0xF5F5F5), 0);
           }
 
-  # Build the Inventory list from scratch whenever inventory_spools changes (see
-  # the generation-diff check in the interval lambda below). Like the storage
-  # locations list, rows are created/destroyed in C++ because the inventory
-  # size isn't bounded at YAML-authoring time.
+  # Build the Pi SpoolBuddy style Inventory page: filter pills and a
+  # responsive card grid (auto-fill, min 130 px cards) from the full spool list.
+  # Called from ui_refresh when inventory_spools changes, and from the search
+  # field / filter pills when their state changes.
   - id: render_inventory
     then:
       - lambda: |-
-          lv_obj_t *parent = id(inv_list);
-          lv_obj_clean(parent);
-          auto snap = bambuddy->snapshot();
-          if (snap.inventory_spools.empty()) {
-            lv_obj_t *lbl = lv_label_create(parent);
-            lv_label_set_text(lbl, snap.inventory_spools_loading
-                                       ? "Loading..." : "No spools in inventory");
-            lv_obj_set_style_text_color(lbl, lv_color_hex(0x808080), LV_PART_MAIN);
+          auto s = bambuddy->snapshot();
+          const bool COMPACT = ${screen_height} < 400;
+          const int SW = ${screen_width};
+
+          // ---- AMS assignments: spool_id -> unit/slot ----
+          auto ams_unit_name = [&](const bambuddy_api::AMSUnit &u) -> std::string {
+            if (u.is_vt) {
+              if (!s.dual_nozzle) return "Ext";
+              return u.nozzle == 1 ? "Ext-L" : (u.nozzle == 0 ? "Ext-R" : "Ext");
+            }
+            if (!u.custom_name.empty()) return u.custom_name;
+            if (u.is_ht) return "AMS HT";
+            return std::string("AMS-") + (char) ('A' + (u.id % 26));
+          };
+          struct AmsAssignMap { int spool_id; int unit_id; int nozzle; bool is_ht; bool is_vt; int slot; std::string name; };
+          std::vector<AmsAssignMap> amap;
+          for (const auto &u : s.ams_units) {
+            for (const auto &tr : u.trays) {
+              if (tr.spool_id <= 0) continue;
+              AmsAssignMap m{};
+              m.spool_id = tr.spool_id;
+              m.unit_id = u.id;
+              m.nozzle = u.nozzle;
+              m.is_ht = u.is_ht;
+              m.is_vt = u.is_vt;
+              m.slot = tr.slot;
+              m.name = ams_unit_name(u);
+              amap.push_back(m);
+            }
+          }
+          auto get_assign = [&](int sid) -> const AmsAssignMap * {
+            for (const auto &m : amap) if (m.spool_id == sid) return &m;
+            return nullptr;
+          };
+          auto assign_label = [](const AmsAssignMap &m) -> std::string {
+            if (m.is_ht || m.is_vt) return m.name;
+            return m.name + " \u00B7 Slot " + std::to_string(m.slot + 1);
+          };
+
+          // ---- Material list (sorted, unique) ----
+          std::vector<std::string> mats;
+          for (const auto &sp : s.inventory_spools) {
+            if (sp.material.empty()) continue;
+            bool seen = false;
+            for (const auto &m : mats) if (m == sp.material) { seen = true; break; }
+            if (!seen) mats.push_back(sp.material);
+          }
+          for (int i = 1; i < (int) mats.size(); i++) {
+            std::string key = mats[i];
+            int j = i - 1;
+            while (j >= 0 && mats[j] > key) { mats[j + 1] = mats[j]; j--; }
+            mats[j + 1] = key;
+          }
+          int in_ams = 0;
+          for (const auto &sp : s.inventory_spools)
+            if (get_assign(sp.id) != nullptr) in_ams++;
+
+          // ---- Validate / read filter ----
+          std::string filt = id(inv_filter);
+          if (filt == "__ams__") {
+            if (in_ams == 0) { filt = ""; id(inv_filter) = ""; }
+          } else if (!filt.empty()) {
+            bool found = false;
+            for (const auto &m : mats) if (m == filt) { found = true; break; }
+            if (!found) { filt = ""; id(inv_filter) = ""; }
+          }
+
+          // ---- Filter pills ----
+          lv_obj_t *pills = id(inv_pills);
+          lv_obj_clean(pills);
+          lv_obj_set_scroll_dir(pills, LV_DIR_HOR);
+          lv_obj_set_scrollbar_mode(pills, LV_SCROLLBAR_MODE_OFF);
+          auto on_pill_click = [](lv_event_t *e) {
+            int action = (int) (intptr_t) lv_event_get_user_data(e);
+            if (action == 0) {
+              id(inv_filter) = "";
+            } else if (action == 1) {
+              id(inv_filter) = "__ams__";
+            } else {
+              auto snap = bambuddy->snapshot();
+              std::vector<std::string> ms;
+              for (const auto &sp : snap.inventory_spools) {
+                if (sp.material.empty()) continue;
+                bool seen = false;
+                for (const auto &m : ms) if (m == sp.material) { seen = true; break; }
+                if (!seen) ms.push_back(sp.material);
+              }
+              for (int i = 1; i < (int) ms.size(); i++) {
+                std::string key = ms[i];
+                int j = i - 1;
+                while (j >= 0 && ms[j] > key) { ms[j + 1] = ms[j]; j--; }
+                ms[j + 1] = key;
+              }
+              int idx = action - 2;
+              if (idx >= 0 && idx < (int) ms.size()) {
+                if (id(inv_filter) == ms[idx]) id(inv_filter) = "";
+                else id(inv_filter) = ms[idx];
+              } else {
+                id(inv_filter) = "";
+              }
+            }
+            lv_async_call([](void *p) { id(render_inventory).execute(); }, nullptr);
+          };
+          auto add_pill = [&](const std::string &label, bool active, bool green, int action) {
+            lv_obj_t *b = lv_button_create(pills);
+            lv_obj_set_height(b, COMPACT ? 22 : 26);
+            lv_obj_set_width(b, LV_SIZE_CONTENT);
+            lv_obj_set_style_radius(b, COMPACT ? 11 : 13, 0);
+            lv_obj_set_style_pad_all(b, 0, 0);
+            lv_obj_set_style_pad_left(b, 10, 0);
+            lv_obj_set_style_pad_right(b, 10, 0);
+            lv_obj_set_style_shadow_width(b, 0, 0);
+            lv_obj_set_style_shadow_opa(b, LV_OPA_TRANSP, 0);
+            lv_obj_set_style_border_width(b, 1, 0);
+            lv_obj_set_style_border_opa(b, LV_OPA_COVER, 0);
+            uint32_t fg;
+            if (active) {
+              if (green) {
+                lv_obj_set_style_bg_color(b, lv_color_hex(0x143B21), 0);
+                lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+                lv_obj_set_style_border_color(b, lv_color_hex(0x00AE42), 0);
+                fg = 0x00C64D;
+              } else {
+                lv_obj_set_style_bg_color(b, lv_color_hex(0x3A3A3A), 0);
+                lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+                lv_obj_set_style_border_color(b, lv_color_hex(0x555555), 0);
+                fg = 0xF5F5F5;
+              }
+            } else {
+              lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
+              lv_obj_set_style_border_color(b, lv_color_hex(0x3D3D3D), 0);
+              fg = 0x808080;
+            }
+            lv_obj_t *l = lv_label_create(b);
+            lv_label_set_text(l, label.c_str());
+            lv_obj_set_style_text_font(l, id(roboto_12), 0);
+            lv_obj_set_style_text_color(l, lv_color_hex(fg), 0);
+            lv_obj_center(l);
+            lv_obj_remove_flag(l, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_event_cb(b, on_pill_click, LV_EVENT_CLICKED, (void *) (intptr_t) action);
+          };
+          add_pill("All (" + std::to_string((int) s.inventory_spools.size()) + ")", filt.empty(), true, 0);
+          if (in_ams > 0)
+            add_pill("In AMS (" + std::to_string(in_ams) + ")", filt == "__ams__", false, 1);
+          for (int i = 0; i < (int) mats.size(); i++)
+            add_pill(mats[i], filt == mats[i], false, 2 + i);
+
+          // ---- Search field display ----
+          bool has_q = !id(inv_search).empty();
+          lv_label_set_text(id(inv_search_lbl), has_q ? id(inv_search).c_str() : "Search spools...");
+          lv_obj_set_style_text_color(id(inv_search_lbl),
+              lv_color_hex(has_q ? 0xF5F5F5 : 0x808080), 0);
+          lv_obj_set_hidden(id(inv_search_clear), !has_q);
+
+          // ---- Filtered list ----
+          lv_obj_t *grid = id(inv_list);
+          lv_obj_clean(grid);
+          lv_obj_t *empty = id(inv_empty);
+          if (s.inventory_spools.empty()) {
+            lv_label_set_text(empty, s.inventory_spools_loading ? "Loading..." : "No spools in inventory");
+            lv_obj_set_hidden(empty, false);
+            lv_obj_set_hidden(grid, true);
             return;
           }
-          for (const auto &sp : snap.inventory_spools) {
-            lv_obj_t *row = lv_obj_create(parent);
-            lv_obj_add_style(row, id(sty_card), 0);
-            lv_obj_set_width(row, lv_pct(100));
-            lv_obj_set_height(row, 35);
-            lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-            lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-            lv_obj_set_style_pad_left(row, 8, 0);
-            lv_obj_set_style_pad_right(row, 8, 0);
-            lv_obj_set_style_pad_column(row, 8, 0);
-            lv_obj_set_scrollable(row, false);
-            lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+          auto lower = [](const std::string &in) -> std::string {
+            std::string o = in;
+            for (char &c : o) if (c >= 'A' && c <= 'Z') c = (char) (c - 'A' + 'a');
+            return o;
+          };
+          std::string q = lower(id(inv_search));
+          std::vector<const bambuddy_api::InventorySpool *> list;
+          for (const auto &sp : s.inventory_spools) {
+            const AmsAssignMap *as = get_assign(sp.id);
+            if (filt == "__ams__") {
+              if (as == nullptr) continue;
+            } else if (!filt.empty()) {
+              if (sp.material != filt) continue;
+            }
+            if (!q.empty()) {
+              std::string hay = sp.material + " " + sp.subtype + " " + sp.brand + " " +
+                                sp.color_name + " " + sp.color_hex + " " + sp.location + " " +
+                                sp.tag_uid + " #" + std::to_string(sp.id);
+              if (lower(hay).find(q) == std::string::npos) continue;
+            }
+            list.push_back(&sp);
+          }
+          if (list.empty()) {
+            lv_label_set_text(empty, "No spools match your filters");
+            lv_obj_set_hidden(empty, false);
+            lv_obj_set_hidden(grid, true);
+            return;
+          }
+          lv_obj_set_hidden(empty, true);
+          lv_obj_set_hidden(grid, false);
 
-            // Colour swatch
-            lv_obj_t *dot = lv_obj_create(row);
-            lv_obj_set_width(dot, 14);
-            lv_obj_set_height(dot, 14);
-            lv_obj_set_style_radius(dot, 7, 0);
-            lv_obj_set_style_border_width(dot, 0, 0);
-            lv_obj_set_style_pad_all(dot, 0, 0);
-            lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
-            lv_obj_set_scrollable(dot, false);
-            unsigned long cv = sp.color_hex.empty()
-                               ? 0x4A4A4A
-                               : strtoul(sp.color_hex.c_str(), nullptr, 16);
+          // ---- Card grid ----
+          const int GAP = 8;
+          int cols = (SW - 16 + GAP) / (130 + GAP);
+          if (cols < 1) cols = 1;
+          if (cols > 8) cols = 8;
+          const int CH = COMPACT ? 134 : 164;
+          int nrows = ((int) list.size() + cols - 1) / cols;
+          const int MAX_ROWS = 80;
+          if (nrows > MAX_ROWS) nrows = MAX_ROWS;
+          static int32_t col_dsc[9];
+          static int32_t row_dsc[81];
+          for (int i = 0; i < cols; i++) col_dsc[i] = LV_GRID_FR(1);
+          col_dsc[cols] = LV_GRID_TEMPLATE_LAST;
+          for (int i = 0; i < nrows; i++) row_dsc[i] = CH;
+          row_dsc[nrows] = LV_GRID_TEMPLATE_LAST;
+          lv_obj_set_grid_dsc_array(grid, col_dsc, row_dsc);
+          lv_obj_set_style_pad_row(grid, GAP, 0);
+          lv_obj_set_style_pad_column(grid, GAP, 0);
+          lv_obj_set_height(grid, nrows * CH + (nrows - 1) * GAP);
+          lv_obj_set_width(grid, lv_pct(100));
+
+          const int SPOOL = COMPACT ? 45 : 56;
+          int max_cards = nrows * cols;
+          if (max_cards > (int) list.size()) max_cards = (int) list.size();
+          for (int idx = 0; idx < max_cards; idx++) {
+            const auto &sp = *list[idx];
+            int col = idx % cols;
+            int row = idx / cols;
+            lv_obj_t *card = lv_obj_create(grid);
+            lv_obj_set_style_bg_color(card, lv_color_hex(0x2D2D2D), 0);
+            lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_color(card, lv_color_hex(0x3D3D3D), 0);
+            lv_obj_set_style_border_width(card, 1, 0);
+            lv_obj_set_style_border_opa(card, LV_OPA_COVER, 0);
+            lv_obj_set_style_radius(card, 12, 0);
+            lv_obj_set_style_pad_all(card, COMPACT ? 6 : 10, 0);
+            lv_obj_set_style_pad_row(card, COMPACT ? 2 : 4, 0);
+            lv_obj_set_scrollable(card, false);
+            lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_size(card, LV_SIZE_CONTENT, CH);
+            lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_flex_align(card, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_grid_cell(card, LV_GRID_ALIGN_STRETCH, col, 1,
+                                 LV_GRID_ALIGN_START, row, 1);
+
+            unsigned long cv = sp.color_hex.empty() ? 0x808080
+                              : strtoul(sp.color_hex.c_str(), nullptr, 16);
+            // Spool visual
+            lv_obj_t *wrap = lv_obj_create(card);
+            lv_obj_set_size(wrap, SPOOL, SPOOL);
+            lv_obj_set_style_bg_opa(wrap, LV_OPA_TRANSP, 0);
+            lv_obj_set_style_border_width(wrap, 0, 0);
+            lv_obj_set_style_pad_all(wrap, 0, 0);
+            lv_obj_set_scrollable(wrap, false);
+            lv_obj_remove_flag(wrap, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_t *img = lv_image_create(wrap);
+            lv_image_set_src(img, COMPACT ? id(img_spool_fill_45) : id(img_spool_fill_56));
+            lv_obj_set_size(img, SPOOL, SPOOL);
+            lv_obj_align(img, LV_ALIGN_CENTER, 0, 0);
+            lv_obj_set_style_img_recolor(img, lv_color_hex(cv), 0);
+            lv_obj_set_style_img_recolor_opa(img, LV_OPA_COVER, 0);
+            lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
+            int hub_sz = COMPACT ? 14 : 18;
+            lv_obj_t *hub = lv_obj_create(wrap);
+            lv_obj_set_size(hub, hub_sz, hub_sz);
+            lv_obj_set_style_radius(hub, hub_sz / 2, 0);
+            lv_obj_set_style_bg_color(hub, lv_color_hex(0x2D2D2D), 0);
+            lv_obj_set_style_bg_opa(hub, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_color(hub, lv_color_hex(0x1A1A1A), 0);
+            lv_obj_set_style_border_width(hub, 1, 0);
+            lv_obj_set_style_pad_all(hub, 0, 0);
+            lv_obj_set_scrollable(hub, false);
+            lv_obj_remove_flag(hub, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_align(hub, LV_ALIGN_CENTER, 0, 0);
+
+            // Material + subtype
+            std::string name = sp.material.empty() ? "--" : sp.material;
+            if (!sp.subtype.empty()) name += " " + sp.subtype;
+            lv_obj_t *mat = lv_label_create(card);
+            lv_label_set_text(mat, name.c_str());
+            lv_obj_set_width(mat, lv_pct(100));
+            lv_obj_set_style_text_align(mat, LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_set_style_text_font(mat, id(roboto_12), 0);
+            lv_obj_set_style_text_color(mat, lv_color_hex(0xF5F5F5), 0);
+            lv_label_set_long_mode(mat, LV_LABEL_LONG_DOT);
+
+            // Colour dot + name
+            lv_obj_t *crow = lv_obj_create(card);
+            lv_obj_set_size(crow, lv_pct(100), LV_SIZE_CONTENT);
+            lv_obj_set_style_bg_opa(crow, LV_OPA_TRANSP, 0);
+            lv_obj_set_style_border_width(crow, 0, 0);
+            lv_obj_set_style_pad_all(crow, 0, 0);
+            lv_obj_set_scrollable(crow, false);
+            lv_obj_remove_flag(crow, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_flex_flow(crow, LV_FLEX_FLOW_ROW);
+            lv_obj_set_flex_align(crow, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_column(crow, 4, 0);
+            lv_obj_t *dot = lv_obj_create(crow);
+            lv_obj_set_size(dot, 10, 10);
+            lv_obj_set_style_radius(dot, 5, 0);
             lv_obj_set_style_bg_color(dot, lv_color_hex(cv), 0);
             lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_color(dot, lv_color_hex(0x4A4A4A), 0);
+            lv_obj_set_style_border_width(dot, 1, 0);
+            lv_obj_set_style_pad_all(dot, 0, 0);
+            lv_obj_set_scrollable(dot, false);
+            lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_t *cl = lv_label_create(crow);
+            lv_label_set_text(cl, sp.color_name.empty() ? "-" : sp.color_name.c_str());
+            lv_obj_set_style_text_font(cl, id(roboto_12), 0);
+            lv_obj_set_style_text_color(cl, lv_color_hex(0xA0A0A0), 0);
+            lv_label_set_long_mode(cl, LV_LABEL_LONG_DOT);
+            lv_obj_set_style_max_width(cl, COMPACT ? 100 : 120, 0);
 
-            // Material + subtype, vertically centred by the row's flex cross
-            // alignment.
-            lv_obj_t *mat = lv_label_create(row);
-            lv_obj_set_width(mat, 74);
-            lv_label_set_long_mode(mat, LV_LABEL_LONG_DOT);
-            lv_obj_set_style_text_font(mat, id(roboto_16), 0);
-            lv_obj_set_style_text_color(mat, lv_color_hex(0xF5F5F5), 0);
-            lv_label_set_text(mat, sp.material.empty() ? "--" : sp.material.c_str());
-
-            lv_obj_t *sub = lv_label_create(row);
-            lv_obj_set_width(sub, 84);
-            lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
-            lv_obj_set_style_text_font(sub, id(roboto_12), 0);
-            lv_obj_set_style_text_color(sub, lv_color_hex(0xA0A0A0), 0);
-            lv_label_set_text(sub, sp.subtype.c_str());
-
-            // Remaining-weight bar directly next to the material.
-            float frac = sp.net_weight_g > 0.0f ? sp.remaining_g / sp.net_weight_g : 0.0f;
-            if (frac < 0.0f) frac = 0.0f;
-            if (frac > 1.0f) frac = 1.0f;
-            uint32_t bar_col = frac > 0.5f ? 0x00C64D
-                             : frac > 0.2f ? 0xE0A030
-                             : 0xF44336;
-            lv_obj_t *bar = lv_obj_create(row);
-            lv_obj_set_width(bar, 110);
-            lv_obj_set_height(bar, 8);
+            // Remaining fill bar + weight
+            float label_w = sp.net_weight_g;
+            float rem = label_w > 0.0f ? std::max(0.0f, label_w - sp.weight_used_g) : 0.0f;
+            float pct_f = label_w > 0.0f ? std::max(0.0f, std::min(1.0f, rem / label_w)) : 0.0f;
+            int pct = (int) lroundf(pct_f * 100.0f);
+            lv_obj_t *bar = lv_obj_create(card);
+            lv_obj_set_size(bar, lv_pct(100), COMPACT ? 4 : 6);
             lv_obj_set_style_bg_color(bar, lv_color_hex(0x3D3D3D), 0);
             lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
             lv_obj_set_style_border_width(bar, 0, 0);
-            lv_obj_set_style_radius(bar, 4, 0);
+            lv_obj_set_style_radius(bar, COMPACT ? 2 : 3, 0);
             lv_obj_set_style_pad_all(bar, 0, 0);
-            lv_obj_remove_flag(bar, LV_OBJ_FLAG_CLICKABLE);
             lv_obj_set_scrollable(bar, false);
-            lv_obj_t *fill = lv_obj_create(bar);
-            lv_obj_set_height(fill, 8);
-            lv_obj_set_width(fill, lv_pct((int) lroundf(frac * 100.0f)));
-            lv_obj_align(fill, LV_ALIGN_LEFT_MID, 0, 0);
-            lv_obj_set_style_bg_color(fill, lv_color_hex(bar_col), 0);
-            lv_obj_set_style_bg_opa(fill, LV_OPA_COVER, 0);
-            lv_obj_set_style_border_width(fill, 0, 0);
-            lv_obj_set_style_radius(fill, 4, 0);
-            lv_obj_set_style_pad_all(fill, 0, 0);
-            lv_obj_remove_flag(fill, LV_OBJ_FLAG_CLICKABLE);
-            lv_obj_set_scrollable(fill, false);
+            lv_obj_remove_flag(bar, LV_OBJ_FLAG_CLICKABLE);
+            if (pct > 0) {
+              lv_obj_t *fill = lv_obj_create(bar);
+              lv_obj_set_height(fill, lv_pct(100));
+              lv_obj_set_width(fill, lv_pct(pct));
+              lv_obj_set_style_bg_color(fill,
+                  lv_color_hex(pct > 50 ? 0x00AE42 : (pct > 20 ? 0xEAB308 : 0xEF4444)), 0);
+              lv_obj_set_style_bg_opa(fill, LV_OPA_COVER, 0);
+              lv_obj_set_style_border_width(fill, 0, 0);
+              lv_obj_set_style_radius(fill, COMPACT ? 2 : 3, 0);
+              lv_obj_set_style_pad_all(fill, 0, 0);
+              lv_obj_align(fill, LV_ALIGN_LEFT_MID, 0, 0);
+              lv_obj_set_scrollable(fill, false);
+              lv_obj_remove_flag(fill, LV_OBJ_FLAG_CLICKABLE);
+            }
+            char wb[40];
+            snprintf(wb, sizeof(wb), "%.0fg (%d%%)", rem, pct);
+            lv_obj_t *wl = lv_label_create(card);
+            lv_label_set_text(wl, wb);
+            lv_obj_set_width(wl, lv_pct(100));
+            lv_obj_set_style_text_align(wl, LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_set_style_text_font(wl, id(roboto_12), 0);
+            lv_obj_set_style_text_color(wl, lv_color_hex(0x808080), 0);
 
-            // Remaining / net weight
-            lv_obj_t *rem = lv_label_create(row);
-            lv_obj_set_width(rem, 108);
-            lv_obj_set_style_text_align(rem, LV_TEXT_ALIGN_RIGHT, 0);
-            lv_obj_set_style_text_font(rem, id(roboto_12), 0);
-            lv_obj_set_style_text_color(rem, lv_color_hex(0xF5F5F5), 0);
-            char remb[40];
-            if (sp.net_weight_g > 0.0f)
-              snprintf(remb, sizeof(remb), "%.0f / %.0f g", sp.remaining_g, sp.net_weight_g);
-            else
-              snprintf(remb, sizeof(remb), "-");
-            lv_label_set_text(rem, remb);
+            // AMS location badge
+            const AmsAssignMap *as = get_assign(sp.id);
+            if (as != nullptr) {
+              std::string al = assign_label(*as);
+              lv_obj_t *badge = lv_obj_create(card);
+              lv_obj_set_size(badge, LV_SIZE_CONTENT, 16);
+              lv_obj_set_style_bg_color(badge, lv_color_hex(0x143B21), 0);
+              lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
+              lv_obj_set_style_border_width(badge, 0, 0);
+              lv_obj_set_style_radius(badge, 4, 0);
+              lv_obj_set_style_pad_all(badge, 0, 0);
+              lv_obj_set_style_pad_left(badge, 6, 0);
+              lv_obj_set_style_pad_right(badge, 6, 0);
+              lv_obj_set_scrollable(badge, false);
+              lv_obj_remove_flag(badge, LV_OBJ_FLAG_CLICKABLE);
+              lv_obj_t *bl = lv_label_create(badge);
+              lv_label_set_text(bl, al.c_str());
+              lv_obj_set_style_text_font(bl, id(roboto_12), 0);
+              lv_obj_set_style_text_color(bl, lv_color_hex(0x00C64D), 0);
+              lv_obj_center(bl);
+            }
 
-            // Brand · location · #id
-            std::string loc = sp.location;
-            if (loc.empty() && sp.location_id > 0) {
-              for (const auto &sl : snap.storage_locations) {
-                if (sl.id == sp.location_id) { loc = sl.name; break; }
+            lv_obj_add_event_cb(card, [](lv_event_t *e) {
+              int sid = (int) (intptr_t) lv_event_get_user_data(e);
+              id(inv_open).execute(sid);
+            }, LV_EVENT_CLICKED, (void *) (intptr_t) sp.id);
+          }
+
+  # Build the Pi SpoolBuddy style AMS overview: regular AMS unit cards in a
+  # two-column grid (one column on 480 px wide panels), followed by half-width
+  # single-slot cards for AMS HT and external spools. Rebuilt by ui_refresh
+  # whenever the AMS data signature changes.
+  - id: render_ams
+    then:
+      - lambda: |-
+          lv_obj_t *scroll = id(ams_scroll);
+          lv_obj_clean(scroll);
+          auto s = bambuddy->snapshot();
+          const bool COMPACT = ${screen_height} < 400;
+          const int SW = ${screen_width};
+          const int REG_COLS = SW >= 600 ? 2 : 1;
+          const int SINGLE_COLS = SW >= 700 ? 4 : 2;
+
+          // ---- Empty states ----
+          std::string empty_txt, empty_sub;
+          if (s.printers.empty()) {
+            empty_txt = "No printer selected";
+            empty_sub = "Select a printer from the top bar";
+          } else if (!s.printer_connected) {
+            empty_txt = "Printer disconnected";
+          } else if (s.ams_units.empty()) {
+            empty_txt = "No AMS detected";
+            empty_sub = "Connect an AMS to see filament slots";
+          }
+          if (!empty_txt.empty()) {
+            lv_label_set_text(id(ams_empty), empty_txt.c_str());
+            lv_label_set_text(id(ams_empty_sub), empty_sub.c_str());
+            lv_obj_set_hidden(id(ams_empty), false);
+            lv_obj_set_hidden(id(ams_empty_sub), !empty_sub.empty());
+            lv_obj_set_hidden(scroll, true);
+            return;
+          }
+          lv_obj_set_hidden(id(ams_empty), true);
+          lv_obj_set_hidden(id(ams_empty_sub), true);
+          lv_obj_set_hidden(scroll, false);
+
+          lv_obj_set_flex_flow(scroll, LV_FLEX_FLOW_COLUMN);
+          lv_obj_set_flex_align(scroll, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+          lv_obj_set_style_pad_row(scroll, 8, 0);
+
+          // ---- Small drawing helpers ----
+          auto mk_base = [](lv_obj_t *parent, int w, int h) -> lv_obj_t * {
+            lv_obj_t *o = lv_obj_create(parent);
+            lv_obj_set_size(o, w, h);
+            lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
+            lv_obj_set_style_border_width(o, 0, 0);
+            lv_obj_set_style_pad_all(o, 0, 0);
+            lv_obj_set_scrollable(o, false);
+            lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+            return o;
+          };
+          auto mk_lbl = [](lv_obj_t *parent, const char *text, const font::Font *f, uint32_t col) -> lv_obj_t * {
+            lv_obj_t *l = lv_label_create(parent);
+            lv_label_set_text(l, text);
+            lv_obj_set_style_text_font(l, f, 0);
+            lv_obj_set_style_text_color(l, lv_color_hex(col), 0);
+            lv_obj_remove_flag(l, LV_OBJ_FLAG_CLICKABLE);
+            return l;
+          };
+          auto mk_row = [&](lv_obj_t *parent, const font::Font *f) -> lv_obj_t * {
+            (void) f;
+            lv_obj_t *r = mk_base(parent, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+            lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_column(r, 2, 0);
+            return r;
+          };
+          auto add_indicator = [&](lv_obj_t *row, const char *icon, const char *text, uint32_t col, const font::Font *f) {
+            lv_obj_t *ic = lv_label_create(row);
+            lv_label_set_text(ic, icon);
+            lv_obj_set_style_text_font(ic, id(mdi_16), 0);
+            lv_obj_set_style_text_color(ic, lv_color_hex(col), 0);
+            lv_obj_remove_flag(ic, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_t *tx = mk_lbl(row, text, f, col);
+            lv_obj_remove_flag(tx, LV_OBJ_FLAG_CLICKABLE);
+          };
+          auto temp_color = [](float t) -> uint32_t {
+            return t <= 28.0f ? 0x22A352 : (t <= 35.0f ? 0xD4A017 : 0xC62828);
+          };
+          auto hum_color = [](int h) -> uint32_t {
+            return h <= 40 ? 0x22A352 : (h <= 60 ? 0xD4A017 : 0xC62828);
+          };
+          auto unit_name = [&](const bambuddy_api::AMSUnit &u) -> std::string {
+            if (u.is_vt) {
+              if (!s.dual_nozzle) return "Ext";
+              return u.nozzle == 1 ? "Ext-L" : (u.nozzle == 0 ? "Ext-R" : "Ext");
+            }
+            if (!u.custom_name.empty()) return u.custom_name;
+            if (u.is_ht) return "AMS HT";
+            return std::string("AMS-") + (char) ('A' + (u.id % 26));
+          };
+          auto add_nozzle_badge = [&](lv_obj_t *row, int nozzle) {
+            if (nozzle < 0) return;
+            lv_obj_t *b = mk_base(row, 18, 18);
+            lv_obj_set_style_bg_color(b, lv_color_hex(0x1A4D2E), 0);
+            lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+            lv_obj_set_style_radius(b, 4, 0);
+            lv_obj_t *l = mk_lbl(b, (nozzle == 1) ? "L" : "R", id(roboto_12), 0x00AE42);
+            lv_obj_center(l);
+          };
+          auto tray_pct = [](const bambuddy_api::AMSTray &tr) -> int {
+            if (tr.label_weight_g > 0.0f) {
+              float f = tr.remaining_g / tr.label_weight_g;
+              if (f < 0.0f) f = 0.0f;
+              if (f > 1.0f) f = 1.0f;
+              return (int) lroundf(f * 100.0f);
+            }
+            return tr.remain_pct;
+          };
+          auto on_slot_click = [](lv_event_t *e) {
+            intptr_t d = (intptr_t) lv_event_get_user_data(e);
+            if (d == (intptr_t) -1) return;
+            id(modal_ams_id) = (int) (((unsigned) d >> 16) & 0xFF);
+            id(modal_tray_slot) = (int) ((unsigned) d & 0xFF);
+            if ((unsigned) d & 0x40000000u) id(slot_assign_open).execute();
+            else id(open_ams_modal).execute();
+          };
+          auto find_tray = [](const bambuddy_api::AMSUnit &u, int slot) -> const bambuddy_api::AMSTray * {
+            for (const auto &tr : u.trays)
+              if (tr.slot == slot) return &tr;
+            return nullptr;
+          };
+
+          const int PAD = COMPACT ? 3 : 4;
+          const int SPOOL = 70;
+          const int REG_H = COMPACT ? 142 : 150;
+          const int SINGLE_H = COMPACT ? 66 : 70;
+          const int SINGLE_SPOOL = 45;
+
+          // ---- Regular AMS cards ----
+          static int32_t reg_cols2[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+          static int32_t reg_cols1[] = {LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+          static int32_t reg_rows[9];
+          int n_reg = 0;
+          for (const auto &u : s.ams_units) if (!u.is_ht && !u.is_vt) n_reg++;
+          lv_obj_t *reg_grid = nullptr;
+          int reg_row = 0, reg_col = 0;
+          if (n_reg > 0) {
+            int nrows = (n_reg + REG_COLS - 1) / REG_COLS;
+            if (nrows > 8) nrows = 8;
+            for (int i = 0; i < nrows; i++) reg_rows[i] = REG_H;
+            reg_rows[nrows] = LV_GRID_TEMPLATE_LAST;
+            reg_grid = mk_base(scroll, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_width(reg_grid, lv_pct(100));
+            lv_obj_set_height(reg_grid, nrows * REG_H + (nrows - 1) * 8);
+            lv_obj_set_grid_dsc_array(reg_grid, REG_COLS == 2 ? reg_cols2 : reg_cols1, reg_rows);
+            lv_obj_set_style_pad_row(reg_grid, 8, 0);
+            lv_obj_set_style_pad_column(reg_grid, 8, 0);
+          }
+
+          for (const auto &unit : s.ams_units) {
+            if (unit.is_ht || unit.is_vt) continue;
+            if (reg_grid == nullptr || reg_row >= 8) continue;
+
+            lv_obj_t *card = lv_obj_create(reg_grid);
+            lv_obj_set_style_bg_color(card, lv_color_hex(0x2D2D2D), 0);
+            lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_color(card, lv_color_hex(0x3D3D3D), 0);
+            lv_obj_set_style_border_width(card, 1, 0);
+            lv_obj_set_style_border_opa(card, LV_OPA_COVER, 0);
+            lv_obj_set_style_radius(card, 12, 0);
+            lv_obj_set_style_pad_all(card, PAD + 4, 0);
+            lv_obj_set_style_pad_row(card, 4, 0);
+            lv_obj_set_scrollable(card, false);
+            lv_obj_remove_flag(card, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_size(card, LV_SIZE_CONTENT, REG_H);
+            lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+            lv_obj_set_grid_cell(card, LV_GRID_ALIGN_STRETCH, reg_col, 1,
+                                 LV_GRID_ALIGN_START, reg_row, 1);
+
+            // Header: unit name + nozzle badge on the left, temp/humidity on the right
+            lv_obj_t *hdr = mk_base(card, lv_pct(100), 20);
+            lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
+            lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_column(hdr, 4, 0);
+
+            lv_obj_t *hl = mk_row(hdr, id(roboto_12));
+            lv_obj_set_style_pad_column(hl, 4, 0);
+            std::string nm = unit_name(unit);
+            mk_lbl(hl, nm.c_str(), id(roboto_16), unit.drying ? 0xFF9E6E : 0xF5F5F5);
+            if (s.dual_nozzle) add_nozzle_badge(hl, unit.nozzle);
+
+            lv_obj_t *hr = mk_row(hdr, id(roboto_12));
+            lv_obj_set_style_pad_column(hr, 6, 0);
+            if (!unit.is_vt) {
+              char tb[24]; snprintf(tb, sizeof(tb), "%.0f\u00B0C", unit.temp);
+              uint32_t tc = temp_color(unit.temp);
+              add_indicator(hr, "\U000F050F", tb, tc, id(roboto_12));
+              char hb[16]; snprintf(hb, sizeof(hb), "%d%%", unit.humidity);
+              uint32_t hc = hum_color(unit.humidity);
+              add_indicator(hr, "\U000F058C", hb, hc, id(roboto_12));
+            }
+
+            // Slots row (4 columns)
+            lv_obj_t *slots = mk_base(card, lv_pct(100), REG_H - 2 * (PAD + 4) - 20 - 4);
+            lv_obj_set_flex_flow(slots, LV_FLEX_FLOW_ROW);
+            lv_obj_set_flex_align(slots, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+            lv_obj_set_style_pad_column(slots, 2, 0);
+
+            for (int j = 0; j < 4; j++) {
+              const bambuddy_api::AMSTray *tr = find_tray(unit, j);
+              bool present = tr && tr->present;
+              bool has_spool = tr && (tr->present || tr->spool_id > 0);
+              bool active = has_spool && s.tray_now != 255 && s.tray_now != 254 &&
+                            s.tray_now == unit.id * 4 + j;
+
+              lv_obj_t *cell = mk_base(slots, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+              lv_obj_add_flag(cell, LV_OBJ_FLAG_CLICKABLE);
+              lv_obj_set_flex_grow(cell, 1);
+              lv_obj_set_height(cell, lv_pct(100));
+              lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
+              lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+              lv_obj_set_style_pad_all(cell, 2, 0);
+              lv_obj_set_style_pad_row(cell, 2, 0);
+              lv_obj_set_style_radius(cell, 8, 0);
+              if (active) {
+                lv_obj_set_style_border_color(cell, lv_color_hex(0x00AE42), 0);
+                lv_obj_set_style_border_width(cell, 2, 0);
+                lv_obj_set_style_border_opa(cell, LV_OPA_COVER, 0);
+                lv_obj_set_style_bg_color(cell, lv_color_hex(0x00AE42), 0);
+                lv_obj_set_style_bg_opa(cell, LV_OPA_10, 0);
+              }
+
+              lv_obj_t *wrap = mk_base(cell, SPOOL, SPOOL + 4);
+              if (has_spool && tr) {
+                unsigned long cv = tr->color_hex.empty() ? 0x808080
+                                  : strtoul(tr->color_hex.c_str(), nullptr, 16);
+                lv_obj_t *img = lv_image_create(wrap);
+                lv_image_set_src(img, id(img_spool_fill_70));
+                lv_obj_set_size(img, SPOOL, SPOOL);
+                lv_obj_align(img, LV_ALIGN_TOP_MID, 0, 0);
+                lv_obj_set_style_img_recolor(img, lv_color_hex(cv), 0);
+                lv_obj_set_style_img_recolor_opa(img, LV_OPA_COVER, 0);
+                lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
+                lv_obj_t *hub = mk_base(wrap, 24, 24);
+                lv_obj_set_style_radius(hub, 12, 0);
+                lv_obj_set_style_bg_color(hub, lv_color_hex(0x2D2D2D), 0);
+                lv_obj_set_style_bg_opa(hub, LV_OPA_COVER, 0);
+                lv_obj_set_style_border_color(hub, lv_color_hex(0x1A1A1A), 0);
+                lv_obj_set_style_border_width(hub, 1, 0);
+                lv_obj_align(hub, LV_ALIGN_TOP_MID, 0, SPOOL / 2 - 12);
+                if (active) {
+                  lv_obj_t *dot = mk_base(wrap, 8, 8);
+                  lv_obj_set_style_radius(dot, 4, 0);
+                  lv_obj_set_style_bg_color(dot, lv_color_hex(0x00AE42), 0);
+                  lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+                  lv_obj_align(dot, LV_ALIGN_BOTTOM_MID, 0, 0);
+                }
+              } else {
+                lv_obj_t *img = lv_image_create(wrap);
+                lv_image_set_src(img, id(img_spool_empty_70));
+                lv_obj_set_size(img, SPOOL, SPOOL);
+                lv_obj_align(img, LV_ALIGN_TOP_MID, 0, 0);
+                lv_obj_set_style_img_recolor(img, lv_color_hex(0x6B7280), 0);
+                lv_obj_set_style_img_recolor_opa(img, LV_OPA_COVER, 0);
+                lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
+              }
+
+              std::string mat;
+              if (!has_spool) mat = "Empty";
+              else mat = (tr && !tr->material_type.empty()) ? tr->material_type : "?";
+              lv_obj_t *ml = mk_lbl(cell, mat.c_str(), COMPACT ? id(roboto_12) : id(roboto_16),
+                                    has_spool ? 0xF5F5F5 : 0x808080);
+              lv_obj_set_width(ml, lv_pct(100));
+              lv_obj_set_height(ml, COMPACT ? 16 : 20);
+              lv_obj_set_style_text_align(ml, LV_TEXT_ALIGN_CENTER, 0);
+              lv_label_set_long_mode(ml, LV_LABEL_LONG_DOT);
+
+              if (has_spool && tr) {
+                int pct = tray_pct(*tr);
+                if (pct >= 0) {
+                  lv_obj_t *bar = mk_base(cell, lv_pct(100), 4);
+                  lv_obj_set_style_bg_color(bar, lv_color_hex(0x3D3D3D), 0);
+                  lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+                  lv_obj_set_style_radius(bar, 2, 0);
+                  lv_obj_t *fill = mk_base(bar, lv_pct(pct), 4);
+                  lv_obj_set_style_bg_color(fill, lv_color_hex(bambuddy_api::remaining_bar_color(pct)), 0);
+                  lv_obj_set_style_bg_opa(fill, LV_OPA_COVER, 0);
+                  lv_obj_set_style_radius(fill, 2, 0);
+                  lv_obj_align(fill, LV_ALIGN_LEFT_MID, 0, 0);
+                }
+              }
+
+              // Slot number badge, top-right (ignored by the flex layout so
+              // the explicit align actually positions it)
+              lv_obj_t *badge = mk_base(cell, 16, 16);
+              lv_obj_set_style_bg_color(badge, lv_color_hex(0x3D3D3D), 0);
+              lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
+              lv_obj_set_style_radius(badge, 3, 0);
+              lv_obj_add_flag(badge, LV_OBJ_FLAG_IGNORE_LAYOUT);
+              lv_obj_align(badge, LV_ALIGN_TOP_RIGHT, 0, 0);
+              char sb[4]; snprintf(sb, sizeof(sb), "%d", j + 1);
+              lv_obj_t *bl = mk_lbl(badge, sb, id(roboto_12), 0xA0A0A0);
+              lv_obj_center(bl);
+
+              unsigned d = ((unsigned) unit.id << 16) | (unsigned) (j & 0xFF);
+              if (!has_spool) d |= 0x40000000u;
+              lv_obj_add_event_cb(cell, on_slot_click, LV_EVENT_CLICKED, (void*) (intptr_t) d);
+            }
+
+            reg_col++;
+            if (reg_col >= REG_COLS) { reg_col = 0; reg_row++; }
+          }
+
+          // ---- Single-slot cards: AMS HT and external spools ----
+          static int32_t single_cols4[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+          static int32_t single_cols2[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+          static int32_t single_rows[9];
+          int n_single = 0;
+          for (const auto &u : s.ams_units) if (u.is_ht || u.is_vt) n_single++;
+          lv_obj_t *single_grid = nullptr;
+          int srow = 0, scol = 0;
+          if (n_single > 0) {
+            int nrows = (n_single + SINGLE_COLS - 1) / SINGLE_COLS;
+            if (nrows > 8) nrows = 8;
+            for (int i = 0; i < nrows; i++) single_rows[i] = SINGLE_H;
+            single_rows[nrows] = LV_GRID_TEMPLATE_LAST;
+            single_grid = mk_base(scroll, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_width(single_grid, lv_pct(100));
+            lv_obj_set_height(single_grid, nrows * SINGLE_H + (nrows - 1) * 8);
+            lv_obj_set_grid_dsc_array(single_grid, SINGLE_COLS == 4 ? single_cols4 : single_cols2, single_rows);
+            lv_obj_set_style_pad_row(single_grid, 8, 0);
+            lv_obj_set_style_pad_column(single_grid, 8, 0);
+          }
+
+          for (const auto &unit : s.ams_units) {
+            if (!unit.is_ht && !unit.is_vt) continue;
+            if (single_grid == nullptr || srow >= 8) continue;
+            const bambuddy_api::AMSTray *tr = unit.trays.empty() ? nullptr : &unit.trays[0];
+            bool has_spool = tr && (tr->present || tr->spool_id > 0);
+            bool active = has_spool && s.tray_now != 255 &&
+                          (unit.is_vt ? (s.tray_now == unit.id)
+                                      : (unit.is_ht ? (s.tray_now == unit.id)
+                                                    : (s.tray_now == unit.id * 4)));
+
+            lv_obj_t *card = lv_obj_create(single_grid);
+            lv_obj_set_style_bg_color(card, lv_color_hex(0x2D2D2D), 0);
+            lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_color(card, lv_color_hex(active ? 0x00AE42 : 0x3D3D3D), 0);
+            lv_obj_set_style_border_width(card, active ? 2 : 1, 0);
+            lv_obj_set_style_border_opa(card, LV_OPA_COVER, 0);
+            lv_obj_set_style_radius(card, 12, 0);
+            lv_obj_set_style_pad_all(card, 6, 0);
+            lv_obj_set_style_pad_column(card, 8, 0);
+            lv_obj_set_style_pad_left(card, 10, 0);
+            lv_obj_set_style_pad_right(card, 10, 0);
+            lv_obj_set_scrollable(card, false);
+            lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_size(card, LV_SIZE_CONTENT, SINGLE_H);
+            lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
+            lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_grid_cell(card, LV_GRID_ALIGN_STRETCH, scol, 1,
+                                 LV_GRID_ALIGN_START, srow, 1);
+
+            // Spool visual
+            lv_obj_t *wrap = mk_base(card, SINGLE_SPOOL, SINGLE_SPOOL);
+            if (has_spool && tr) {
+              unsigned long cv = tr->color_hex.empty() ? 0x808080
+                                : strtoul(tr->color_hex.c_str(), nullptr, 16);
+              lv_obj_t *img = lv_image_create(wrap);
+              lv_image_set_src(img, id(img_spool_fill_45));
+              lv_obj_set_size(img, SINGLE_SPOOL, SINGLE_SPOOL);
+              lv_obj_align(img, LV_ALIGN_CENTER, 0, 0);
+              lv_obj_set_style_img_recolor(img, lv_color_hex(cv), 0);
+              lv_obj_set_style_img_recolor_opa(img, LV_OPA_COVER, 0);
+              lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
+              lv_obj_t *hub = mk_base(wrap, 16, 16);
+              lv_obj_set_style_radius(hub, 8, 0);
+              lv_obj_set_style_bg_color(hub, lv_color_hex(0x2D2D2D), 0);
+              lv_obj_set_style_bg_opa(hub, LV_OPA_COVER, 0);
+              lv_obj_set_style_border_color(hub, lv_color_hex(0x1A1A1A), 0);
+              lv_obj_set_style_border_width(hub, 1, 0);
+              lv_obj_center(hub);
+              if (active) {
+                lv_obj_t *dot = mk_base(wrap, 6, 6);
+                lv_obj_set_style_radius(dot, 3, 0);
+                lv_obj_set_style_bg_color(dot, lv_color_hex(0x00AE42), 0);
+                lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+                lv_obj_align(dot, LV_ALIGN_BOTTOM_MID, 0, 0);
+              }
+            } else {
+              lv_obj_t *img = lv_image_create(wrap);
+              lv_image_set_src(img, id(img_spool_empty_45));
+              lv_obj_set_size(img, SINGLE_SPOOL, SINGLE_SPOOL);
+              lv_obj_align(img, LV_ALIGN_CENTER, 0, 0);
+              lv_obj_set_style_img_recolor(img, lv_color_hex(0x6B7280), 0);
+              lv_obj_set_style_img_recolor_opa(img, LV_OPA_COVER, 0);
+              lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
+            }
+
+            // Info column
+            lv_obj_t *info = mk_base(card, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_flex_grow(info, 1);
+            lv_obj_set_flex_flow(info, LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_flex_align(info, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+            lv_obj_set_style_pad_row(info, 0, 0);
+
+            lv_obj_t *top = mk_row(info, id(roboto_12));
+            lv_obj_set_style_pad_column(top, 4, 0);
+            std::string nm = unit_name(unit);
+            lv_obj_t *nl = mk_lbl(top, nm.c_str(), id(roboto_12), 0xA0A0A0);
+            lv_obj_set_style_max_width(nl, 90, 0);
+            lv_label_set_long_mode(nl, LV_LABEL_LONG_DOT);
+            if (s.dual_nozzle) add_nozzle_badge(top, unit.nozzle);
+
+            std::string mat;
+            if (!has_spool) mat = "Empty";
+            else mat = (tr && !tr->material_type.empty()) ? tr->material_type : "?";
+            lv_obj_t *ml = mk_lbl(info, mat.c_str(), id(roboto_16), has_spool ? 0xF5F5F5 : 0x808080);
+            lv_label_set_long_mode(ml, LV_LABEL_LONG_DOT);
+            lv_obj_set_style_max_width(ml, 130, 0);
+
+            if (!unit.is_vt) {
+              lv_obj_t *ir = mk_row(info, id(roboto_12));
+              lv_obj_set_style_pad_column(ir, 6, 0);
+              char tb[24]; snprintf(tb, sizeof(tb), "%.0f\u00B0C", unit.temp);
+              add_indicator(ir, "\U000F050F", tb, temp_color(unit.temp), id(roboto_12));
+              char hb[16]; snprintf(hb, sizeof(hb), "%d%%", unit.humidity);
+              add_indicator(ir, "\U000F058C", hb, hum_color(unit.humidity), id(roboto_12));
+            }
+
+            // Vertical fill bar on the right
+            if (has_spool && tr) {
+              int pct = tray_pct(*tr);
+              if (pct >= 0) {
+                int barh = COMPACT ? 28 : 32;
+                lv_obj_t *outer = mk_base(card, 6, barh);
+                lv_obj_set_style_bg_color(outer, lv_color_hex(0x3D3D3D), 0);
+                lv_obj_set_style_bg_opa(outer, LV_OPA_COVER, 0);
+                lv_obj_set_style_radius(outer, 3, 0);
+                lv_obj_t *fill = mk_base(outer, 6, lv_pct(pct));
+                lv_obj_set_style_bg_color(fill, lv_color_hex(bambuddy_api::remaining_bar_color(pct)), 0);
+                lv_obj_set_style_bg_opa(fill, LV_OPA_COVER, 0);
+                lv_obj_set_style_radius(fill, 3, 0);
+                lv_obj_align(fill, LV_ALIGN_BOTTOM_MID, 0, 0);
               }
             }
-            std::string meta;
-            if (!sp.brand.empty()) meta += sp.brand;
-            if (!loc.empty()) {
-              if (!meta.empty()) meta += " \u00B7 ";
-              meta += loc;
-            }
-            if (!meta.empty()) meta += " \u00B7 ";
-            meta += "#" + std::to_string(sp.id);
-            lv_obj_t *ml = lv_label_create(row);
-            lv_obj_set_flex_grow(ml, 1);
-            lv_obj_set_style_text_align(ml, LV_TEXT_ALIGN_RIGHT, 0);
-            lv_obj_set_style_text_font(ml, id(roboto_12), 0);
-            lv_obj_set_style_text_color(ml, lv_color_hex(0xA0A0A0), 0);
-            lv_label_set_long_mode(ml, LV_LABEL_LONG_DOT);
-            lv_label_set_text(ml, meta.c_str());
 
-            lv_obj_add_event_cb(row, [](lv_event_t *e) {
-              int sid = (int)(intptr_t) lv_event_get_user_data(e);
-              id(inv_open).execute(sid);
-            }, LV_EVENT_CLICKED, (void*)(intptr_t) sp.id);
+            unsigned d = ((unsigned) unit.id << 16) | (unsigned) (tr ? (tr->slot & 0xFF) : 0);
+            if (!has_spool) d |= 0x40000000u;
+            lv_obj_add_event_cb(card, on_slot_click, LV_EVENT_CLICKED, (void*) (intptr_t) d);
+
+            scol++;
+            if (scol >= SINGLE_COLS) { scol = 0; srow++; }
           }
+
+  # Open the shared on-screen keyboard modal. mode picks which global the
+  # textarea edits (see the VALUE_CHANGED callback in on_boot).
+  - id: text_modal_open
+    parameters:
+      title: string
+      mode: int
+    then:
+      - lambda: |-
+          id(text_modal_mode) = mode;
+          lv_label_set_text(id(text_modal_title), title.c_str());
+          std::string initial;
+          if (mode == 0) initial = id(inv_search);
+          else if (mode == 1) initial = id(write_search);
+          else if (mode == 2) initial = id(write_new_material);
+          else if (mode == 3) initial = id(write_new_brand);
+          else if (mode == 4) initial = id(write_new_color_name);
+          else if (mode == 5) initial = id(write_new_weight);
+          else if (mode == 6) initial = id(write_new_subtype);
+          else if (mode == 7) initial = id(write_new_color_hex);
+          const char *ph = "";
+          if (mode == 0) ph = "Search spools...";
+          else if (mode == 1) ph = "Search by material, color, brand...";
+          else if (mode == 3) ph = "Polymaker";
+          else if (mode == 4) ph = "Jade White";
+          else if (mode == 5) ph = "1000";
+          else if (mode == 6) ph = "Basic";
+          else if (mode == 7) ph = "RRGGBB";
+          lv_textarea_set_placeholder_text(id(text_modal_input), ph);
+          lv_textarea_set_text(id(text_modal_input), initial.c_str());
+          lv_textarea_set_cursor_pos(id(text_modal_input), LV_TEXTAREA_CURSOR_LAST);
+          lv_obj_set_hidden(id(text_modal), false);
+
+  # Done button of the keyboard modal (keyboard's own ready/cancel keys are
+  # hooked in on_boot with the same effect).
+  - id: text_modal_done
+    then:
+      - lambda: |-
+          lv_obj_set_hidden(id(text_modal), true);
+          int m = id(text_modal_mode);
+          if (m >= 2) id(render_write).execute();
+          else if (m == 0) id(render_inventory).execute();
+
+  # Switch the Write Tag page tab. Selecting a spool belongs to the tab, so
+  # leave the old selection (and a finished write result) behind.
+  - id: write_set_tab
+    parameters:
+      tab: int
+    then:
+      - lambda: |-
+          if (id(write_tab) != tab) {
+            id(write_tab) = tab;
+            id(write_selected) = 0;
+            using bambuddy_api::TagWriteStage;
+            auto s = bambuddy->snapshot();
+            if (s.tag_write_stage == TagWriteStage::DONE ||
+                s.tag_write_stage == TagWriteStage::FAILED)
+              bambuddy->dismiss_tag_write();
+            id(render_write).execute();
+          }
+
+  # Create a spool from the New Spool form and hand its ID to the write panel.
+  - id: write_create_spool
+    then:
+      - lambda: |-
+          std::string mat = id(write_new_material);
+          if (mat.empty()) mat = "PLA";
+          std::string hex = id(write_new_color_hex);
+          // Normalise "#rrggbb" / "rrggbb" to six upper-case hex digits.
+          std::string clean;
+          for (char c : hex) {
+            if (c == '#') continue;
+            if (c >= 'a' && c <= 'f') c = (char) (c - 'a' + 'A');
+            if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F')) clean += c;
+          }
+          if (clean.size() > 6) clean = clean.substr(0, 6);
+          if (clean.size() != 6) clean = "808080";
+          id(write_new_color_hex) = clean;
+          float weight = 1000.0f;
+          {
+            const std::string &w = id(write_new_weight);
+            int iv = 0, digits = 0;
+            for (char c : w) {
+              if (c >= '0' && c <= '9' && digits < 5) {
+                iv = iv * 10 + (c - '0');
+                digits++;
+              }
+            }
+            if (iv >= 50 && iv <= 10000) weight = (float) iv;
+          }
+          bambuddy->create_spool(mat, id(write_new_subtype), id(write_new_brand),
+                                 id(write_new_color_name), clean, weight);
+          lv_async_call([](void *p) { id(render_write).execute(); }, nullptr);
+
+  # Build the Pi SpoolBuddy style Write Tag page: three tabs over a two-column
+  # body. Left: searchable untagged/tagged spool list or the New Spool form.
+  # Right: NFC status panel with the selected spool summary and write/untag
+  # actions. Rebuilt by ui_refresh when its state signature changes and by the
+  # page's own buttons.
+  - id: render_write
+    then:
+      - lambda: |-
+          auto s = bambuddy->snapshot();
+          const bool COMPACT = ${screen_height} < 400;
+          using bambuddy_api::TagWriteStage;
+          using bambuddy_api::BackendState;
+          const int tab = id(write_tab);
+          const int sel_id = id(write_selected);
+
+          // ---- Tab bar styling ----
+          lv_obj_t *tbtn[3] = {id(write_tab_btn_0), id(write_tab_btn_1), id(write_tab_btn_2)};
+          lv_obj_t *tlbl[3] = {id(write_tab_lbl_0), id(write_tab_lbl_1), id(write_tab_lbl_2)};
+          for (int i = 0; i < 3; i++) {
+            bool active = (i == tab);
+            lv_obj_set_style_text_color(tlbl[i],
+                lv_color_hex(active ? 0x00C64D : 0xA0A0A0), 0);
+            lv_obj_set_style_bg_color(tbtn[i],
+                lv_color_hex(active ? 0x1A1A1A : 0x2D2D2D), 0);
+            lv_obj_set_style_bg_opa(tbtn[i], LV_OPA_COVER, 0);
+            lv_obj_set_style_border_width(tbtn[i], 2, 0);
+            lv_obj_set_style_border_side(tbtn[i], LV_BORDER_SIDE_BOTTOM, 0);
+            lv_obj_set_style_border_color(tbtn[i],
+                lv_color_hex(active ? 0x00C64D : 0x3D3D3D), 0);
+            lv_obj_set_style_border_opa(tbtn[i], LV_OPA_COVER, 0);
+          }
+
+          // ---- Shared drawing helpers ----
+          auto mk_base = [](lv_obj_t *parent, int w, int h) -> lv_obj_t * {
+            lv_obj_t *o = lv_obj_create(parent);
+            lv_obj_set_size(o, w, h);
+            lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
+            lv_obj_set_style_border_width(o, 0, 0);
+            lv_obj_set_style_pad_all(o, 0, 0);
+            lv_obj_set_scrollable(o, false);
+            lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+            return o;
+          };
+          auto mk_lbl = [](lv_obj_t *parent, const char *text, const font::Font *f, uint32_t col) -> lv_obj_t * {
+            lv_obj_t *l = lv_label_create(parent);
+            lv_label_set_text(l, text);
+            lv_obj_set_style_text_font(l, f, 0);
+            lv_obj_set_style_text_color(l, lv_color_hex(col), 0);
+            lv_obj_remove_flag(l, LV_OBJ_FLAG_CLICKABLE);
+            return l;
+          };
+          auto lower = [](const std::string &in) -> std::string {
+            std::string o = in;
+            for (char &c : o) if (c >= 'A' && c <= 'Z') c = (char) (c - 'A' + 'a');
+            return o;
+          };
+
+          // Find the selected spool in the inventory list.
+          const bambuddy_api::InventorySpool *sel = nullptr;
+          for (const auto &sp : s.inventory_spools)
+            if (sp.id == sel_id) { sel = &sp; break; }
+
+          // ================= LEFT PANEL =================
+          lv_obj_t *left = id(write_left);
+          lv_obj_clean(left);
+          lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
+          lv_obj_set_flex_align(left, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+          lv_obj_set_style_pad_row(left, 6, 0);
+
+          if (tab == 1) {
+            // ---------- New Spool form ----------
+            lv_obj_t *scroll = mk_base(left, lv_pct(100), LV_SIZE_CONTENT);
+            lv_obj_set_flex_grow(scroll, 1);
+            lv_obj_set_scrollable(scroll, true);
+            lv_obj_set_scrollbar_mode(scroll, LV_SCROLLBAR_MODE_AUTO);
+            lv_obj_set_flex_flow(scroll, LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_flex_align(scroll, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+            lv_obj_set_style_pad_row(scroll, 8, 0);
+            lv_obj_set_style_pad_right(scroll, 8, 0);
+
+            // View switcher: Simple | Full
+            lv_obj_t *vrow = mk_base(scroll, lv_pct(100), 34);
+            lv_obj_set_style_bg_color(vrow, lv_color_hex(0x2D2D2D), 0);
+            lv_obj_set_style_bg_opa(vrow, LV_OPA_COVER, 0);
+            lv_obj_set_style_radius(vrow, 8, 0);
+            lv_obj_set_style_pad_left(vrow, 10, 0);
+            lv_obj_set_style_pad_right(vrow, 6, 0);
+            lv_obj_set_flex_flow(vrow, LV_FLEX_FLOW_ROW);
+            lv_obj_set_flex_align(vrow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            mk_lbl(vrow, "View", id(roboto_12), 0xD1D5DB);
+            lv_obj_t *vbtns = mk_base(vrow, LV_SIZE_CONTENT, 26);
+            lv_obj_set_flex_flow(vbtns, LV_FLEX_FLOW_ROW);
+            lv_obj_set_style_pad_column(vbtns, 2, 0);
+            for (int vi = 0; vi < 2; vi++) {
+              bool active = ((id(write_new_simple) ? 0 : 1) == vi);
+              lv_obj_t *vb = lv_button_create(vbtns);
+              lv_obj_set_size(vb, 58, 26);
+              lv_obj_set_style_pad_all(vb, 0, 0);
+              lv_obj_set_style_radius(vb, 6, 0);
+              lv_obj_set_style_shadow_width(vb, 0, 0);
+              lv_obj_set_style_border_width(vb, 1, 0);
+              lv_obj_set_style_border_color(vb, lv_color_hex(active ? 0x00AE42 : 0x3D3D3D), 0);
+              lv_obj_set_style_bg_color(vb, lv_color_hex(active ? 0x143B21 : 0x1A1A1A), 0);
+              lv_obj_set_style_bg_opa(vb, LV_OPA_COVER, 0);
+              lv_obj_t *vl = mk_lbl(vb, vi == 0 ? "Simple" : "Full", id(roboto_12),
+                                    active ? 0x00C64D : 0xA0A0A0);
+              lv_obj_center(vl);
+              lv_obj_add_event_cb(vb, [](lv_event_t *e) {
+                int simple = (int) (intptr_t) lv_event_get_user_data(e);
+                id(write_new_simple) = simple;
+                lv_async_call([](void *p) { id(render_write).execute(); }, nullptr);
+              }, LV_EVENT_CLICKED, (void *) (intptr_t) (vi == 0 ? 1 : 0));
+            }
+
+            // Form card
+            lv_obj_t *card = mk_base(scroll, lv_pct(100), LV_SIZE_CONTENT);
+            lv_obj_set_style_bg_color(card, lv_color_hex(0x2D2D2D), 0);
+            lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+            lv_obj_set_style_radius(card, 10, 0);
+            lv_obj_set_style_pad_all(card, COMPACT ? 8 : 10, 0);
+            lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_style_pad_row(card, COMPACT ? 5 : 8, 0);
+
+            const font::Font *lf = COMPACT ? id(roboto_12) : id(roboto_16);
+            const int FH = COMPACT ? 28 : 34;
+
+            auto field = [&](const std::string &label, const std::string &value,
+                             const std::string &placeholder, int mode) {
+              mk_lbl(card, label.c_str(), id(roboto_12), 0xA0A0A0);
+              lv_obj_t *box = lv_button_create(card);
+              lv_obj_set_size(box, lv_pct(100), FH);
+              lv_obj_set_style_pad_all(box, 0, 0);
+              lv_obj_set_style_pad_left(box, 8, 0);
+              lv_obj_set_style_pad_right(box, 8, 0);
+              lv_obj_set_style_radius(box, 6, 0);
+              lv_obj_set_style_shadow_width(box, 0, 0);
+              lv_obj_set_style_bg_color(box, lv_color_hex(0x1A1A1A), 0);
+              lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+              lv_obj_set_style_border_width(box, 1, 0);
+              lv_obj_set_style_border_color(box, lv_color_hex(0x3D3D3D), 0);
+              bool empty = value.empty();
+              lv_obj_t *vl = mk_lbl(box, empty ? placeholder.c_str() : value.c_str(), lf,
+                                    empty ? 0x808080 : 0xF5F5F5);
+              lv_obj_set_width(vl, lv_pct(100));
+              lv_label_set_long_mode(vl, LV_LABEL_LONG_DOT);
+              lv_obj_align(vl, LV_ALIGN_LEFT_MID, 0, 0);
+              lv_obj_add_event_cb(box, [](lv_event_t *e) {
+                int mode = (int) (intptr_t) lv_event_get_user_data(e);
+                static const char *const TITLES[] = {
+                  "", "", "Material", "Brand", "Color Name", "Weight (g)", "Subtype", "Colour hex"
+                };
+                id(text_modal_open).execute(std::string(TITLES[mode]), mode);
+              }, LV_EVENT_CLICKED, (void *) (intptr_t) mode);
+            };
+
+            // Material dropdown
+            mk_lbl(card, "Material", id(roboto_12), 0xA0A0A0);
+            {
+              static const char *const OPTS = "PLA\nPETG\nABS\nASA\nTPU\nPA\nPC\nPVA\nHIPS";
+              static const char *const MATS[] = {"PLA","PETG","ABS","ASA","TPU","PA","PC","PVA","HIPS"};
+              lv_obj_t *dd = lv_dropdown_create(card);
+              lv_obj_set_width(dd, lv_pct(100));
+              lv_obj_set_height(dd, FH);
+              lv_obj_set_style_pad_left(dd, 8, 0);
+              lv_obj_set_style_pad_right(dd, 8, 0);
+              lv_obj_set_style_pad_top(dd, COMPACT ? 4 : 7, 0);
+              lv_obj_set_style_bg_color(dd, lv_color_hex(0x1A1A1A), 0);
+              lv_obj_set_style_bg_opa(dd, LV_OPA_COVER, 0);
+              lv_obj_set_style_border_width(dd, 1, 0);
+              lv_obj_set_style_border_color(dd, lv_color_hex(0x3D3D3D), 0);
+              lv_obj_set_style_radius(dd, 6, 0);
+              lv_obj_set_style_text_color(dd, lv_color_hex(0xF5F5F5), 0);
+              lv_obj_set_style_text_font(dd, lf, 0);
+              lv_obj_set_style_text_align(dd, LV_TEXT_ALIGN_LEFT, 0);
+              lv_obj_set_style_text_line_space(dd, 8, 0);
+              lv_dropdown_set_options(dd, OPTS);
+              lv_dropdown_set_symbol(dd, nullptr);
+              std::string cur = id(write_new_material);
+              for (int mi = 0; mi < 9; mi++)
+                if (cur == MATS[mi]) { lv_dropdown_set_selected(dd, (uint16_t) mi); break; }
+              lv_obj_t *list = lv_dropdown_get_list(dd);
+              if (list != nullptr) {
+                lv_obj_set_style_bg_color(list, lv_color_hex(0x2D2D2D), 0);
+                lv_obj_set_style_bg_opa(list, LV_OPA_COVER, 0);
+                lv_obj_set_style_border_width(list, 1, 0);
+                lv_obj_set_style_border_color(list, lv_color_hex(0x3D3D3D), 0);
+                lv_obj_set_style_text_font(list, lf, 0);
+                lv_obj_set_style_text_color(list, lv_color_hex(0xF5F5F5), 0);
+                lv_obj_set_style_text_color(list, lv_color_hex(0x00C64D), LV_PART_SELECTED);
+              }
+              lv_obj_add_event_cb(dd, [](lv_event_t *e) {
+                lv_obj_t *dd = (lv_obj_t *) lv_event_get_target(e);
+                uint16_t idx = lv_dropdown_get_selected(dd);
+                if (idx < 9) id(write_new_material) = MATS[idx];
+                lv_async_call([](void *p) { id(render_write).execute(); }, nullptr);
+              }, LV_EVENT_VALUE_CHANGED, nullptr);
+            }
+
+            field("Color Name", id(write_new_color_name), "Jade White", 4);
+
+            // Color: swatch + hex button + preset palette
+            mk_lbl(card, "Color", id(roboto_12), 0xA0A0A0);
+            {
+              lv_obj_t *crow = mk_base(card, lv_pct(100), FH);
+              lv_obj_set_flex_flow(crow, LV_FLEX_FLOW_ROW);
+              lv_obj_set_flex_align(crow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+              lv_obj_set_style_pad_column(crow, 8, 0);
+              unsigned long cv = strtoul(id(write_new_color_hex).c_str(), nullptr, 16);
+              lv_obj_t *sw = mk_base(crow, FH, FH);
+              lv_obj_set_style_bg_color(sw, lv_color_hex(cv), 0);
+              lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, 0);
+              lv_obj_set_style_border_color(sw, lv_color_hex(0x4A4A4A), 0);
+              lv_obj_set_style_border_width(sw, 1, 0);
+              lv_obj_set_style_radius(sw, 6, 0);
+              lv_obj_t *hb = lv_button_create(crow);
+              lv_obj_set_flex_grow(hb, 1);
+              lv_obj_set_height(hb, FH);
+              lv_obj_set_style_pad_all(hb, 0, 0);
+              lv_obj_set_style_pad_left(hb, 8, 0);
+              lv_obj_set_style_radius(hb, 6, 0);
+              lv_obj_set_style_shadow_width(hb, 0, 0);
+              lv_obj_set_style_bg_color(hb, lv_color_hex(0x1A1A1A), 0);
+              lv_obj_set_style_bg_opa(hb, LV_OPA_COVER, 0);
+              lv_obj_set_style_border_width(hb, 1, 0);
+              lv_obj_set_style_border_color(hb, lv_color_hex(0x3D3D3D), 0);
+              std::string hexlbl = "#" + id(write_new_color_hex);
+              lv_obj_t *hl = mk_lbl(hb, hexlbl.c_str(), lf, 0xF5F5F5);
+              lv_obj_align(hl, LV_ALIGN_LEFT_MID, 0, 0);
+              lv_obj_add_event_cb(hb, [](lv_event_t *e) {
+                id(text_modal_open).execute(std::string("Colour hex"), 7);
+              }, LV_EVENT_CLICKED, nullptr);
+
+              int pdot = COMPACT ? 18 : 22;
+              lv_obj_t *prow = mk_base(card, lv_pct(100), COMPACT ? 18 : 24);
+              lv_obj_set_flex_flow(prow, LV_FLEX_FLOW_ROW);
+              lv_obj_set_flex_align(prow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+              static const uint32_t PALETTE[] = {
+                0x0A0A0A, 0xF5F5F5, 0x808080, 0xC12E1F, 0xFF8C00, 0xF0C020,
+                0x00AE42, 0x7FDBFF, 0x0A4F9E, 0x6A3AB2, 0xE052A0, 0xD4AF37
+              };
+              static const char *const PALETTE_HEX[] = {
+                "0A0A0A", "F5F5F5", "808080", "C12E1F", "FF8C00", "F0C020",
+                "00AE42", "7FDBFF", "0A4F9E", "6A3AB2", "E052A0", "D4AF37"
+              };
+              for (int pi = 0; pi < 12; pi++) {
+                lv_obj_t *dot = lv_button_create(prow);
+                lv_obj_set_size(dot, pdot, pdot);
+                lv_obj_set_style_radius(dot, pdot / 2, 0);
+                lv_obj_set_style_pad_all(dot, 0, 0);
+                lv_obj_set_style_shadow_width(dot, 0, 0);
+                lv_obj_set_style_bg_color(dot, lv_color_hex(PALETTE[pi]), 0);
+                lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+                lv_obj_set_style_border_width(dot, 1, 0);
+                lv_obj_set_style_border_color(dot, lv_color_hex(0x4A4A4A), 0);
+                lv_obj_add_event_cb(dot, [](lv_event_t *e) {
+                  const char *hx = (const char *) lv_event_get_user_data(e);
+                  id(write_new_color_hex) = hx;
+                  lv_async_call([](void *p) { id(render_write).execute(); }, nullptr);
+                }, LV_EVENT_CLICKED, (void *) PALETTE_HEX[pi]);
+              }
+            }
+
+            if (!id(write_new_simple)) {
+              field("Subtype", id(write_new_subtype), "Basic", 6);
+            }
+            field("Brand", id(write_new_brand), "Polymaker", 3);
+            field("Weight (g)", id(write_new_weight), "1000", 5);
+
+            lv_obj_t *create_btn = lv_button_create(card);
+            lv_obj_set_size(create_btn, lv_pct(100), COMPACT ? 32 : 38);
+            lv_obj_set_style_radius(create_btn, 8, 0);
+            lv_obj_set_style_shadow_width(create_btn, 0, 0);
+            lv_obj_set_style_bg_color(create_btn, lv_color_hex(0x00AE42), 0);
+            lv_obj_set_style_bg_opa(create_btn, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_width(create_btn, 0, 0);
+            lv_obj_set_style_pad_all(create_btn, 0, 0);
+            lv_obj_t *cl = mk_lbl(create_btn, "Create Spool", lf, 0xFFFFFF);
+            lv_obj_center(cl);
+            lv_obj_add_event_cb(create_btn, [](lv_event_t *e) {
+              id(write_create_spool).execute();
+            }, LV_EVENT_CLICKED, nullptr);
+
+            if (sel != nullptr) {
+              char sb[80];
+              snprintf(sb, sizeof(sb), "Spool #%d created - ready to write", sel->id);
+              lv_obj_t *okl = mk_lbl(scroll, sb, id(roboto_12), 0x00C64D);
+              lv_obj_set_width(okl, lv_pct(100));
+              lv_obj_set_style_text_align(okl, LV_TEXT_ALIGN_CENTER, 0);
+            }
+          } else {
+            // ---------- Existing Spool / Replace Tag: search + list ----------
+            lv_obj_t *sbar = mk_base(left, lv_pct(100), COMPACT ? 30 : 34);
+            lv_obj_set_style_bg_color(sbar, lv_color_hex(0x2D2D2D), 0);
+            lv_obj_set_style_bg_opa(sbar, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_color(sbar, lv_color_hex(0x3D3D3D), 0);
+            lv_obj_set_style_border_width(sbar, 1, 0);
+            lv_obj_set_style_radius(sbar, 6, 0);
+            lv_obj_set_style_pad_left(sbar, 8, 0);
+            lv_obj_set_style_pad_right(sbar, 4, 0);
+            lv_obj_set_flex_flow(sbar, LV_FLEX_FLOW_ROW);
+            lv_obj_set_flex_align(sbar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_column(sbar, 6, 0);
+            lv_obj_add_flag(sbar, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_event_cb(sbar, [](lv_event_t *e) {
+              id(text_modal_open).execute(std::string("Search spools"), 1);
+            }, LV_EVENT_CLICKED, nullptr);
+            lv_obj_t *sic = lv_label_create(sbar);
+            lv_label_set_text(sic, "\U000F0349");
+            lv_obj_set_style_text_font(sic, id(mdi_16), 0);
+            lv_obj_set_style_text_color(sic, lv_color_hex(0x808080), 0);
+            lv_obj_remove_flag(sic, LV_OBJ_FLAG_CLICKABLE);
+            bool has_q = !id(write_search).empty();
+            lv_obj_t *sql = lv_label_create(sbar);
+            lv_obj_set_flex_grow(sql, 1);
+            lv_label_set_text(sql, has_q ? id(write_search).c_str() : "Search by material, color, brand...");
+            lv_obj_set_style_text_font(sql, COMPACT ? id(roboto_12) : id(roboto_16), 0);
+            lv_obj_set_style_text_color(sql, lv_color_hex(has_q ? 0xF5F5F5 : 0x808080), 0);
+            lv_label_set_long_mode(sql, LV_LABEL_LONG_DOT);
+            lv_obj_remove_flag(sql, LV_OBJ_FLAG_CLICKABLE);
+            if (has_q) {
+              lv_obj_t *cb = lv_button_create(sbar);
+              lv_obj_set_size(cb, 26, 26);
+              lv_obj_set_style_radius(cb, 13, 0);
+              lv_obj_set_style_pad_all(cb, 0, 0);
+              lv_obj_set_style_bg_opa(cb, LV_OPA_TRANSP, 0);
+              lv_obj_set_style_shadow_width(cb, 0, 0);
+              lv_obj_set_style_border_width(cb, 0, 0);
+              lv_obj_t *cl = lv_label_create(cb);
+              lv_label_set_text(cl, "\U000F0156");
+              lv_obj_set_style_text_font(cl, id(mdi_16), 0);
+              lv_obj_set_style_text_color(cl, lv_color_hex(0xA0A0A0), 0);
+              lv_obj_center(cl);
+              lv_obj_remove_flag(cl, LV_OBJ_FLAG_CLICKABLE);
+              lv_obj_add_event_cb(cb, [](lv_event_t *e) {
+                id(write_search) = "";
+                lv_async_call([](void *p) { id(render_write).execute(); }, nullptr);
+              }, LV_EVENT_CLICKED, nullptr);
+            }
+
+            lv_obj_t *scroll = mk_base(left, lv_pct(100), LV_SIZE_CONTENT);
+            lv_obj_set_flex_grow(scroll, 1);
+            lv_obj_set_scrollable(scroll, true);
+            lv_obj_set_scrollbar_mode(scroll, LV_SCROLLBAR_MODE_AUTO);
+            lv_obj_set_flex_flow(scroll, LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_flex_align(scroll, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+            lv_obj_set_style_pad_row(scroll, 4, 0);
+            lv_obj_set_style_pad_right(scroll, 8, 0);
+
+            std::string q = lower(id(write_search));
+            int shown = 0;
+            for (const auto &sp : s.inventory_spools) {
+              bool tagged = sp.tagged || !sp.tag_uid.empty();
+              if (tab == 0 && tagged) continue;
+              if (tab == 2 && !tagged) continue;
+              if (!q.empty()) {
+                std::string hay = sp.material + " " + sp.subtype + " " + sp.brand + " " +
+                                  sp.color_name + " " + sp.color_hex + " #" + std::to_string(sp.id);
+                if (tab == 2) hay += " " + sp.tag_uid;
+                if (lower(hay).find(q) == std::string::npos) continue;
+              }
+              shown++;
+              bool selected = (sp.id == sel_id);
+              int rowh = (COMPACT ? 50 : 58) + ((tab == 2 && !sp.tag_uid.empty()) ? (COMPACT ? 12 : 14) : 0);
+              lv_obj_t *row = lv_obj_create(scroll);
+              lv_obj_set_size(row, lv_pct(100), rowh);
+              lv_obj_set_style_bg_color(row, lv_color_hex(selected ? 0x14361F : 0x2D2D2D), 0);
+              lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+              lv_obj_set_style_border_color(row, lv_color_hex(selected ? 0x00AE42 : 0x3D3D3D), 0);
+              lv_obj_set_style_border_width(row, 1, 0);
+              lv_obj_set_style_border_opa(row, LV_OPA_COVER, 0);
+              lv_obj_set_style_radius(row, 8, 0);
+              lv_obj_set_style_pad_left(row, 8, 0);
+              lv_obj_set_style_pad_right(row, 8, 0);
+              lv_obj_set_style_pad_top(row, 4, 0);
+              lv_obj_set_style_pad_bottom(row, 4, 0);
+              lv_obj_set_scrollable(row, false);
+              lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+              lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+              lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+              lv_obj_set_style_pad_column(row, 8, 0);
+
+              unsigned long cv = sp.color_hex.empty() ? 0x666666
+                                : strtoul(sp.color_hex.c_str(), nullptr, 16);
+              int dot_sz = COMPACT ? 24 : 32;
+              lv_obj_t *dot = mk_base(row, dot_sz, dot_sz);
+              lv_obj_set_style_radius(dot, dot_sz / 2, 0);
+              lv_obj_set_style_bg_color(dot, lv_color_hex(cv), 0);
+              lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+              lv_obj_set_style_border_color(dot, lv_color_hex(0x4A4A4A), 0);
+              lv_obj_set_style_border_width(dot, 1, 0);
+
+              lv_obj_t *info = mk_base(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+              lv_obj_set_flex_grow(info, 1);
+              lv_obj_set_flex_flow(info, LV_FLEX_FLOW_COLUMN);
+              lv_obj_set_style_pad_row(info, 0, 0);
+
+              lv_obj_t *line1 = mk_base(info, lv_pct(100), LV_SIZE_CONTENT);
+              lv_obj_set_flex_flow(line1, LV_FLEX_FLOW_ROW);
+              lv_obj_set_flex_align(line1, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+              lv_obj_set_style_pad_column(line1, 4, 0);
+              std::string nm = sp.material.empty() ? "--" : sp.material;
+              if (!sp.brand.empty()) nm = sp.brand + " " + nm;
+              if (!sp.subtype.empty()) nm += " " + sp.subtype;
+              lv_obj_t *nl = mk_lbl(line1, nm.c_str(), COMPACT ? id(roboto_12) : id(roboto_16), 0xF5F5F5);
+              lv_obj_set_flex_grow(nl, 1);
+              lv_label_set_long_mode(nl, LV_LABEL_LONG_DOT);
+              char idb[16]; snprintf(idb, sizeof(idb), "#%d", sp.id);
+              mk_lbl(line1, idb, id(roboto_12), 0x808080);
+
+              float label_w = sp.net_weight_g;
+              float rem = label_w > 0.0f ? std::max(0.0f, label_w - sp.weight_used_g) : 0.0f;
+              int pct = label_w > 0.0f ? (int) lroundf(rem / label_w * 100.0f) : 0;
+              std::string line2 = sp.color_name;
+              if (!line2.empty()) line2 += "  ";
+              char wb[40];
+              snprintf(wb, sizeof(wb), "%.0fg / %.0fg g (%d%%)", rem, label_w, pct);
+              line2 += wb;
+              lv_obj_t *l2 = mk_lbl(info, line2.c_str(), id(roboto_12), 0x808080);
+              lv_obj_set_width(l2, lv_pct(100));
+              lv_label_set_long_mode(l2, LV_LABEL_LONG_DOT);
+
+              if (tab == 2 && !sp.tag_uid.empty()) {
+                lv_obj_t *l3 = mk_lbl(info, sp.tag_uid.c_str(), id(roboto_12), 0x808080);
+                lv_obj_set_width(l3, lv_pct(100));
+                lv_label_set_long_mode(l3, LV_LABEL_LONG_DOT);
+              }
+
+              if (selected) {
+                mk_lbl(row, "\U000F012C", id(mdi_16), 0x00C64D);
+              }
+
+              lv_obj_add_event_cb(row, [](lv_event_t *e) {
+                int sid = (int) (intptr_t) lv_event_get_user_data(e);
+                using bambuddy_api::TagWriteStage;
+                auto snap = bambuddy->snapshot();
+                if (snap.tag_write_stage == TagWriteStage::DONE ||
+                    snap.tag_write_stage == TagWriteStage::FAILED)
+                  bambuddy->dismiss_tag_write();
+                id(write_selected) = sid;
+                lv_async_call([](void *p) { id(render_write).execute(); }, nullptr);
+              }, LV_EVENT_CLICKED, (void *) (intptr_t) sp.id);
+            }
+            if (shown == 0) {
+              lv_obj_t *el = mk_lbl(scroll, tab == 0 ? "No spools without tags" : "No spools with tags",
+                                    COMPACT ? id(roboto_12) : id(roboto_16), 0x808080);
+              lv_obj_set_width(el, lv_pct(100));
+              lv_obj_set_style_text_align(el, LV_TEXT_ALIGN_CENTER, 0);
+              lv_obj_set_style_pad_top(el, 20, 0);
+            }
+          }
+
+          // ================= RIGHT PANEL =================
+          lv_obj_t *right = id(write_right);
+          lv_obj_clean(right);
+          lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
+          lv_obj_set_flex_align(right, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+          lv_obj_set_style_pad_all(right, COMPACT ? 4 : 8, 0);
+          lv_obj_set_style_pad_row(right, COMPACT ? 2 : 8, 0);
+
+          const font::Font *rf = COMPACT ? id(roboto_12) : id(roboto_16);
+          const int icon_circle = COMPACT ? 34 : 56;
+          const font::Font *icon_font = COMPACT ? id(mdi_24) : id(mdi_48);
+          auto add_icon_circle = [&](const char *glyph, uint32_t fg, uint32_t bg, bool filled, int border_col) {
+            lv_obj_t *c = mk_base(right, icon_circle, icon_circle);
+            lv_obj_set_style_radius(c, icon_circle / 2, 0);
+            if (filled) {
+              lv_obj_set_style_bg_color(c, lv_color_hex(bg), 0);
+              lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+              lv_obj_set_style_border_width(c, 0, 0);
+            } else {
+              lv_obj_set_style_border_color(c, lv_color_hex(border_col), 0);
+              lv_obj_set_style_border_width(c, 2, 0);
+              lv_obj_set_style_border_opa(c, LV_OPA_COVER, 0);
+            }
+            lv_obj_t *il = lv_label_create(c);
+            lv_label_set_text(il, glyph);
+            lv_obj_set_style_text_font(il, icon_font, 0);
+            lv_obj_set_style_text_color(il, lv_color_hex(fg), 0);
+            lv_obj_center(il);
+            lv_obj_remove_flag(il, LV_OBJ_FLAG_CLICKABLE);
+            return c;
+          };
+          auto add_wrap_text = [&](const char *text, const font::Font *f, uint32_t col) {
+            lv_obj_t *l = mk_lbl(right, text, f, col);
+            lv_obj_set_width(l, lv_pct(100));
+            lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+            lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+            return l;
+          };
+          auto add_button = [&](const char *text, uint32_t bg, uint32_t fg, int h,
+                                lv_event_cb_t cb, void *ud) {
+            lv_obj_t *b = lv_button_create(right);
+            lv_obj_set_size(b, lv_pct(100), h);
+            lv_obj_set_style_radius(b, 8, 0);
+            lv_obj_set_style_shadow_width(b, 0, 0);
+            lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
+            lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_width(b, 0, 0);
+            lv_obj_set_style_pad_all(b, 0, 0);
+            lv_obj_t *l = mk_lbl(b, text, COMPACT ? id(roboto_12) : id(roboto_16), fg);
+            lv_obj_center(l);
+            lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
+            return b;
+          };
+
+          if (s.backend_state != BackendState::REGISTERED) {
+            add_icon_circle("\U000F0396", 0x606060, 0, false, 0x4A4A4A);
+            add_wrap_text("SpoolBuddy is offline", rf, 0x808080);
+          } else if (sel_id > 0 && sel == nullptr) {
+            add_icon_circle("\U000F0396", 0x808080, 0, false, 0x4A4A4A);
+            add_wrap_text("Loading spool...", rf, 0x808080);
+          } else if (sel == nullptr) {
+            add_icon_circle("\U000F0396", 0x606060, 0, false, 0x4A4A4A);
+            add_wrap_text("Select a spool, then place a blank NTAG on the reader", rf, 0xA0A0A0);
+          } else {
+            bool in_progress = (s.tag_write_stage == TagWriteStage::REQUESTING ||
+                                s.tag_write_stage == TagWriteStage::WAITING ||
+                                s.tag_write_stage == TagWriteStage::WRITING) &&
+                               s.tag_write_spool_id == sel->id;
+            bool success = s.tag_write_stage == TagWriteStage::DONE && s.tag_write_spool_id == sel->id;
+            bool failed = s.tag_write_stage == TagWriteStage::FAILED && s.tag_write_spool_id == sel->id;
+            bool is_replace = (tab == 2);
+            bool tagged = sel->tagged || !sel->tag_uid.empty();
+            bool tag_on_reader = s.nfc_state == bambuddy_api::NFCTagState::PRESENT &&
+                                 !s.last_tag_uid.empty();
+
+            if (success) {
+              add_icon_circle("\U000F012C", 0x22C55E, 0x123B22, true, 0);
+              add_wrap_text("Tag written successfully!", rf, 0x22C55E);
+              std::string info;
+              if (!sel->brand.empty()) info += sel->brand + " ";
+              info += sel->material;
+              if (!sel->subtype.empty()) info += " " + sel->subtype;
+              if (!sel->color_name.empty()) info += " - " + sel->color_name;
+              add_wrap_text(info.c_str(), id(roboto_12), 0xA0A0A0);
+            } else if (failed) {
+              add_icon_circle("\U000F0156", 0xEF4444, 0x3A1616, true, 0);
+              std::string em = s.tag_write_message.empty() ? "Tag write failed" : s.tag_write_message;
+              add_wrap_text(em.c_str(), rf, 0xEF4444);
+              add_button("Try Again", 0x3D3D3D, 0xF5F5F5, COMPACT ? 28 : 34,
+                         [](lv_event_t *e) {
+                           bambuddy->dismiss_tag_write();
+                           lv_async_call([](void *p) { id(render_write).execute(); }, nullptr);
+                         }, nullptr);
+            } else if (in_progress) {
+              add_icon_circle("\U000F0396", 0x00C64D, 0, false, 0x00AE42);
+              const char *st = "Writing tag...";
+              if (s.tag_write_stage == TagWriteStage::REQUESTING) st = "Starting write...";
+              else if (s.tag_write_stage == TagWriteStage::WAITING && !tag_on_reader)
+                st = s.tag_write_on_scale ? "Place NTAG on the scale" : "Place an NTAG on the reader";
+              add_wrap_text(st, rf, 0x00C64D);
+              if (s.tag_write_stage != TagWriteStage::WRITING) {
+                add_button("Cancel", 0x3D3D3D, 0xF5F5F5, COMPACT ? 28 : 34,
+                           [](lv_event_t *e) {
+                             bambuddy->cancel_tag_write();
+                             lv_async_call([](void *p) { id(render_write).execute(); }, nullptr);
+                           }, nullptr);
+              }
+            } else {
+              if (tag_on_reader) add_icon_circle("\U000F0396", 0x00C64D, 0x123B22, true, 0);
+              else add_icon_circle("\U000F0396", 0x808080, 0, false, 0x4A4A4A);
+              add_wrap_text(tag_on_reader ? "Tag detected - ready to write" : "Place an NTAG on the reader",
+                            rf, tag_on_reader ? 0x00C64D : 0xA0A0A0);
+              if (tag_on_reader) add_wrap_text(s.last_tag_uid.c_str(), id(roboto_12), 0x808080);
+
+              // Selected spool summary card
+              lv_obj_t *scard = mk_base(right, lv_pct(100), LV_SIZE_CONTENT);
+              lv_obj_set_style_bg_color(scard, lv_color_hex(0x2D2D2D), 0);
+              lv_obj_set_style_bg_opa(scard, LV_OPA_COVER, 0);
+              lv_obj_set_style_radius(scard, 8, 0);
+              lv_obj_set_style_pad_all(scard, 8, 0);
+              lv_obj_set_flex_flow(scard, LV_FLEX_FLOW_ROW);
+              lv_obj_set_flex_align(scard, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+              lv_obj_set_style_pad_column(scard, 8, 0);
+              unsigned long cv = sel->color_hex.empty() ? 0x666666
+                                : strtoul(sel->color_hex.c_str(), nullptr, 16);
+              int dsz = COMPACT ? 24 : 32;
+              lv_obj_t *dot = mk_base(scard, dsz, dsz);
+              lv_obj_set_style_radius(dot, dsz / 2, 0);
+              lv_obj_set_style_bg_color(dot, lv_color_hex(cv), 0);
+              lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+              lv_obj_set_style_border_color(dot, lv_color_hex(0x4A4A4A), 0);
+              lv_obj_set_style_border_width(dot, 1, 0);
+              lv_obj_t *scol = mk_base(scard, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+              lv_obj_set_flex_grow(scol, 1);
+              lv_obj_set_flex_flow(scol, LV_FLEX_FLOW_COLUMN);
+              lv_obj_set_style_pad_row(scol, 0, 0);
+              std::string nm = sel->brand.empty() ? sel->material : sel->brand + " " + sel->material;
+              if (!sel->subtype.empty()) nm += " " + sel->subtype;
+              lv_obj_t *nl = mk_lbl(scol, nm.c_str(), rf, 0xF5F5F5);
+              lv_obj_set_width(nl, lv_pct(100));
+              lv_label_set_long_mode(nl, LV_LABEL_LONG_DOT);
+              char gw[24]; snprintf(gw, sizeof(gw), "%.0fg", sel->net_weight_g);
+              if (COMPACT) {
+                std::string l2 = sel->color_name.empty() ? std::string(gw)
+                                                         : sel->color_name + " \u00B7 " + gw;
+                lv_obj_t *cl = mk_lbl(scol, l2.c_str(), id(roboto_12), 0xA0A0A0);
+                lv_obj_set_width(cl, lv_pct(100));
+                lv_label_set_long_mode(cl, LV_LABEL_LONG_DOT);
+              } else {
+                lv_obj_t *cl = mk_lbl(scol, sel->color_name.empty() ? "-" : sel->color_name.c_str(),
+                                      id(roboto_12), 0xA0A0A0);
+                lv_obj_set_width(cl, lv_pct(100));
+                lv_label_set_long_mode(cl, LV_LABEL_LONG_DOT);
+                mk_lbl(scol, gw, id(roboto_12), 0x808080);
+              }
+
+              if (is_replace && tagged) {
+                add_wrap_text("Old tag will be unlinked. New tag will replace it.", id(roboto_12), 0xEAB308);
+              }
+              add_button(is_replace ? "Replace Tag" : "Write Tag", 0x00AE42, 0xFFFFFF,
+                         COMPACT ? 30 : 40,
+                         [](lv_event_t *e) {
+                           int sid = id(write_selected);
+                           if (sid > 0) {
+                             using bambuddy_api::TagWriteStage;
+                             auto snap = bambuddy->snapshot();
+                             if (snap.tag_write_stage == TagWriteStage::DONE ||
+                                 snap.tag_write_stage == TagWriteStage::FAILED)
+                               bambuddy->dismiss_tag_write();
+                             bambuddy->request_tag_write_for(sid);
+                           }
+                           lv_async_call([](void *p) { id(render_write).execute(); }, nullptr);
+                         }, nullptr);
+              if (is_replace && tagged) {
+                add_button("Untag Selected Spool", 0x3D3D3D, 0xF5F5F5, COMPACT ? 24 : 32,
+                           [](lv_event_t *e) {
+                             int sid = id(write_selected);
+                             if (sid > 0) bambuddy->untag_spool(sid);
+                             lv_async_call([](void *p) { id(render_write).execute(); }, nullptr);
+                           }, nullptr);
+              }
+            }
+          }
+
 
   # Quick Settings drawer. Its position is translate_y: 0 fully open, -qs_height
   # fully hidden, animated between the two by the scripts below.
@@ -604,14 +2223,13 @@ script:
           if (!lv_obj_is_hidden(id(quick_settings))) return;
           // Anything already claiming the screen wins: a swipe over an open
           // dialog must not pull the drawer over it, and the wake guard has to
-          // absorb the wake touch before gestures do anything. Keep in step
-          // with the blocker list in ams_page_step below.
+          // absorb the wake touch before gestures do anything.
           lv_obj_t *blockers[] = {id(ams_modal_card), id(printer_modal),
                                   id(confirm_modal), id(keypad_modal), id(plate_clear_popup),
                                   id(tag_write_modal), id(location_link_modal), id(plug_list_modal),
                                   id(wake_guard), id(nfc_weight_popup),
                                   id(nfc_archive_proposal_popup), id(nfc_picker_panel),
-                                  id(inv_modal)};
+                                  id(inv_modal), id(text_modal)};
           for (auto *b : blockers)
             if (!lv_obj_is_hidden(b)) return;
 
@@ -682,37 +2300,6 @@ script:
           lv_anim_delete(id(quick_settings), nullptr);
           lv_obj_set_hidden(id(quick_settings), true);
           lv_obj_set_hidden(id(qs_scrim), true);
-
-  # AMS page change from a horizontal swipe (root obj triggers in lvgl.yaml).
-  # Mirrors the prev/next buttons rather than reimplementing pagination: it only
-  # writes ams_page, and the AMS interval lambda repaints from there, so a swipe
-  # lands exactly like a tap would. Their hidden/disabled state is also the
-  # authority on whether a step is possible at all — hidden means there is only
-  # one page, disabled means this is already the first or last one, and LVGL
-  # would not deliver a click to a disabled button either.
-  - id: ams_page_step
-    parameters:
-      delta: int
-    then:
-      - lambda: |-
-          if (id(active_tab) != 0) return;
-          // The active tab is not a proxy for which dialogs can be open: the
-          // quick-settings drawer opens over any tab and hands off to the
-          // printer picker from there, so a modal belonging to another tab can
-          // be on screen while this one is active. Keep in step with the
-          // blocker list in qs_open above.
-          lv_obj_t *blockers[] = {id(quick_settings), id(ams_modal_card), id(printer_modal),
-                                  id(confirm_modal), id(keypad_modal),
-                                  id(location_link_modal), id(plug_list_modal),
-                                  id(plate_clear_popup), id(tag_write_modal), id(wake_guard)};
-          for (auto *b : blockers)
-            if (!lv_obj_is_hidden(b)) return;
-          lv_obj_t *btn = delta > 0 ? id(ams_pg_next) : id(ams_pg_prev);
-          if (lv_obj_is_hidden(btn)) return;
-          if (lv_obj_has_state(btn, LV_STATE_DISABLED)) return;
-          int p = id(ams_page) + delta;
-          if (p < 0) return;
-          id(ams_page) = p;
 
   # Highlight the active segment of the Settings "NFC in sleep" Off/Slow/On row
   # from the nfc_sleep_mode global. Called on boot/tab-switch (apply_tab) and tap.
@@ -966,23 +2553,6 @@ script:
               lv_obj_set_style_border_color(tap_btn,
                   now_on ? lv_color_hex(0x00AE42) : lv_color_hex(0x3D3D3D), 0);
             }, LV_EVENT_CLICKED, (void*)(intptr_t) plug.id);
-          }
-
-  # Highlight the active segment of the Settings "Rows/Page" row from the
-  # ams_rows_per_page global. Called on boot/tab-switch (apply_tab) and on tap.
-  - id: update_ams_rows_btn
-    then:
-      - lambda: |-
-          int n = id(ams_rows_per_page);
-          lv_obj_t *btns[4] = {id(btn_ams_rows_1), id(btn_ams_rows_2), id(btn_ams_rows_3), id(btn_ams_rows_5)};
-          lv_obj_t *lbls[4] = {id(lbl_ams_rows_1), id(lbl_ams_rows_2), id(lbl_ams_rows_3), id(lbl_ams_rows_5)};
-          int vals[4] = {1, 2, 3, 5};
-          for (int i = 0; i < 4; i++) {
-            bool active = (vals[i] == n);
-            lv_obj_set_style_bg_color(btns[i],
-                active ? lv_color_hex(0x0E3A1D) : lv_color_hex(0x2D2D2D), LV_PART_MAIN);
-            lv_obj_set_style_text_color(lbls[i],
-                active ? lv_color_hex(0x00C64D) : lv_color_hex(0x808080), LV_PART_MAIN);
           }
 
   # Refresh the Settings "WiFi in sleep" toggle from the wifi_sleep_mode global.
@@ -1417,12 +2987,16 @@ script:
               lv_obj_set_hidden(id(confirm_modal), true);
             }
             id(tag_menu_close).execute();
-            if (!nfc_episode_active) {
-              nfc_ep_saw_content = false;
-              nfc_return_tab = (id(active_tab) != 1) ? id(active_tab) : -1;
+            // On the Write page a scan belongs to its own NFC status panel:
+            // don't yank the user over to the Home scan flow.
+            if (id(active_tab) != 1) {
+              if (!nfc_episode_active) {
+                nfc_ep_saw_content = false;
+                nfc_return_tab = (id(active_tab) != 6) ? id(active_tab) : -1;
+              }
+              if (id(active_tab) != 6) { id(active_tab) = 6; id(apply_tab).execute(); }
+              nfc_episode_active = true;
             }
-            if (id(active_tab) != 1) { id(active_tab) = 1; id(apply_tab).execute(); }
-            nfc_episode_active = true;
           }
           // Detect a "Done on known tag": spool_selected just fell to false while
           // the *same physical tag* is still present → record the UID so the
@@ -1633,7 +3207,10 @@ script:
 
           // ---- Tag write modal ----
           // Follows the write from request to result; see TagWriteStage.
-          if (s.tag_write_stage == bambuddy_api::TagWriteStage::NONE) {
+          // On the Write tab the page's right-hand NFC panel shows the
+          // write progress itself, so the modal is suppressed there.
+          if (s.tag_write_stage == bambuddy_api::TagWriteStage::NONE ||
+              id(active_tab) == 1) {
             lv_obj_set_hidden(id(tag_write_modal), true);
           } else {
             using bambuddy_api::TagWriteStage;
@@ -2170,13 +3747,14 @@ script:
           // an AMS slot, or the sticky TTL expired.  The "saw content" latch
           // means a scan that is still resolving can't trigger the hop-back
           // before its panel has had a chance to appear.
+          bool nfc_has_content =
+              s.spool_selected || s.tag_resolving ||
+              (s.nfc_state == bambuddy_api::NFCTagState::PRESENT &&
+               !id(nfc_unlinked_dismissed) &&
+               !s.last_tag_uid.empty() &&
+               s.last_tag_uid != dismissed_known_uid);
           if (nfc_episode_active) {
-            bool nfc_has_content =
-                s.spool_selected || s.tag_resolving ||
-                (s.nfc_state == bambuddy_api::NFCTagState::PRESENT &&
-                 !id(nfc_unlinked_dismissed) &&
-                 s.last_tag_uid != dismissed_known_uid);
-            if (id(active_tab) != 1) {
+            if (id(active_tab) != 6) {
               // user navigated away by hand — drop the pending return
               nfc_episode_active = false;
               nfc_return_tab = -1;
@@ -2190,6 +3768,9 @@ script:
               nfc_return_tab = -1;
             }
           }
+          // The old scan/spool flow overlays the Home dashboard only while
+          // there is a tag or spool to show; otherwise Home shows its dashboard.
+          lv_obj_set_hidden(id(nfc_flow), !(id(active_tab) == 6 && nfc_has_content));
 
           // ---- Spool picker: populate grid when recent_spools changes ----
           {
@@ -2266,94 +3847,208 @@ script:
             }
           }
 
-          // ---- Inventory: rebuild rows when inventory_spools changes ----
-          // The row widgets are created dynamically by render_inventory (spool
-          // count isn't bounded), so this only watches the fetch generation /
-          // loading flag and updates the subtitle.
+          // ---- Write Tag page: rebuild on state changes; select a newly
+          // created spool from the New Spool form automatically ----
+          {
+            static int prev_created_id = 0;
+            if (s.created_spool_id != prev_created_id) {
+              prev_created_id = s.created_spool_id;
+              if (s.created_spool_id > 0) {
+                id(write_selected) = s.created_spool_id;
+                id(render_write).execute();
+              }
+            }
+            static uint32_t w_sig = 0xFFFFFFFF;
+            uint32_t sig = 2166136261u;
+            auto mix = [&](uint32_t v) { sig ^= v; sig *= 16777619u; };
+            auto mixs = [&](const std::string &str) {
+              for (unsigned char c : str) { sig ^= c; sig *= 16777619u; }
+            };
+            mix((uint32_t) s.inventory_spools_generation);
+            mix((uint32_t) s.backend_state);
+            mix((uint32_t) s.nfc_state);
+            mixs(s.last_tag_uid);
+            mix((uint32_t) s.tag_write_stage);
+            mix((uint32_t) s.tag_write_spool_id);
+            mix(s.tag_write_on_scale ? 1u : 0u);
+            mixs(s.tag_write_message);
+            mix((uint32_t) s.created_spool_id);
+            if (sig != w_sig) {
+              w_sig = sig;
+              id(render_write).execute();
+            }
+          }
+
+          // ---- Inventory: rebuild the pill/card grid when inventory_spools changes ----
           {
             static bool     inv_prev_loading = false;
             static uint32_t inv_prev_gen     = 0;
             bool     inv_loading = s.inventory_spools_loading;
-            size_t   inv_cnt     = s.inventory_spools.size();
             uint32_t inv_gen     = s.inventory_spools_generation;
-
             if (inv_loading != inv_prev_loading || inv_gen != inv_prev_gen) {
               inv_prev_loading = inv_loading;
               inv_prev_gen     = inv_gen;
-
               id(render_inventory).execute();
-
-              if (inv_loading && inv_cnt == 0) {
-                lv_label_set_text(id(inv_sub), "Loading...");
-              } else if (inv_cnt == 0) {
-                lv_label_set_text(id(inv_sub), "No spools in inventory");
-              } else {
-                char subb[64];
-                snprintf(subb, sizeof(subb),
-                         inv_cnt > 8 ? "%u spools - scroll for more"
-                                     : "%u spools",
-                         (unsigned) inv_cnt);
-                lv_label_set_text(id(inv_sub), subb);
-              }
             }
           }
 
-          // ---- Inventory detail card: render the looked-up spool ----
-          // Repaints only on a spool/state change, so the 400 ms tick doesn't
-          // touch the card while it sits open. lookup_spool() sets LOADING
-          // synchronously, so the card shows "Looking up..." first and then
-          // fills from the FOUND result.
+          // ---- Inventory detail sheet: render the selected spool ----
           {
             static int inv_d_prev_sid   = -1;
+            static uint32_t inv_d_prev_gen = 0;
             static int inv_d_prev_state = -1;
+            static int inv_d_prev_scale = -9999;
             using bambuddy_api::SpoolLookup;
             if (lv_obj_is_hidden(id(inv_modal))) {
-              inv_d_prev_sid   = -1;  // force a repaint on the next open
+              inv_d_prev_sid   = -1;
+              inv_d_prev_gen   = 0;
               inv_d_prev_state = -1;
+              inv_d_prev_scale = -9999;
             } else {
               const auto &l = s.spool_lookup;
               const int sid = id(inv_modal_spool);
-              if (l.spool_id != inv_d_prev_sid || (int) l.state != inv_d_prev_state) {
-                inv_d_prev_sid   = l.spool_id;
+              uint32_t inv_gen = s.inventory_spools_generation;
+              int cur_scale = s.scale_ok ? (int) lroundf(s.weight_grams) : -1;
+              if (sid != inv_d_prev_sid || inv_gen != inv_d_prev_gen ||
+                  (int) l.state != inv_d_prev_state || cur_scale != inv_d_prev_scale) {
+                inv_d_prev_sid   = sid;
+                inv_d_prev_gen   = inv_gen;
                 inv_d_prev_state = (int) l.state;
+                inv_d_prev_scale = cur_scale;
 
                 char titleb[32];
                 snprintf(titleb, sizeof(titleb), "Spool #%d", sid);
                 lv_label_set_text(id(inv_modal_title), titleb);
 
-                std::string name, sub;
-                std::string mat = "-", brand = "-", colour = "-", hexs = "-";
+                const bambuddy_api::InventorySpool *sp = nullptr;
+                for (const auto &x : s.inventory_spools) {
+                  if (x.id == sid) { sp = &x; break; }
+                }
+
+                // Locate the spool in an AMS slot, if any.
+                std::string ams_lbl;
+                for (const auto &u : s.ams_units) {
+                  for (const auto &tr : u.trays) {
+                    if (tr.spool_id != sid) continue;
+                    std::string un;
+                    if (u.is_vt) un = !s.dual_nozzle ? "Ext" : (u.nozzle == 1 ? "Ext-L" : (u.nozzle == 0 ? "Ext-R" : "Ext"));
+                    else if (!u.custom_name.empty()) un = u.custom_name;
+                    else if (u.is_ht) un = "AMS HT";
+                    else un = std::string("AMS-") + (char) ('A' + (u.id % 26));
+                    if (u.is_ht || u.is_vt) ams_lbl = un;
+                    else ams_lbl = un + " \u00B7 Slot " + std::to_string(tr.slot + 1);
+                  }
+                }
+
+                std::string name = "Loading...", sub, mat = "-", brand = "-", colour = "-",
+                            loc = "-", weight_s = "-", gross_s = "-", scale_s = "-",
+                            tag_s = "-", nozzle_s = "-", rem_s = "";
                 uint32_t swatch = 0x4A4A4A;
-                if (l.spool_id != sid || l.state == SpoolLookup::LOADING) {
+                int fill_pct = 0;
+                bool fill_col_valid = false;
+                if (sp != nullptr) {
+                  name = sp->color_name.empty() ? "Unknown colour" : sp->color_name;
+                  sub = sp->brand;
+                  if (!sp->material.empty()) {
+                    if (!sub.empty()) sub += " \u00B7 ";
+                    sub += sp->material;
+                    if (!sp->subtype.empty()) sub += " " + sp->subtype;
+                  }
+                  mat = sp->material.empty() ? "-" : sp->material;
+                  if (!sp->subtype.empty()) mat += (mat == "-" ? "" : " ") + sp->subtype;
+                  if (!sp->brand.empty()) brand = sp->brand;
+                  if (!sp->color_name.empty()) colour = sp->color_name;
+                  if (sp->color_hex.size() == 6) swatch = strtoul(sp->color_hex.c_str(), nullptr, 16);
+                  loc = sp->location;
+                  if (loc.empty() && sp->location_id > 0) {
+                    for (const auto &sl : s.storage_locations)
+                      if (sl.id == sp->location_id) { loc = sl.name; break; }
+                  }
+                  if (loc.empty()) loc = "-";
+                  float label_w = sp->net_weight_g;
+                  float rem = label_w > 0.0f ? std::max(0.0f, label_w - sp->weight_used_g) : 0.0f;
+                  float core = sp->core_weight_g;
+                  if (label_w > 0.0f) {
+                    char b[40];
+                    snprintf(b, sizeof(b), "%.0fg", label_w);
+                    weight_s = b;
+                    snprintf(b, sizeof(b), "%.0fg / %.0fg", rem, label_w);
+                    rem_s = b;
+                    float pf = std::max(0.0f, std::min(1.0f, rem / label_w));
+                    fill_pct = (int) lroundf(pf * 100.0f);
+                    fill_col_valid = true;
+                  } else {
+                    rem_s = "-";
+                  }
+                  if (core > 0.0f) {
+                    char b[24]; snprintf(b, sizeof(b), "%.0fg", core);
+                    lv_label_set_text(id(inv_modal_core), b);
+                  } else {
+                    lv_label_set_text(id(inv_modal_core), "-");
+                  }
+                  {
+                    char b[24];
+                    float gross = (s.scale_ok && s.weight_grams >= 10.0f) ? s.weight_grams
+                                : (sp->last_scale_weight_g > 0.0f ? sp->last_scale_weight_g : rem + core);
+                    if (gross > 0.0f) { snprintf(b, sizeof(b), "%.0fg", gross); gross_s = b; }
+                    float sc = (s.scale_ok && s.weight_grams >= 10.0f) ? s.weight_grams : sp->last_scale_weight_g;
+                    if (sc > 0.0f) { snprintf(b, sizeof(b), "%.0fg", sc); scale_s = b; }
+                  }
+                  if (!sp->tag_uid.empty()) {
+                    tag_s = sp->tag_uid.size() > 8 ? "\u2026" + sp->tag_uid.substr(sp->tag_uid.size() - 8)
+                                                   : sp->tag_uid;
+                  }
+                  if (sp->nozzle_temp_min > 0 || sp->nozzle_temp_max > 0) {
+                    char b[32];
+                    if (sp->nozzle_temp_min > 0 && sp->nozzle_temp_max > 0)
+                      snprintf(b, sizeof(b), "%d-%d\u00B0C", sp->nozzle_temp_min, sp->nozzle_temp_max);
+                    else
+                      snprintf(b, sizeof(b), "%d\u00B0C", sp->nozzle_temp_min > 0 ? sp->nozzle_temp_min : sp->nozzle_temp_max);
+                    nozzle_s = b;
+                  }
+                } else if (l.spool_id != sid || l.state == SpoolLookup::LOADING) {
                   name = "Looking up...";
                 } else if (l.state == SpoolLookup::NOT_FOUND) {
                   name = "No spool #" + std::to_string(sid);
                 } else if (l.state != SpoolLookup::FOUND) {
                   name = "Couldn't reach Bambuddy";
                 } else {
-                  name = l.subtype.empty() ? l.material : l.material + " " + l.subtype;
-                  if (name.empty()) name = "Spool #" + std::to_string(sid);
+                  name = l.color_name.empty() ? (l.material.empty() ? "Unknown colour" : l.material) : l.color_name;
                   sub = l.brand;
-                  if (!l.color_name.empty())
-                    sub += (sub.empty() ? "" : " \u00B7 ") + l.color_name;
-                  if (!l.material.empty()) mat = l.material;
-                  if (!l.subtype.empty())
-                    mat += (mat == "-" ? "" : " ") + l.subtype;
+                  if (!l.material.empty()) {
+                    if (!sub.empty()) sub += " \u00B7 ";
+                    sub += l.material;
+                    if (!l.subtype.empty()) sub += " " + l.subtype;
+                  }
+                  if (!l.material.empty()) mat = l.material + (l.subtype.empty() ? "" : " " + l.subtype);
                   if (!l.brand.empty()) brand = l.brand;
                   if (!l.color_name.empty()) colour = l.color_name;
-                  if (l.color_hex.size() == 6) {
-                    swatch = strtoul(l.color_hex.c_str(), nullptr, 16);
-                    hexs = "#" + l.color_hex;
-                  }
+                  if (l.color_hex.size() == 6) swatch = strtoul(l.color_hex.c_str(), nullptr, 16);
                 }
+                lv_obj_set_style_img_recolor(id(inv_modal_spool_img), lv_color_hex(swatch), LV_PART_MAIN);
+                lv_label_set_text(id(inv_modal_ams), ams_lbl.c_str());
                 lv_label_set_text(id(inv_modal_name), name.c_str());
                 lv_label_set_text(id(inv_modal_sub), sub.c_str());
-                lv_obj_set_style_bg_color(id(inv_modal_swatch),
-                                          lv_color_hex(swatch), LV_PART_MAIN);
+                lv_label_set_text(id(inv_modal_remaining), rem_s.c_str());
                 lv_label_set_text(id(inv_modal_mat), mat.c_str());
                 lv_label_set_text(id(inv_modal_brand), brand.c_str());
                 lv_label_set_text(id(inv_modal_colour), colour.c_str());
-                lv_label_set_text(id(inv_modal_hex), hexs.c_str());
+                lv_label_set_text(id(inv_modal_loc), loc.c_str());
+                lv_label_set_text(id(inv_modal_weight), weight_s.c_str());
+                lv_label_set_text(id(inv_modal_gross), gross_s.c_str());
+                lv_label_set_text(id(inv_modal_scale), scale_s.c_str());
+                lv_label_set_text(id(inv_modal_tag), tag_s.c_str());
+                lv_label_set_text(id(inv_modal_nozzle), nozzle_s.c_str());
+                if (fill_col_valid) {
+                  lv_obj_set_width(id(inv_modal_bar_fill), lv_pct(fill_pct));
+                  lv_obj_set_style_bg_color(id(inv_modal_bar_fill),
+                      lv_color_hex(fill_pct > 50 ? 0x00AE42 : (fill_pct > 20 ? 0xEAB308 : 0xEF4444)), LV_PART_MAIN);
+                } else {
+                  lv_obj_set_width(id(inv_modal_bar_fill), lv_pct(0));
+                }
+                if (sp == nullptr) {
+                  lv_label_set_text(id(inv_modal_core), "-");
+                }
               }
             }
           }
@@ -2786,964 +4481,58 @@ script:
               id(render_plug_list).execute();
             }
           }
-
-          // ---- AMS tab — dirty-check: skip all widget ops when data is unchanged ----
-          // lv_obj_set_y / hide / show / img_recolor all mark objects dirty and fight
-          // LVGL's scroll animation. Only execute when AMS data or active tab changes.
-          int n_ams = (int) s.ams_units.size();
+          // ---- AMS tab: rebuild the dynamic Pi-style cards when data changes ----
           {
-            static uint32_t prev_sig = 0xFFFFFFFF;
-            static int      prev_tab = -1;
-            int cur_tab = id(active_tab);
-            // Cheap FNV-1a-style signature over the fields that affect rendering.
-            uint32_t sig = (uint32_t)n_ams * 2654435761u ^ (uint32_t)s.dual_nozzle
-                         ^ ((uint32_t)id(ams_page) * 2246822519u)
-                         ^ ((uint32_t)id(ams_rows_per_page) * 3266489917u)  // Settings row-count change
-                         ^ ((uint32_t)s.tray_now   * 1500450271u)  // active spool highlight
-                         ^ ((uint32_t)s.printers.size() * 16777619u);  // "No printer selected" vs "No AMS data"
-            for (int ui = 0; ui < n_ams; ui++) {
-              const auto &u = s.ams_units[ui];
-              sig ^= ((uint32_t)u.id * 40503u) ^ ((uint32_t)u.trays.size() * 6700417u)
-                   ^ ((uint32_t)(u.nozzle + 2) * 2860486313u)  // nozzle label changes
-                   ^ ((uint32_t)u.drying * (2654435761u + (uint32_t)ui))  // drying tint
-                   // temp/humidity label, at the "%.0f°" precision it's shown with
-                   ^ ((uint32_t)lroundf(u.temp) * (2246822519u + (uint32_t)ui))
-                   ^ ((uint32_t)u.humidity * (3266489917u + (uint32_t)ui));
-              for (const auto &t : u.trays)
-                sig ^= ((uint32_t)t.present * 2246822519u)
-                     ^ ((uint32_t)(t.color_hex.empty() ? 0u : (uint8_t)t.color_hex[0]) * 3266489917u);
-            }
-            bool ams_dirty = (sig != prev_sig) || (cur_tab == 0 && prev_tab != 0);
-            prev_sig = sig;
-            prev_tab = cur_tab;
-
-            if (ams_dirty) {
-              lv_label_set_text(id(ams_empty), s.printers.empty() ? "No printer selected" : "No AMS data");
-              if (n_ams == 0) lv_obj_set_hidden(id(ams_empty), false);
-              else            lv_obj_set_hidden(id(ams_empty), true);
-
-              // ---- Regular-row widget arrays (8 rows) ----
-              lv_obj_t *row[8]  = {id(ams_row0),id(ams_row1),id(ams_row2),id(ams_row3),
-                                    id(ams_row4),id(ams_row5),id(ams_row6),id(ams_row7)};
-              lv_obj_t *rinfo[8] = {id(ams0_info),id(ams1_info),id(ams2_info),id(ams3_info),
-                                    id(ams4_info),id(ams5_info),id(ams6_info),id(ams7_info)};
-              lv_obj_t *ric[8]  = {id(ams0_icon),id(ams1_icon),id(ams2_icon),id(ams3_icon),
-                                    id(ams4_icon),id(ams5_icon),id(ams6_icon),id(ams7_icon)};
-              lv_obj_t *rht[8]  = {id(ams0_hticon),id(ams1_hticon),id(ams2_hticon),id(ams3_hticon),
-                                    id(ams4_hticon),id(ams5_hticon),id(ams6_hticon),id(ams7_hticon)};
-              lv_obj_t *rvt[8]  = {id(ams0_vticon),id(ams1_vticon),id(ams2_vticon),id(ams3_vticon),
-                                    id(ams4_vticon),id(ams5_vticon),id(ams6_vticon),id(ams7_vticon)};
-              lv_obj_t *rnm[8]  = {id(ams0_name),id(ams1_name),id(ams2_name),id(ams3_name),
-                                    id(ams4_name),id(ams5_name),id(ams6_name),id(ams7_name)};
-              lv_obj_t *rth[8]  = {id(ams0_th),id(ams1_th),id(ams2_th),id(ams3_th),
-                                    id(ams4_th),id(ams5_th),id(ams6_th),id(ams7_th)};
-              lv_obj_t *rnz[8]  = {id(ams0_noz),id(ams1_noz),id(ams2_noz),id(ams3_noz),
-                                    id(ams4_noz),id(ams5_noz),id(ams6_noz),id(ams7_noz)};
-              lv_obj_t *rfill[8][4] = {
-                {id(ams0_0_fill),id(ams0_1_fill),id(ams0_2_fill),id(ams0_3_fill)},
-                {id(ams1_0_fill),id(ams1_1_fill),id(ams1_2_fill),id(ams1_3_fill)},
-                {id(ams2_0_fill),id(ams2_1_fill),id(ams2_2_fill),id(ams2_3_fill)},
-                {id(ams3_0_fill),id(ams3_1_fill),id(ams3_2_fill),id(ams3_3_fill)},
-                {id(ams4_0_fill),id(ams4_1_fill),id(ams4_2_fill),id(ams4_3_fill)},
-                {id(ams5_0_fill),id(ams5_1_fill),id(ams5_2_fill),id(ams5_3_fill)},
-                {id(ams6_0_fill),id(ams6_1_fill),id(ams6_2_fill),id(ams6_3_fill)},
-                {id(ams7_0_fill),id(ams7_1_fill),id(ams7_2_fill),id(ams7_3_fill)}};
-              lv_obj_t *ract[8][4] = {
-                {id(ams0_0_act),id(ams0_1_act),id(ams0_2_act),id(ams0_3_act)},
-                {id(ams1_0_act),id(ams1_1_act),id(ams1_2_act),id(ams1_3_act)},
-                {id(ams2_0_act),id(ams2_1_act),id(ams2_2_act),id(ams2_3_act)},
-                {id(ams3_0_act),id(ams3_1_act),id(ams3_2_act),id(ams3_3_act)},
-                {id(ams4_0_act),id(ams4_1_act),id(ams4_2_act),id(ams4_3_act)},
-                {id(ams5_0_act),id(ams5_1_act),id(ams5_2_act),id(ams5_3_act)},
-                {id(ams6_0_act),id(ams6_1_act),id(ams6_2_act),id(ams6_3_act)},
-                {id(ams7_0_act),id(ams7_1_act),id(ams7_2_act),id(ams7_3_act)}};
-              // Slot icon *wrapper* objects (amsN_S_icon) -- holds the fill/hub/
-              // empty/act/bar/barf stack for one slot. apply_slot_geom (below)
-              // resizes this wrapper and every child explicitly per row-height
-              // tier.
-              lv_obj_t *rslicon[8][4] = {
-                {id(ams0_0_icon),id(ams0_1_icon),id(ams0_2_icon),id(ams0_3_icon)},
-                {id(ams1_0_icon),id(ams1_1_icon),id(ams1_2_icon),id(ams1_3_icon)},
-                {id(ams2_0_icon),id(ams2_1_icon),id(ams2_2_icon),id(ams2_3_icon)},
-                {id(ams3_0_icon),id(ams3_1_icon),id(ams3_2_icon),id(ams3_3_icon)},
-                {id(ams4_0_icon),id(ams4_1_icon),id(ams4_2_icon),id(ams4_3_icon)},
-                {id(ams5_0_icon),id(ams5_1_icon),id(ams5_2_icon),id(ams5_3_icon)},
-                {id(ams6_0_icon),id(ams6_1_icon),id(ams6_2_icon),id(ams6_3_icon)},
-                {id(ams7_0_icon),id(ams7_1_icon),id(ams7_2_icon),id(ams7_3_icon)}};
-              lv_obj_t *rhub[8][4] = {
-                {id(ams0_0_hub),id(ams0_1_hub),id(ams0_2_hub),id(ams0_3_hub)},
-                {id(ams1_0_hub),id(ams1_1_hub),id(ams1_2_hub),id(ams1_3_hub)},
-                {id(ams2_0_hub),id(ams2_1_hub),id(ams2_2_hub),id(ams2_3_hub)},
-                {id(ams3_0_hub),id(ams3_1_hub),id(ams3_2_hub),id(ams3_3_hub)},
-                {id(ams4_0_hub),id(ams4_1_hub),id(ams4_2_hub),id(ams4_3_hub)},
-                {id(ams5_0_hub),id(ams5_1_hub),id(ams5_2_hub),id(ams5_3_hub)},
-                {id(ams6_0_hub),id(ams6_1_hub),id(ams6_2_hub),id(ams6_3_hub)},
-                {id(ams7_0_hub),id(ams7_1_hub),id(ams7_2_hub),id(ams7_3_hub)}};
-              lv_obj_t *remp[8][4] = {
-                {id(ams0_0_empty),id(ams0_1_empty),id(ams0_2_empty),id(ams0_3_empty)},
-                {id(ams1_0_empty),id(ams1_1_empty),id(ams1_2_empty),id(ams1_3_empty)},
-                {id(ams2_0_empty),id(ams2_1_empty),id(ams2_2_empty),id(ams2_3_empty)},
-                {id(ams3_0_empty),id(ams3_1_empty),id(ams3_2_empty),id(ams3_3_empty)},
-                {id(ams4_0_empty),id(ams4_1_empty),id(ams4_2_empty),id(ams4_3_empty)},
-                {id(ams5_0_empty),id(ams5_1_empty),id(ams5_2_empty),id(ams5_3_empty)},
-                {id(ams6_0_empty),id(ams6_1_empty),id(ams6_2_empty),id(ams6_3_empty)},
-                {id(ams7_0_empty),id(ams7_1_empty),id(ams7_2_empty),id(ams7_3_empty)}};
-              lv_obj_t *rtype[8][4] = {
-                {id(ams0_0_type),id(ams0_1_type),id(ams0_2_type),id(ams0_3_type)},
-                {id(ams1_0_type),id(ams1_1_type),id(ams1_2_type),id(ams1_3_type)},
-                {id(ams2_0_type),id(ams2_1_type),id(ams2_2_type),id(ams2_3_type)},
-                {id(ams3_0_type),id(ams3_1_type),id(ams3_2_type),id(ams3_3_type)},
-                {id(ams4_0_type),id(ams4_1_type),id(ams4_2_type),id(ams4_3_type)},
-                {id(ams5_0_type),id(ams5_1_type),id(ams5_2_type),id(ams5_3_type)},
-                {id(ams6_0_type),id(ams6_1_type),id(ams6_2_type),id(ams6_3_type)},
-                {id(ams7_0_type),id(ams7_1_type),id(ams7_2_type),id(ams7_3_type)}};
-              lv_obj_t *rid_r[8][4] = {
-                {id(ams0_0_id),id(ams0_1_id),id(ams0_2_id),id(ams0_3_id)},
-                {id(ams1_0_id),id(ams1_1_id),id(ams1_2_id),id(ams1_3_id)},
-                {id(ams2_0_id),id(ams2_1_id),id(ams2_2_id),id(ams2_3_id)},
-                {id(ams3_0_id),id(ams3_1_id),id(ams3_2_id),id(ams3_3_id)},
-                {id(ams4_0_id),id(ams4_1_id),id(ams4_2_id),id(ams4_3_id)},
-                {id(ams5_0_id),id(ams5_1_id),id(ams5_2_id),id(ams5_3_id)},
-                {id(ams6_0_id),id(ams6_1_id),id(ams6_2_id),id(ams6_3_id)},
-                {id(ams7_0_id),id(ams7_1_id),id(ams7_2_id),id(ams7_3_id)}};
-              lv_obj_t *rhit[8][4] = {
-                {id(hit_r0s0),id(hit_r0s1),id(hit_r0s2),id(hit_r0s3)},
-                {id(hit_r1s0),id(hit_r1s1),id(hit_r1s2),id(hit_r1s3)},
-                {id(hit_r2s0),id(hit_r2s1),id(hit_r2s2),id(hit_r2s3)},
-                {id(hit_r3s0),id(hit_r3s1),id(hit_r3s2),id(hit_r3s3)},
-                {id(hit_r4s0),id(hit_r4s1),id(hit_r4s2),id(hit_r4s3)},
-                {id(hit_r5s0),id(hit_r5s1),id(hit_r5s2),id(hit_r5s3)},
-                {id(hit_r6s0),id(hit_r6s1),id(hit_r6s2),id(hit_r6s3)},
-                {id(hit_r7s0),id(hit_r7s1),id(hit_r7s2),id(hit_r7s3)}};
-              // ---- Pair-row widget arrays (5 pair rows, each with A and B side) ----
-              lv_obj_t *prow[5] = {id(ams_pair0),id(ams_pair1),id(ams_pair2),id(ams_pair3),id(ams_pair4)};
-              lv_obj_t *pa_ht[5]={id(pair0_a_ht),id(pair1_a_ht),id(pair2_a_ht),id(pair3_a_ht),id(pair4_a_ht)};
-              lv_obj_t *pa_vt[5]={id(pair0_a_vt),id(pair1_a_vt),id(pair2_a_vt),id(pair3_a_vt),id(pair4_a_vt)};
-              lv_obj_t *pa_nm[5]={id(pair0_a_name),id(pair1_a_name),id(pair2_a_name),id(pair3_a_name),id(pair4_a_name)};
-              lv_obj_t *pa_th[5]={id(pair0_a_th),id(pair1_a_th),id(pair2_a_th),id(pair3_a_th),id(pair4_a_th)};
-              lv_obj_t *pa_nz[5]={id(pair0_a_noz),id(pair1_a_noz),id(pair2_a_noz),id(pair3_a_noz),id(pair4_a_noz)};
-              lv_obj_t *pa_fi[5]={id(pair0_a_fill),id(pair1_a_fill),id(pair2_a_fill),id(pair3_a_fill),id(pair4_a_fill)};
-              lv_obj_t *pa_hu[5]={id(pair0_a_hub),id(pair1_a_hub),id(pair2_a_hub),id(pair3_a_hub),id(pair4_a_hub)};
-              lv_obj_t *pa_em[5]={id(pair0_a_emp),id(pair1_a_emp),id(pair2_a_emp),id(pair3_a_emp),id(pair4_a_emp)};
-              lv_obj_t *pa_ty[5]={id(pair0_a_type),id(pair1_a_type),id(pair2_a_type),id(pair3_a_type),id(pair4_a_type)};
-              lv_obj_t *pa_id[5]={id(pair0_a_id),id(pair1_a_id),id(pair2_a_id),id(pair3_a_id),id(pair4_a_id)};
-              lv_obj_t *pa_ac[5]={id(pair0_a_act),id(pair1_a_act),id(pair2_a_act),id(pair3_a_act),id(pair4_a_act)};
-              // Icon *wrapper* objects (pairN_X_icon) -- same role as regular
-              // rows' rslicon: holds fill/hub/empty/act/bar/barf as one scaled
-              // unit (tab_ams.yaml), reused via the same apply_slot_geom below.
-              lv_obj_t *pa_icon[5]={id(pair0_a_icon),id(pair1_a_icon),id(pair2_a_icon),id(pair3_a_icon),id(pair4_a_icon)};
-              lv_obj_t *pb_icon[5]={id(pair0_b_icon),id(pair1_b_icon),id(pair2_b_icon),id(pair3_b_icon),id(pair4_b_icon)};
-              lv_obj_t *pb_ht[5]={id(pair0_b_ht),id(pair1_b_ht),id(pair2_b_ht),id(pair3_b_ht),id(pair4_b_ht)};
-              lv_obj_t *pb_vt[5]={id(pair0_b_vt),id(pair1_b_vt),id(pair2_b_vt),id(pair3_b_vt),id(pair4_b_vt)};
-              lv_obj_t *pb_nm[5]={id(pair0_b_name),id(pair1_b_name),id(pair2_b_name),id(pair3_b_name),id(pair4_b_name)};
-              lv_obj_t *pb_th[5]={id(pair0_b_th),id(pair1_b_th),id(pair2_b_th),id(pair3_b_th),id(pair4_b_th)};
-              lv_obj_t *pb_nz[5]={id(pair0_b_noz),id(pair1_b_noz),id(pair2_b_noz),id(pair3_b_noz),id(pair4_b_noz)};
-              lv_obj_t *pb_fi[5]={id(pair0_b_fill),id(pair1_b_fill),id(pair2_b_fill),id(pair3_b_fill),id(pair4_b_fill)};
-              lv_obj_t *pb_hu[5]={id(pair0_b_hub),id(pair1_b_hub),id(pair2_b_hub),id(pair3_b_hub),id(pair4_b_hub)};
-              lv_obj_t *pb_em[5]={id(pair0_b_emp),id(pair1_b_emp),id(pair2_b_emp),id(pair3_b_emp),id(pair4_b_emp)};
-              lv_obj_t *pb_ty[5]={id(pair0_b_type),id(pair1_b_type),id(pair2_b_type),id(pair3_b_type),id(pair4_b_type)};
-              lv_obj_t *pb_id[5]={id(pair0_b_id),id(pair1_b_id),id(pair2_b_id),id(pair3_b_id),id(pair4_b_id)};
-              lv_obj_t *pb_ac[5]={id(pair0_b_act),id(pair1_b_act),id(pair2_b_act),id(pair3_b_act),id(pair4_b_act)};
-              lv_obj_t *rbar[8][4] = {
-                {id(ams0_0_bar),id(ams0_1_bar),id(ams0_2_bar),id(ams0_3_bar)},
-                {id(ams1_0_bar),id(ams1_1_bar),id(ams1_2_bar),id(ams1_3_bar)},
-                {id(ams2_0_bar),id(ams2_1_bar),id(ams2_2_bar),id(ams2_3_bar)},
-                {id(ams3_0_bar),id(ams3_1_bar),id(ams3_2_bar),id(ams3_3_bar)},
-                {id(ams4_0_bar),id(ams4_1_bar),id(ams4_2_bar),id(ams4_3_bar)},
-                {id(ams5_0_bar),id(ams5_1_bar),id(ams5_2_bar),id(ams5_3_bar)},
-                {id(ams6_0_bar),id(ams6_1_bar),id(ams6_2_bar),id(ams6_3_bar)},
-                {id(ams7_0_bar),id(ams7_1_bar),id(ams7_2_bar),id(ams7_3_bar)}};
-              lv_obj_t *rbarf[8][4] = {
-                {id(ams0_0_barf),id(ams0_1_barf),id(ams0_2_barf),id(ams0_3_barf)},
-                {id(ams1_0_barf),id(ams1_1_barf),id(ams1_2_barf),id(ams1_3_barf)},
-                {id(ams2_0_barf),id(ams2_1_barf),id(ams2_2_barf),id(ams2_3_barf)},
-                {id(ams3_0_barf),id(ams3_1_barf),id(ams3_2_barf),id(ams3_3_barf)},
-                {id(ams4_0_barf),id(ams4_1_barf),id(ams4_2_barf),id(ams4_3_barf)},
-                {id(ams5_0_barf),id(ams5_1_barf),id(ams5_2_barf),id(ams5_3_barf)},
-                {id(ams6_0_barf),id(ams6_1_barf),id(ams6_2_barf),id(ams6_3_barf)},
-                {id(ams7_0_barf),id(ams7_1_barf),id(ams7_2_barf),id(ams7_3_barf)}};
-              lv_obj_t *pa_bar[5]={id(pair0_a_bar),id(pair1_a_bar),id(pair2_a_bar),id(pair3_a_bar),id(pair4_a_bar)};
-              lv_obj_t *pa_barf[5]={id(pair0_a_barf),id(pair1_a_barf),id(pair2_a_barf),id(pair3_a_barf),id(pair4_a_barf)};
-              lv_obj_t *pb_bar[5]={id(pair0_b_bar),id(pair1_b_bar),id(pair2_b_bar),id(pair3_b_bar),id(pair4_b_bar)};
-              lv_obj_t *pb_barf[5]={id(pair0_b_barf),id(pair1_b_barf),id(pair2_b_barf),id(pair3_b_barf),id(pair4_b_barf)};
-              lv_obj_t *pa_side[5]={id(pair0_a_side),id(pair1_a_side),id(pair2_a_side),id(pair3_a_side),id(pair4_a_side)};
-              lv_obj_t *p_div[5]={id(pair0_div),id(pair1_div),id(pair2_div),id(pair3_div),id(pair4_div)};
-              // Second external spool, on the B side (see flush_pending).
-              lv_obj_t *pc_noz[5]={id(pair0_c_noz),id(pair1_c_noz),id(pair2_c_noz),id(pair3_c_noz),id(pair4_c_noz)};
-              lv_obj_t *pc_icon[5]={id(pair0_c_icon),id(pair1_c_icon),id(pair2_c_icon),id(pair3_c_icon),id(pair4_c_icon)};
-              lv_obj_t *pc_fi[5]={id(pair0_c_fill),id(pair1_c_fill),id(pair2_c_fill),id(pair3_c_fill),id(pair4_c_fill)};
-              lv_obj_t *pc_hu[5]={id(pair0_c_hub),id(pair1_c_hub),id(pair2_c_hub),id(pair3_c_hub),id(pair4_c_hub)};
-              lv_obj_t *pc_em[5]={id(pair0_c_emp),id(pair1_c_emp),id(pair2_c_emp),id(pair3_c_emp),id(pair4_c_emp)};
-              lv_obj_t *pc_ac[5]={id(pair0_c_act),id(pair1_c_act),id(pair2_c_act),id(pair3_c_act),id(pair4_c_act)};
-              lv_obj_t *pc_bar[5]={id(pair0_c_bar),id(pair1_c_bar),id(pair2_c_bar),id(pair3_c_bar),id(pair4_c_bar)};
-              lv_obj_t *pc_barf[5]={id(pair0_c_barf),id(pair1_c_barf),id(pair2_c_barf),id(pair3_c_barf),id(pair4_c_barf)};
-              lv_obj_t *pc_ty[5]={id(pair0_c_type),id(pair1_c_type),id(pair2_c_type),id(pair3_c_type),id(pair4_c_type)};
-              lv_obj_t *pc_id[5]={id(pair0_c_id),id(pair1_c_id),id(pair2_c_id),id(pair3_c_id),id(pair4_c_id)};
-              // Tap targets of the single-slot sections, set like the regular
-              // rows' rhit: unit id << 16 | slot, bit 30 for an empty slot (the
-              // assign-by-id dialog), -1 for nothing to open.
-              lv_obj_t *pa_hit[5]={id(hit_p0a),id(hit_p1a),id(hit_p2a),id(hit_p3a),id(hit_p4a)};
-              lv_obj_t *pb_hit[5]={id(hit_p0b),id(hit_p1b),id(hit_p2b),id(hit_p3b),id(hit_p4b)};
-              lv_obj_t *pc_hit[5]={id(hit_p0c),id(hit_p1c),id(hit_p2c),id(hit_p3c),id(hit_p4c)};
-              auto set_hit = [&](lv_obj_t *hit, const bambuddy_api::AMSUnit &unit) {
-                if (unit.trays.empty()) {
-                  lv_obj_set_user_data(hit, (void*)(intptr_t)-1);
-                  return;
-                }
-                const auto &tr = unit.trays[0];
-                // Same rule as the regular rows: a spool is there when it's
-                // present or assigned, and that opens the slot's card.
-                bool pr = tr.present || tr.spool_id > 0;
-                unsigned d = ((unsigned)unit.id << 16) | (unsigned)(tr.slot & 0xFF);
-                lv_obj_set_user_data(hit, (void*)(intptr_t)(pr ? d : (0x40000000u | d)));
-              };
-
-              lv_obj_set_hidden(id(ams_hdr_l), true);
-              lv_obj_set_hidden(id(ams_hdr_r), true);
-              // Visible rows per page. ams_rows_wrap (tab_ams.yaml) is a real
-              // flex column now -- on-screen stacking order/position comes from
-              // each widget's index among its (non-hidden) siblings, set below via
-              // lv_obj_move_to_index(widget, sp), not from manual x/y.
-              //
-              // PER_PAGE is the user's Settings "Rows/Page" choice (the
-              // ams_rows_per_page global -- 1/2/3 on Console, 1/2/3/5 on Panda
-              // Touch), not an auto-computed density. ROW_H is now DERIVED from
-              // that choice (available height / PER_PAGE), so fewer rows means
-              // BIGGER rows that fill the screen instead of leaving blank space
-              // below a fixed 70px row. screen_height is known at compile time
-              // (the ${screen_height} substitution, textually substituted into
-              // this lambda same as it is into the root page's width/height in
-              // lvgl.yaml), so compute the available height from that plus the
-              // same fixed chrome heights the YAML itself uses (header 40,
-              // status strip 26, bottom nav 48, pagination bar 26 -- keep
-              // these in sync if those ever change). Deliberately NOT measured at runtime via
-              // lv_obj_get_height() on the flex_grow ams_rows_wrap: that size
-              // only exists after LVGL's own layout pass has resolved the whole
-              // flex_grow chain, and querying it right after a hide/show change
-              // is timing-fragile -- it undercounted rows in practice.
-              const int SCREEN_H = ${screen_height};
-              const int SCREEN_W = ${screen_width};
-              // Short (<400 px) panels use the compact chrome set up in
-              // on_boot: 32 px header, no status strip, no pad_row gaps.
-              const bool COMPACT = SCREEN_H < 400;
-              const int HEADER_H = COMPACT ? 32 : 40;
-              const int STATUS_H = COMPACT ? 0 : 26;
-              const int NAV_H = 48, PG_BAR_H = 26, ROW_GAP = 3;
-              // Main flex column padding: 6 px between each of header, content,
-              // status strip and nav (3 gaps) -- matches pad_row in lvgl.yaml.
-              const int CHROME_GAP = COMPACT ? 0 : 6;
-              const int CHROME_GAPS = COMPACT ? 2 : 3;
-              const int AMS_ROWS_MAX = (${screen_height} >= 400) ? 5 : 3;
-              int avail_h = SCREEN_H - HEADER_H - STATUS_H - NAV_H - PG_BAR_H
-                            - CHROME_GAP * CHROME_GAPS;
-              int PER_PAGE = id(ams_rows_per_page);
-              if (PER_PAGE < 1) PER_PAGE = 1;
-              if (PER_PAGE > AMS_ROWS_MAX) PER_PAGE = AMS_ROWS_MAX;
-              int ROW_H = (avail_h - (PER_PAGE - 1) * ROW_GAP) / PER_PAGE;
-              if (ROW_H < 1) ROW_H = 1;
-
-              // Row-height tier -> icon target size (in the icon's original
-              // 32px-reference frame) + font tier. Each tier's fill/empty/
-              // active art is a separate image decoded at its EXACT target
-              // pixel size at compile time (assets.yaml's
-              // img_spool_*_45/_70/_51/_79) -- the widget just gets pointed at
-              // the right pre-sized image via lv_image_set_src(), no runtime
-              // image scaling. The hub dot and fill-level bar (plain objs, not
-              // images) are resized directly via lv_obj_set_width/height/x/y.
-              int icon_target;  // target on-screen size of the 32px-reference spool icon
-              image::Image *tier_fill_img, *tier_empty_img, *tier_active_img;
-              const font::Font *tier_name_font, *tier_noz_font, *tier_slot_font;
-              if (ROW_H >= 150) {
-                icon_target = 70;  // ~2.2x
-                tier_fill_img = id(img_spool_fill_70); tier_empty_img = id(img_spool_empty_70); tier_active_img = id(img_spool_active_79);
-                tier_name_font = id(roboto_20); tier_noz_font = id(roboto_28); tier_slot_font = id(roboto_16);
-              } else if (ROW_H >= 90) {
-                icon_target = 45;  // ~1.4x
-                tier_fill_img = id(img_spool_fill_45); tier_empty_img = id(img_spool_empty_45); tier_active_img = id(img_spool_active_51);
-                tier_name_font = id(roboto_16); tier_noz_font = id(roboto_20); tier_slot_font = id(roboto_12);
-              } else {
-                icon_target = 32;  // 1.0x -- matches the original fixed-70px look
-                tier_fill_img = id(img_spool_fill); tier_empty_img = id(img_spool_empty); tier_active_img = id(img_spool_active);
-                tier_name_font = id(roboto_12); tier_noz_font = id(roboto_16); tier_slot_font = id(roboto_12);
-              }
-              float ratio = icon_target / 32.0f;
-
-              // name/temp labels (and the nozzle-letter label, shifted right
-              // to match) widen at bigger tiers so long names get more room
-              // instead of always truncating at the base tier's 94px
-              // (regular row) / 90px (pair side). These are plain objs using
-              // ordinary x/y positioning, so growing them past the base
-              // tier's 144px info-block footprint just uses otherwise-idle
-              // row space. Depends only on the ROW_H tier (not ratio/
-              // icon_target below), so computed here before the width-fit
-              // check that needs info_w.
-              int name_grow = (ROW_H >= 150) ? 66 : (ROW_H >= 90) ? 36 : 0;
-              int name_w    = 94 + name_grow;
-              int noz_x     = 128 + name_grow;
-              // noz_lbl's box grows with tier_noz_font so its bigger glyph
-              // has room. info_w ends exactly at noz_x+noz_w -- 144 at the
-              // base tier, matching tab_ams.yaml's compile-time default, so
-              // the base tier's look is unaffected.
-              int noz_w  = (ROW_H >= 150) ? 30 : (ROW_H >= 90) ? 20 : 16;
-              int info_w = noz_x + noz_w;
-              // th_lbl (temp/humidity) holds two lines ("72°\n45%"); its
-              // height scales with tier_name_font so both lines fit at
-              // every tier.
-              int th_h = (ROW_H >= 150) ? 50 : (ROW_H >= 90) ? 40 : 30;
-
-              // The icon wrapper's box must stay bigger than the icon graphic
-              // itself: the fill-level bar sits at x:38, to the icon's right,
-              // so the wrapper needs that margin (its own 44px reference,
-              // scaled) rather than being sized to icon_target. It also needs
-              // a small LEFT margin: the active-ring art (act) is always a
-              // few px bigger than fill/empty and is centered on fill's box
-              // (see apply_slot_geom), so it extends past fill's left edge --
-              // without margin that clips against the wrapper's own left
-              // edge (x=0), which the wrapper clips its children to.
-              // wrap_for() folds that margin into the wrapper size so the
-              // downgrade check below sees the SAME size apply_slot_geom
-              // will actually use.
-              auto wrap_for = [](float r) {
-                return (int)(44.0f * r + 0.5f) + (int)(2.0f * r + 0.5f);
-              };
-              int wrap_size = wrap_for(ratio);
-              // ROW_H (row height) drives icon_target above, but the row's
-              // WIDTH is fixed regardless of PER_PAGE -- 4 slot columns share
-              // whatever's left after info_w, and on the narrower Console
-              // display the XL icon tier's wrap_size doesn't fit that even
-              // with info_w at its smallest (144, i.e. zero name growth), so
-              // capping name_grow can't fix it: the icon tier itself has to
-              // step down to whatever size actually fits the column.
-              const int COL_GAP = 4;  // tab_ams.yaml ams_row's pad_column
-              int slot_col_w = (SCREEN_W - info_w - 4 * COL_GAP) / 4;
-              if (wrap_size > slot_col_w) {
-                if (icon_target > 45 && wrap_for(45.0f / 32.0f) <= slot_col_w) {
-                  icon_target = 45;
-                  tier_fill_img = id(img_spool_fill_45); tier_empty_img = id(img_spool_empty_45); tier_active_img = id(img_spool_active_51);
-                } else if (icon_target > 32) {
-                  icon_target = 32;
-                  tier_fill_img = id(img_spool_fill); tier_empty_img = id(img_spool_empty); tier_active_img = id(img_spool_active);
-                }
-                ratio = icon_target / 32.0f;
-                wrap_size = wrap_for(ratio);
-              }
-              // Left margin so the active-ring art (bigger than fill/empty,
-              // centered on fill's box in apply_slot_geom) doesn't clip
-              // against the wrapper's own left edge -- fill/empty/hub/bar
-              // all shift right by this to make room.
-              int act_x_offset = (int)(2.0f * ratio + 0.5f);
-
-              // Info block (AMS/HT/VT badge icon + name/temp/nozzle) icons stay
-              // fixed size (see apply_info_geom below) -- their original
-              // ~70px-tall layout is unaffected by icon_target, so re-centering
-              // it in a taller row is just a constant shift.
-              int y_shift = (ROW_H - 70) / 2;
-              if (y_shift < 0) y_shift = 0;
-
-              // Slot icon+labels (regular AND pair rows -- both now use the
-              // same 44px-reference icon-wrapper structure, tab_ams.yaml).
-              int slot_label_h = (ROW_H >= 150) ? 20 : 16;  // ~line height for tier_slot_font
-              // The fill/empty/active images are drawn inset from the wrapper's
-              // own top edge (see apply_slot_geom's fill_y offset below), and
-              // the active-ring art is a few px taller than the fill/empty
-              // pair at every tier (act is centered on fill's box, so it
-              // extends (act_h-icon_target)/2 past fill on every side) -- so
-              // the cluster's true visual bottom is neither
-              // slot_cluster_top+icon_target nor wrap_size, it's whichever of
-              // the two reaches lowest. act_h must match whatever tier the
-              // width-fit check above settled on, not necessarily the
-              // ROW_H-implied tier.
-              int icon_top_inset = (int)(6.0f * ratio + 0.5f);
-              int act_h = (icon_target >= 70) ? 79 : (icon_target >= 45) ? 51 : 36;
-              int act_bottom = icon_top_inset + icon_target / 2 + act_h / 2;
-              int icon_visual_h = std::max(icon_top_inset + icon_target, act_bottom);
-              int slot_cluster_h = icon_visual_h + 2 * slot_label_h;
-              int slot_cluster_top = (ROW_H - slot_cluster_h) / 2;
-              if (slot_cluster_top < 0) slot_cluster_top = 0;
-              int slot_icon_y = slot_cluster_top;
-              int slot_type_y = slot_cluster_top + icon_visual_h + 2;
-              int slot_id_y   = slot_type_y + slot_label_h;
-              // Vertical fill-level bar/track geometry, scaled from the
-              // original x:38,y:6,w:5,h:32 (32px-reference) -- exposed here so
-              // place()/fill_side() below can compute the dynamic (per-tray
-              // remaining-weight) fill height/position against the current tier.
-              int slot_bar_w = std::max(1, (int)(5.0f * ratio + 0.5f));
-              int slot_bar_h = (int)(32.0f * ratio + 0.5f);
-              int slot_bar_x = (int)(38.0f * ratio + 0.5f) + act_x_offset;
-              int slot_bar_y = (int)(6.0f * ratio + 0.5f);
-              int slot_bar_r = std::max(1, (int)(2.0f * ratio + 0.5f));
-              int slot_bar_bottom = slot_bar_y + slot_bar_h;
-
-              // Applies the current tier to a row's info block (AMS/HT/VT icon +
-              // name/temp-humidity/nozzle labels). info_box/ic_ams are null for
-              // pair-row sides: pair sides are a flex_grow column with no fixed-
-              // width wrapper to resize, and never show the plain AMS icon.
-              // Icons here are deliberately NOT resized: they sit directly
-              // beside the name label (not above/below it like a slot icon),
-              // so growing them would run straight into the text instead of
-              // just needing more vertical room -- only reposition (re-center)
-              // + grow the font.
-              // use_name_w/use_noz_x/use_info_w are passed in rather than read
-              // from name_w/noz_x/info_w directly: those are sized for a
-              // regular row's fixed 144px-of-480px info column, which is a
-              // much bigger width budget than a pair row's flex_grow half-row
-              // gets on the narrower Console display -- fill_side (below)
-              // computes its own, tighter-capped versions for pair sides.
-              auto apply_info_geom = [&](lv_obj_t *info_box,
-                                         lv_obj_t *ic_ams, lv_obj_t *ic_ht, lv_obj_t *ic_vt,
-                                         lv_obj_t *name_lbl, lv_obj_t *th_lbl, lv_obj_t *noz_lbl,
-                                         int use_name_w, int use_noz_x, int use_info_w) {
-                // info_box's own width is a fixed compile-time 144 (tab_ams.yaml)
-                // that clips its children -- grow it in lockstep with name_w/
-                // noz_x or the widened labels get clipped at the old edge.
-                if (info_box) lv_obj_set_width(info_box, use_info_w);
-                if (ic_ams) lv_obj_set_y(ic_ams, 2 + y_shift);
-                lv_obj_set_y(ic_ht, 2 + y_shift);
-                lv_obj_set_y(ic_vt, 2 + y_shift);
-                lv_obj_set_y(name_lbl, 4 + y_shift);
-                lv_obj_set_width(name_lbl, use_name_w);
-                lv_obj_set_y(th_lbl,   36 + y_shift);
-                lv_obj_set_width(th_lbl, use_name_w);
-                lv_obj_set_height(th_lbl, th_h);
-                lv_obj_set_y(noz_lbl,  4 + y_shift);
-                lv_obj_set_x(noz_lbl,  use_noz_x);
-                lv_obj_set_width(noz_lbl, noz_w);
-                lv_obj_set_style_text_font(name_lbl, tier_name_font, LV_PART_MAIN);
-                lv_obj_set_style_text_font(th_lbl,   tier_name_font, LV_PART_MAIN);
-                lv_obj_set_style_text_font(noz_lbl,  tier_noz_font,  LV_PART_MAIN);
-              };
-              // Applies the current tier to one spool slot's icon cluster
-              // (regular-row OR pair-row side -- both share the same wrapper
-              // structure): resizes the wrapper, points fill/empty/active at
-              // the current tier's pre-sized image (lv_image_set_src -- see
-              // the tier_fill_img/tier_empty_img/tier_active_img selection
-              // above; LVGL image widgets auto-size to their source, so no
-              // manual width/height needed once the source is swapped),
-              // resizes hub/bar directly (plain objs, lv_obj_set_width/
-              // height/radius), and positions the type/id labels below the
-              // result. barf's height/y stay dynamic (set per render by
-              // place()/fill_side() using slot_bar_h/slot_bar_bottom above,
-              // since they depend on each tray's remaining-weight %).
-              // icon_x/label_x are only used for pair-row sides, whose icon
-              // wrapper and type/id labels are absolutely positioned
-              // (tab_ams.yaml's fixed x:148/x:134) rather than flex-centered
-              // like a regular row's slot column -- pass -1 to leave x alone
-              // (regular rows stay centered via their TOP_MID align).
-              auto apply_slot_geom = [&](lv_obj_t *icon_wrap,
-                                         lv_obj_t *fill, lv_obj_t *hub, lv_obj_t *empty, lv_obj_t *act,
-                                         lv_obj_t *bar, lv_obj_t *barf,
-                                         lv_obj_t *type_lbl, lv_obj_t *id_lbl,
-                                         int icon_x, int label_x) {
-                if (icon_x >= 0) lv_obj_set_x(icon_wrap, icon_x);
-                lv_obj_set_width(icon_wrap, wrap_size);
-                lv_obj_set_height(icon_wrap, wrap_size);
-                lv_obj_set_y(icon_wrap, slot_icon_y);
-
-                // Image widgets auto-size to their source on lv_image_set_src
-                // (LV_SIZE_CONTENT is LVGL's default for lv_image), but that
-                // resize goes through a different, less immediate path than a
-                // plain lv_obj_set_width/height call -- set the size
-                // explicitly too (icon_target/act_h are already known exactly
-                // from the tier selection above) so fill/empty/act are never
-                // relying on it, the same reliable pattern already used for
-                // the wrapper/hub/bar below.
-                int fill_x = act_x_offset;
-                int fill_y = (int)(6.0f * ratio + 0.5f);
-                lv_image_set_src(fill, tier_fill_img);
-                lv_obj_set_width(fill, icon_target);
-                lv_obj_set_height(fill, icon_target);
-                lv_obj_set_x(fill, fill_x);
-                lv_obj_set_y(fill, fill_y);
-                lv_image_set_src(empty, tier_empty_img);
-                lv_obj_set_width(empty, icon_target);
-                lv_obj_set_height(empty, icon_target);
-                lv_obj_set_x(empty, fill_x);
-                lv_obj_set_y(empty, fill_y);
-
-                // Center act on fill's actual box (both are square) so the
-                // ring stays concentric regardless of how much margin the
-                // active-ring art itself has within its own canvas.
-                lv_image_set_src(act, tier_active_img);
-                lv_obj_set_width(act, act_h);
-                lv_obj_set_height(act, act_h);
-                lv_obj_set_x(act, fill_x + icon_target / 2 - act_h / 2);
-                lv_obj_set_y(act, fill_y + icon_target / 2 - act_h / 2);
-
-                int hub_size = std::max(2, (int)(12.0f * ratio + 0.5f));
-                lv_obj_set_width(hub, hub_size);
-                lv_obj_set_height(hub, hub_size);
-                lv_obj_set_style_radius(hub, hub_size / 2, LV_PART_MAIN);
-                lv_obj_set_x(hub, (int)(10.0f * ratio + 0.5f) + act_x_offset);
-                lv_obj_set_y(hub, (int)(16.0f * ratio + 0.5f));
-
-                lv_obj_set_width(bar, slot_bar_w);
-                lv_obj_set_height(bar, slot_bar_h);
-                lv_obj_set_x(bar, slot_bar_x);
-                lv_obj_set_y(bar, slot_bar_y);
-                lv_obj_set_style_radius(bar, slot_bar_r, LV_PART_MAIN);
-                lv_obj_set_width(barf, slot_bar_w);
-                lv_obj_set_x(barf, slot_bar_x);
-                lv_obj_set_style_radius(barf, slot_bar_r, LV_PART_MAIN);
-
-                if (label_x >= 0) { lv_obj_set_x(type_lbl, label_x); lv_obj_set_x(id_lbl, label_x); }
-                lv_obj_set_y(type_lbl, slot_type_y);
-                lv_obj_set_y(id_lbl,   slot_id_y);
-                lv_obj_set_style_text_font(type_lbl, tier_slot_font, LV_PART_MAIN);
-                lv_obj_set_style_text_font(id_lbl,   tier_slot_font, LV_PART_MAIN);
-              };
-
-              int page = id(ams_page);
-              int ds = 0, reg_used = 0, pair_used = 0;
-
-              // Fill the spool part of a single-slot cell (fill/hub/empty/active
-              // ring/type/id/fill bar). Positions come from apply_slot_geom.
-              auto fill_spool = [&](const bambuddy_api::AMSUnit &unit,
-                                    lv_obj_t *p_fi, lv_obj_t *p_hu, lv_obj_t *p_em,
-                                    lv_obj_t *p_ac,
-                                    lv_obj_t *p_ty, lv_obj_t *p_id_lbl,
-                                    lv_obj_t *p_bar, lv_obj_t *p_barf) {
-                bool present = !unit.trays.empty() && unit.trays[0].present;
-                // Active check: which global tray ID does this single-slot unit occupy?
-                //   VT external:  global_id = unit.id (254 or 255)
-                //   AMS-HT:       global_id = unit.id directly (ids 128-135, NOT *4)
-                //   Other single: global_id = unit.id * 4 + 0
-                bool active = (s.tray_now != 255) &&
-                              (unit.is_vt ? (s.tray_now == unit.id)
-                                          : (unit.is_ht ? (s.tray_now == unit.id)
-                                                        : (s.tray_now == unit.id * 4)));
-                if (present) {
-                  const auto &tr = unit.trays[0];
-                  unsigned long cv = tr.color_hex.empty() ? 0x4A4A4A
-                                   : strtoul(tr.color_hex.c_str(), nullptr, 16);
-                  lv_obj_set_style_img_recolor(p_fi, lv_color_hex(cv), LV_PART_MAIN);
-                  lv_obj_set_hidden(p_fi, false);
-                  lv_obj_set_hidden(p_hu, false);
-                  lv_obj_set_hidden(p_em, true);
-                  lv_label_set_text(p_ty, tr.material_type.empty() ? "?" : tr.material_type.c_str());
-                  if (tr.spool_id > 0) { char ib[16]; snprintf(ib, sizeof(ib), "#%d", tr.spool_id);
-                                         lv_label_set_text(p_id_lbl, ib); }
-                  else lv_label_set_text(p_id_lbl, "");
-                } else {
-                  lv_obj_set_hidden(p_fi, true);
-                  lv_obj_set_hidden(p_hu, true);
-                  lv_obj_set_hidden(p_em, false);
-                  lv_label_set_text(p_ty, ""); lv_label_set_text(p_id_lbl, "");
-                }
-                // Active-spool dashed ring overlay
-                if (active && present) {
-                  lv_obj_set_hidden(p_ac, false);
-                } else {
-                  lv_obj_set_hidden(p_ac, true);
-                }
-                // Vertical fill bar — only shown when weight is known
-                if (present && !unit.trays.empty() && unit.trays[0].label_weight_g > 0.0f) {
-                  const auto &tr0 = unit.trays[0];
-                  float pct = std::max(0.0f, std::min(1.0f, tr0.remaining_g / tr0.label_weight_g));
-                  int fill_h = (int)(pct * slot_bar_h + 0.5f);
-                  lv_obj_set_height(p_barf, fill_h);
-                  lv_obj_set_y(p_barf, slot_bar_bottom - fill_h);
-                  lv_obj_set_style_bg_color(p_barf, lv_color_hex(bambuddy_api::remaining_bar_color((int)(pct * 100.0f + 0.5f))), LV_PART_MAIN);
-                  lv_obj_set_hidden(p_bar, false);
-                } else {
-                  lv_obj_set_hidden(p_bar, true);
-                  lv_obj_set_height(p_barf, 0);
-                }
-              };
-
-              // An external spool's L/R letter sits beside the spool rather than
-              // in the info block, so two spools in one section stay tellable apart.
-              // At big tiers on the Console the spool nearly fills its column and
-              // the letter would hit the previous column's fill bar, so it drops
-              // to the spool-id line, whose short text leaves the left side free.
-              // Row border is 1px each side, same as a regular row's.
-              int grid_col_w = (SCREEN_W - 2 - info_w - 4 * COL_GAP) / 4;
-              int grid_margin = (grid_col_w - wrap_size) / 2;
-              auto place_ext_letter = [&](lv_obj_t *nz_lbl, int icon_x) {
-                if (grid_margin >= 16) {  // the glyph is narrower than its label box
-                  lv_obj_set_x(nz_lbl, icon_x - noz_w);
-                  lv_obj_set_y(nz_lbl, slot_icon_y);
-                } else {
-                  const font::Font *letter_font = id(roboto_16);
-                  lv_obj_set_style_text_font(nz_lbl, letter_font, LV_PART_MAIN);
-                  lv_obj_set_x(nz_lbl, icon_x - grid_margin);
-                  lv_obj_set_y(nz_lbl, slot_id_y);
-                }
-              };
-
-              // Fill one section of a pair row from a single-slot unit. p_icon is
-              // the fill/hub/empty/act/bar wrapper (pairN_X_icon,
-              // tab_ams.yaml) -- geometry (zoom + type/id label position) is
-              // handled by apply_slot_geom, same helper regular rows use, since
-              // both now share the identical wrapped-icon structure. The caller
-              // works out the widths and positions (see flush_pending).
-              auto fill_side = [&](const bambuddy_api::AMSUnit &unit,
-                                   lv_obj_t *p_ht, lv_obj_t *p_vt,
-                                   lv_obj_t *p_nm, lv_obj_t *p_th, lv_obj_t *p_nz,
-                                   lv_obj_t *p_icon,
-                                   lv_obj_t *p_fi, lv_obj_t *p_hu, lv_obj_t *p_em,
-                                   lv_obj_t *p_ac,
-                                   lv_obj_t *p_ty, lv_obj_t *p_id_lbl,
-                                   lv_obj_t *p_bar, lv_obj_t *p_barf,
-                                   const char *nz,
-                                   int use_name_w, int use_noz_x, int icon_x, int label_x,
-                                   bool on_grid) {
-                apply_info_geom(nullptr, nullptr, p_ht, p_vt, p_nm, p_th, p_nz,
-                                 use_name_w, use_noz_x, 0);
-                // "Ext" in a one-column section is the only name this narrow;
-                // the XL tier's font doesn't fit it on the Console.
-                if (use_name_w < 36) {
-                  const font::Font *narrow_font = id(roboto_16);
-                  lv_obj_set_style_text_font(p_nm, narrow_font, LV_PART_MAIN);
-                }
-                apply_slot_geom(p_icon, p_fi, p_hu, p_em, p_ac, p_bar, p_barf, p_ty, p_id_lbl,
-                                 icon_x, label_x);
-                if (unit.is_vt) { lv_obj_set_hidden(p_ht, true);
-                                   lv_obj_set_hidden(p_vt, false); }
-                else             { lv_obj_set_hidden(p_ht, false);
-                                   lv_obj_set_hidden(p_vt, true); }
-                { char nb[40];
-                  if (unit.is_vt) {
-                    if (nz[0] && !on_grid) snprintf(nb, sizeof(nb), "Ext-%s", nz);
-                    else                    snprintf(nb, sizeof(nb), "Ext");
-                  } else if (!unit.custom_name.empty()) {
-                    snprintf(nb, sizeof(nb), "%s", unit.custom_name.c_str());
-                  } else {
-                    snprintf(nb, sizeof(nb), "AMS-%c", 'A' + (int)(unit.id % 26));
-                  }
-                  lv_label_set_text(p_nm, nb);
-                  lv_obj_set_style_text_color(p_nm, lv_color_hex(unit.drying ? 0xFF9E6E : 0x00C64D), LV_PART_MAIN); }
-                if (unit.is_vt) {
-                  lv_label_set_text(p_th, "");
-                } else {
-                  char tb[24];
-                  snprintf(tb, sizeof(tb), "%.0f\u00B0\n%d%%", unit.temp, unit.humidity);
-                  lv_label_set_text(p_th, tb);
-                  lv_obj_set_style_text_color(p_th, lv_color_hex(unit.drying ? 0xFF9E6E : 0xA0A0A0), LV_PART_MAIN);
-                  lv_obj_set_style_img_recolor(p_ht, lv_color_hex(unit.drying ? 0xFF9E6E : 0x00C64D), LV_PART_MAIN);
-                }
-                lv_label_set_text(p_nz, nz);
-                if (unit.is_vt && on_grid) place_ext_letter(p_nz, icon_x);
-                fill_spool(unit, p_fi, p_hu, p_em, p_ac, p_ty, p_id_lbl, p_bar, p_barf);
-              };
-
-              // Blank the B side when an odd single-slot unit has no partner.
-              auto blank_b = [&](int k) {
-                lv_obj_set_hidden(pb_ht[k], true);
-                lv_obj_set_hidden(pb_vt[k], true);
-                lv_label_set_text(pb_nm[k], ""); lv_label_set_text(pb_th[k], "");
-                lv_label_set_text(pb_nz[k], "");
-                lv_obj_set_hidden(pb_fi[k], true);
-                lv_obj_set_hidden(pb_hu[k], true);
-                lv_obj_set_hidden(pb_em[k], true);
-                lv_obj_set_hidden(pb_ac[k], true);
-                lv_label_set_text(pb_ty[k], ""); lv_label_set_text(pb_id[k], "");
-                lv_obj_set_hidden(pb_bar[k], true);
-                lv_obj_set_height(pb_barf[k], 0);
-              };
-
-              // Pending single-slot unit waiting for a pair partner (-1 = none).
-              int pending_u = -1;
-              const char *pending_nz = "";
-
-              // Flush the pending single-slot unit as a row, optionally with a
-              // second section u_b. u_c is a second external spool, shown in the
-              // same section as the first one (the last section on the row).
-              //
-              // Two AMS HT units split the row in half, as each needs room for
-              // its name and temp/humidity. So does HT + one external spool on
-              // the Panda Touch, which has the width to spare. Anything else uses
-              // the regular rows' grid, so spools line up with the AMS slots above:
-              //   | HT info   | HT spool | Ext label | spool L | spool R |
-              //   | Ext info  | spool L  | spool R   |
-              // A second section's info takes column 1. Sibling x positions on
-              // the B side are relative to b0, where that side starts.
-              auto flush_pending = [&](int u_b, const char *nz_b, int u_c, const char *nz_c) {
-                if (pair_used >= 5) { pending_u = -1; return; }
-                int k = pair_used++;
-                int sp = ds - page * PER_PAGE;
-                ds++;
-                if (sp >= 0 && sp < PER_PAGE) {
-                  // Reorder among flex siblings to sp -- flex then owns the actual
-                  // on-screen stacking position (see comment above ams_rows_wrap).
-                  lv_obj_move_to_index(prow[k], sp);
-                  lv_obj_set_scrollable(prow[k], false);
-                  lv_obj_set_hidden(prow[k], false);
-                  lv_obj_set_height(prow[k], ROW_H);
-                  lv_obj_set_user_data(pa_hit[k], (void*)(intptr_t)-1);
-                  lv_obj_set_user_data(pb_hit[k], (void*)(intptr_t)-1);
-                  lv_obj_set_user_data(pc_hit[k], (void*)(intptr_t)-1);
-                  lv_obj_set_hidden(pc_hit[k], true);
-                  bool two_ht = u_b >= 0 && !s.ams_units[u_b].is_vt;
-                  bool wide_single = u_b >= 0 && u_c < 0 && SCREEN_H >= 400;
-                  if (two_ht || wide_single) {
-                    // A half is a much smaller width budget than a regular row's
-                    // info column, so name_w/noz_x/noz_w (sized for that bigger
-                    // budget) can run the nozzle label straight into the icon on
-                    // a narrower screen. Cap noz_x to leave wrap_size + margins
-                    // free for the icon, and derive the rest from it (name right
-                    // edge always 4px before noz_x, icon always a few px after
-                    // noz_x+noz_w).
-                    lv_obj_set_flex_grow(pa_side[k], 1);
-                    int pair_side_w = (SCREEN_W - 1) / 2;
-                    int pair_text_end_max = pair_side_w - wrap_size - 8;
-                    int pair_noz_x = std::max(128, std::min(noz_x, pair_text_end_max - noz_w));
-                    int pair_name_w = 94 + (pair_noz_x - 128);
-                    int pair_icon_x  = pair_noz_x + noz_w + 4;
-                    int pair_label_x = pair_icon_x - 14;
-                    fill_side(s.ams_units[pending_u],
-                              pa_ht[k],pa_vt[k],pa_nm[k],pa_th[k],pa_nz[k],
-                              pa_icon[k],pa_fi[k],pa_hu[k],pa_em[k],pa_ac[k],pa_ty[k],pa_id[k],
-                              pa_bar[k],pa_barf[k], pending_nz,
-                              pair_name_w, pair_noz_x, pair_icon_x, pair_label_x, false);
-                    set_hit(pa_hit[k], s.ams_units[pending_u]);
-                    fill_side(s.ams_units[u_b],
-                              pb_ht[k],pb_vt[k],pb_nm[k],pb_th[k],pb_nz[k],
-                              pb_icon[k],pb_fi[k],pb_hu[k],pb_em[k],pb_ac[k],pb_ty[k],pb_id[k],
-                              pb_bar[k],pb_barf[k], nz_b,
-                              pair_name_w, pair_noz_x, pair_icon_x, pair_label_x, false);
-                    set_hit(pb_hit[k], s.ams_units[u_b]);
-                    // A half: the whole side is the target.
-                    lv_obj_set_x(pb_hit[k], 0);
-                    lv_obj_set_width(pb_hit[k], lv_pct(100));
-                  } else {
-                    const int GRID_LABEL_W = 60;  // type/id labels, tab_ams.yaml
-                    int col_w = grid_col_w;
-                    auto col_x = [&](int i) { return info_w + COL_GAP + i * (col_w + COL_GAP); };
-                    auto icon_at = [&](int i) { return col_x(i) + (col_w - wrap_size) / 2; };
-                    auto label_at = [&](int i) { return col_x(i) + (col_w - GRID_LABEL_W) / 2; };
-                    int b0 = col_x(1) - 1;
-                    lv_obj_set_flex_grow(pa_side[k], 0);
-                    lv_obj_set_width(pa_side[k], b0 - 1);
-                    fill_side(s.ams_units[pending_u],
-                              pa_ht[k],pa_vt[k],pa_nm[k],pa_th[k],pa_nz[k],
-                              pa_icon[k],pa_fi[k],pa_hu[k],pa_em[k],pa_ac[k],pa_ty[k],pa_id[k],
-                              pa_bar[k],pa_barf[k], pending_nz,
-                              name_w, noz_x, icon_at(0), label_at(0), true);
-                    set_hit(pa_hit[k], s.ams_units[pending_u]);
-                    // A lone spool ends the section, the way an HT spool ends its own.
-                    int b_col = (u_c >= 0) ? 2 : 3;
-                    if (u_b >= 0) {
-                      fill_side(s.ams_units[u_b],
-                                pb_ht[k],pb_vt[k],pb_nm[k],pb_th[k],pb_nz[k],
-                                pb_icon[k],pb_fi[k],pb_hu[k],pb_em[k],pb_ac[k],pb_ty[k],pb_id[k],
-                                pb_bar[k],pb_barf[k], nz_b,
-                                col_w + 1 - 30, noz_x, icon_at(b_col) - b0, label_at(b_col) - b0, true);
-                      set_hit(pb_hit[k], s.ams_units[u_b]);
-                      // On the grid the spool has one column; the rest of the
-                      // side (an Ext label, empty columns) opens nothing.
-                      lv_obj_set_x(pb_hit[k], col_x(b_col) - b0);
-                      lv_obj_set_width(pb_hit[k], col_w);
-                    } else {
-                      blank_b(k);
-                    }
-                    if (u_c >= 0) {
-                      int c_col = (u_b >= 0) ? 3 : 1;
-                      apply_slot_geom(pc_icon[k], pc_fi[k], pc_hu[k], pc_em[k], pc_ac[k],
-                                      pc_bar[k], pc_barf[k], pc_ty[k], pc_id[k],
-                                      icon_at(c_col) - b0, label_at(c_col) - b0);
-                      fill_spool(s.ams_units[u_c], pc_fi[k], pc_hu[k], pc_em[k], pc_ac[k],
-                                 pc_ty[k], pc_id[k], pc_bar[k], pc_barf[k]);
-                      lv_obj_set_hidden(pc_icon[k], false);
-                      lv_label_set_text(pc_noz[k], nz_c);
-                      lv_obj_set_width(pc_noz[k], noz_w);
-                      lv_obj_set_style_text_font(pc_noz[k], tier_noz_font, LV_PART_MAIN);
-                      place_ext_letter(pc_noz[k], icon_at(c_col) - b0);
-                      // Its own target over its column, on top of side B's.
-                      lv_obj_set_x(pc_hit[k], col_x(c_col) - b0);
-                      lv_obj_set_width(pc_hit[k], col_w);
-                      lv_obj_set_hidden(pc_hit[k], false);
-                      set_hit(pc_hit[k], s.ams_units[u_c]);
-                    }
-                  }
-                  if (u_c < 0) {
-                    lv_obj_set_hidden(pc_icon[k], true);
-                    lv_label_set_text(pc_noz[k], "");
-                    lv_label_set_text(pc_ty[k], ""); lv_label_set_text(pc_id[k], "");
-                  }
-                  // Nothing to separate unless the row has a second section.
-                  if (u_b >= 0) lv_obj_set_hidden(p_div[k], false);
-                  else          lv_obj_set_hidden(p_div[k], true);
-                } else {
-                  lv_obj_set_hidden(prow[k], true);
-                }
-                pending_u = -1;
-              };
-
-              // Place one unit: multi-slot \u2192 regular row; single-slot \u2192 pair row.
-              // u2 is a second external spool to show alongside u (-1 = none).
-              auto place = [&](int u, const char *nz, int u2, const char *nz2) {
-                const auto &unit = s.ams_units[u];
-                if (unit.is_ht || unit.is_vt) {
-                  if (pending_u >= 0) {
-                    flush_pending(u, nz, u2, nz2);
-                  } else {
-                    pending_u = u; pending_nz = nz;
-                    if (u2 >= 0) flush_pending(-1, "", u2, nz2);
-                  }
-                } else {
-                  if (reg_used >= 8) return;
-                  int k = reg_used++;
-                  int sp = ds - page * PER_PAGE;
-                  ds++;
-                  if (sp >= 0 && sp < PER_PAGE) {
-                    lv_obj_move_to_index(row[k], sp);
-                    lv_obj_set_scrollable(row[k], false);
-                    lv_obj_set_hidden(row[k], false);
-                    lv_obj_set_height(row[k], ROW_H);
-                    apply_info_geom(rinfo[k], ric[k], rht[k], rvt[k], rnm[k], rth[k], rnz[k],
-                                     name_w, noz_x, info_w);
-                    { char nb[40];
-                      if (!unit.custom_name.empty()) snprintf(nb, sizeof(nb), "%s", unit.custom_name.c_str());
-                      else                           snprintf(nb, sizeof(nb), "AMS-%c", 'A' + (int)(unit.id % 26));
-                      lv_label_set_text(rnm[k], nb);
-                      lv_obj_set_style_text_color(rnm[k], lv_color_hex(unit.drying ? 0xFF9E6E : 0x00C64D), LV_PART_MAIN); }
-                    { char tb[24]; snprintf(tb, sizeof(tb), "%.0f\u00B0\n%d%%", unit.temp, unit.humidity);
-                      lv_label_set_text(rth[k], tb);
-                      // Icon, name and temp/humidity turn orange while the AMS is drying.
-                      lv_obj_set_style_text_color(rth[k], lv_color_hex(unit.drying ? 0xFF9E6E : 0xA0A0A0), LV_PART_MAIN);
-                      lv_obj_set_style_img_recolor(ric[k], lv_color_hex(unit.drying ? 0xFF9E6E : 0x00C64D), LV_PART_MAIN); }
-                    lv_label_set_text(rnz[k], nz);
-                    lv_obj_set_hidden(ric[k], false);
-                    lv_obj_set_hidden(rht[k], true);
-                    lv_obj_set_hidden(rvt[k], true);
-                    for (int j = 0; j < 4; j++) {
-                      apply_slot_geom(rslicon[k][j], rfill[k][j], rhub[k][j], remp[k][j], ract[k][j],
-                                       rbar[k][j], rbarf[k][j], rtype[k][j], rid_r[k][j], -1, -1);
-                      // Show a spool when physically present OR assigned (so a
-                      // direct assign to an empty slot is visible). Truly-empty
-                      // slots (no assignment) open the assign-by-id dialog.
-                      bool pr = (j < (int)unit.trays.size()) &&
-                                (unit.trays[j].present || unit.trays[j].spool_id > 0);
-                      // Active (currently fed) spool: tray_now == ams_id*4 + slot
-                      bool active = (s.tray_now != 255) && (s.tray_now != 254) &&
-                                    (s.tray_now == unit.id * 4 + j);
-                      if (pr) {
-                        const auto &tr = unit.trays[j];
-                        unsigned long cv = tr.color_hex.empty() ? 0x4A4A4A
-                                         : strtoul(tr.color_hex.c_str(), nullptr, 16);
-                        lv_obj_set_style_img_recolor(rfill[k][j], lv_color_hex(cv), LV_PART_MAIN);
-                        lv_obj_set_hidden(rfill[k][j], false);
-                        lv_obj_set_hidden(rhub[k][j], false);
-                        lv_obj_set_hidden(remp[k][j], true);
-                        lv_label_set_text(rtype[k][j], tr.material_type.empty() ? "?" : tr.material_type.c_str());
-                        if (tr.spool_id > 0) { char ib[16]; snprintf(ib, sizeof(ib), "#%d", tr.spool_id);
-                                               lv_label_set_text(rid_r[k][j], ib); }
-                        else lv_label_set_text(rid_r[k][j], "");
-                        lv_obj_set_user_data(rhit[k][j],
-                          (void*)(intptr_t)(((unsigned)unit.id << 16) | (unsigned)(tr.slot & 0xFF)));
-                        lv_obj_set_clickable(rhit[k][j], true);
-                        lv_obj_set_scrollable(rhit[k][j], false);
-                        // Vertical fill bar — only shown when weight is known
-                        if (tr.label_weight_g > 0.0f) {
-                          float pct = std::max(0.0f, std::min(1.0f, tr.remaining_g / tr.label_weight_g));
-                          int fill_h = (int)(pct * slot_bar_h + 0.5f);
-                          lv_obj_set_height(rbarf[k][j], fill_h);
-                          lv_obj_set_y(rbarf[k][j], slot_bar_bottom - fill_h);
-                          lv_obj_set_style_bg_color(rbarf[k][j], lv_color_hex(bambuddy_api::remaining_bar_color((int)(pct * 100.0f + 0.5f))), LV_PART_MAIN);
-                          lv_obj_set_hidden(rbar[k][j], false);
-                        } else {
-                          lv_obj_set_hidden(rbar[k][j], true);
-                          lv_obj_set_height(rbarf[k][j], 0);
-                        }
-                      } else {
-                        lv_obj_set_hidden(rfill[k][j], true);
-                        lv_obj_set_hidden(rhub[k][j], true);
-                        lv_obj_set_hidden(remp[k][j], false);
-                        lv_label_set_text(rtype[k][j], ""); lv_label_set_text(rid_r[k][j], "");
-                        // Empty slot: pack ams_id+slot with bit 30 set so the hit
-                        // handler opens the assign-by-id dialog instead of the modal.
-                        lv_obj_set_user_data(rhit[k][j],
-                          (void*)(intptr_t)(0x40000000u | ((unsigned)unit.id << 16) | (unsigned)(j & 0xFF)));
-                        lv_obj_set_clickable(rhit[k][j], true);
-                        lv_obj_set_scrollable(rhit[k][j], false);
-                        lv_obj_set_hidden(rbar[k][j], true);
-                        lv_obj_set_height(rbarf[k][j], 0);
-                      }
-                      // Active-spool dashed ring overlay
-                      if (active && pr) {
-                        lv_obj_set_hidden(ract[k][j], false);
-                      } else {
-                        lv_obj_set_hidden(ract[k][j], true);
-                      }
-                    }
-                  } else {
-                    lv_obj_set_hidden(row[k], true);
-                  }
-                }
-              };
-
-              // Route units in list order so the category sort applied by the
-              // backend component (regular AMS → AMS HT → Ext spools) is honoured
-              // on screen.  In dual-nozzle mode each row is tagged with its own
-              // nozzle letter (L/R) rather than grouping all-L-then-all-R — the
-              // old grouping floated a left-nozzle external spool above the AMS
-              // units, breaking the requested order.
-              auto nozzle_letter = [&](int u) -> const char * {
-                if (!s.dual_nozzle) return "";
-                int nv = s.ams_units[u].nozzle;
-                return (nv == 1) ? "L" : (nv == 0) ? "R" : "";
-              };
-              for (int u = 0; u < n_ams; u++) {
-                // Two external spools share one section, left spool first.
-                int u2 = -1;
-                int first = u;
-                if (s.ams_units[u].is_vt && u + 1 < n_ams && s.ams_units[u + 1].is_vt) {
-                  u2 = u + 1;
-                  if (s.ams_units[first].nozzle == 0 && s.ams_units[u2].nozzle == 1) std::swap(first, u2);
-                }
-                place(first, nozzle_letter(first), u2, u2 >= 0 ? nozzle_letter(u2) : "");
-                if (u2 >= 0) u++;
-              }
-              if (pending_u >= 0) flush_pending(-1, "", -1, "");
-
-              // Hide unused widget slots
-              for (int k = reg_used;  k < 8; k++) lv_obj_set_hidden(row[k], true);
-              for (int k = pair_used; k < 5; k++) lv_obj_set_hidden(prow[k], true);
-
-              // Disable scrolling on the AMS container (nav buttons replace drag-scroll)
-              lv_obj_set_scrollable(id(content_ams), false);
-
-              // Pagination nav bar
-              {
-                int total_slots = ds;
-                int max_page = (total_slots + PER_PAGE - 1) / PER_PAGE;
-                if (max_page < 1) max_page = 1;
-                if (page >= max_page) { id(ams_page) = max_page - 1; }
-                bool show_nav = (max_page > 1);
-                if (show_nav) {
-                  lv_obj_set_hidden(id(ams_pg_prev), false);
-                  lv_obj_set_hidden(id(ams_pg_next), false);
-                  lv_obj_set_hidden(id(ams_pg_label), false);
-                  if (page == 0)
-                    lv_obj_add_state(id(ams_pg_prev), LV_STATE_DISABLED);
-                  else
-                    lv_obj_clear_state(id(ams_pg_prev), LV_STATE_DISABLED);
-                  if (page >= max_page - 1)
-                    lv_obj_add_state(id(ams_pg_next), LV_STATE_DISABLED);
-                  else
-                    lv_obj_clear_state(id(ams_pg_next), LV_STATE_DISABLED);
-                  char pb[32]; snprintf(pb, sizeof(pb), "%d / %d", page + 1, max_page);
-                  lv_label_set_text(id(ams_pg_label), pb);
-                } else {
-                  lv_obj_set_hidden(id(ams_pg_prev), true);
-                  lv_obj_set_hidden(id(ams_pg_next), true);
-                  lv_obj_set_hidden(id(ams_pg_label), true);
-                }
-              }
-            } // end if (ams_dirty)
-
-            // ---- AMS removed spool toast (runs every tick, not gated on ams_dirty) ----
-            {
-              bool toast_on = s.ams_removed_toast_expiry_ms > 0 &&
-                              millis() < s.ams_removed_toast_expiry_ms;
-              if (toast_on) {
-                lv_obj_set_hidden(id(ams_removed_toast), false);
-                lv_label_set_text(id(ams_removed_toast_lbl), s.ams_removed_spool_desc.c_str());
-              } else {
-                lv_obj_set_hidden(id(ams_removed_toast), true);
+            static uint32_t prev_ams_sig = 0xFFFFFFFF;
+            uint32_t sig = 2166136261u;
+            auto mix = [&](uint32_t v) { sig ^= v; sig *= 16777619u; };
+            auto mixs = [&](const std::string &str) {
+              for (unsigned char c : str) { sig ^= c; sig *= 16777619u; }
+            };
+            mix((uint32_t) s.printers.size());
+            mixs(s.selected_printer_id);
+            mix(s.printer_connected ? 1u : 0u);
+            mix(s.dual_nozzle ? 1u : 0u);
+            mix((uint32_t) (s.tray_now + 2));
+            mix((uint32_t) s.ams_units.size());
+            for (const auto &u : s.ams_units) {
+              mix((uint32_t) u.id);
+              mix(u.is_ht ? 1u : 0u);
+              mix(u.is_vt ? 1u : 0u);
+              mix(u.drying ? 1u : 0u);
+              mix((uint32_t) (u.nozzle + 2));
+              mix((uint32_t) lroundf(u.temp * 10.0f));
+              mix((uint32_t) u.humidity);
+              mixs(u.custom_name);
+              mix((uint32_t) u.trays.size());
+              for (const auto &tr : u.trays) {
+                mix((uint32_t) tr.slot);
+                mix(tr.present ? 1u : 0u);
+                mix((uint32_t) tr.spool_id);
+                mix((uint32_t) lroundf(tr.label_weight_g * 10.0f));
+                mix((uint32_t) lroundf(tr.remaining_g * 10.0f));
+                mix((uint32_t) (tr.remain_pct + 2));
+                mixs(tr.material_type);
+                mixs(tr.color_hex);
               }
             }
-          } // end dirty-check block
+            if (sig != prev_ams_sig) {
+              prev_ams_sig = sig;
+              id(render_ams).execute();
+            }
+          }
+
+          // ---- AMS removed spool toast (runs every tick) ----
+          {
+            bool toast_on = s.ams_removed_toast_expiry_ms > 0 &&
+                            millis() < s.ams_removed_toast_expiry_ms;
+            if (toast_on) {
+              lv_obj_set_hidden(id(ams_removed_toast), false);
+              lv_label_set_text(id(ams_removed_toast_lbl), s.ams_removed_spool_desc.c_str());
+            } else {
+              lv_obj_set_hidden(id(ams_removed_toast), true);
+            }
+          }
 
           // ---- Settings tab: printer list ----
           {

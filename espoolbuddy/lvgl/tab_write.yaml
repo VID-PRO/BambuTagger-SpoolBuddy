@@ -1,0 +1,144 @@
+# ============================================================================
+# CONTENT: WRITE TAG (Pi SpoolBuddy Write Tag page)
+#
+# Three equal tabs (Existing Spool / New Spool / Replace Tag) over a two-column
+# body: left panel with the searchable spool list or the New Spool form, right
+# panel with the NFC status and write/untag actions. Both panels are built
+# dynamically by the render_write script in app.yaml from DisplayState and the
+# write_* globals, so the page scales to both 480x320 and 800x480.
+# ============================================================================
+obj:
+  id: content_write
+  width: 100%
+  height: 100%
+  styles: sty_panel
+  scrollbar_mode: "OFF"
+  hidden: true
+  pad_all: 0
+  layout:
+    type: flex
+    flex_flow: column
+    pad_row: 0
+  widgets:
+    # ---- Top tab bar: Existing Spool | New Spool | Replace Tag ----
+    - obj:
+        width: 100%
+        height: 36
+        bg_color: 0x2D2D2D
+        bg_opa: COVER
+        border_width: 0
+        pad_all: 0
+        scrollbar_mode: "OFF"
+        layout:
+          type: flex
+          flex_flow: row
+        widgets:
+          - button:
+              id: write_tab_btn_0
+              flex_grow: 1
+              height: 36
+              bg_opa: TRANSP
+              border_width: 0
+              radius: 0
+              pad_all: 0
+              scrollbar_mode: "OFF"
+              on_click:
+                then:
+                  - script.execute: {id: write_set_tab, tab: 0}
+              widgets:
+                - label:
+                    id: write_tab_lbl_0
+                    width: 100%
+                    text: "Existing Spool"
+                    text_font: roboto_16
+                    text_color: 0x808080
+                    text_align: CENTER
+                    align: CENTER
+          - button:
+              id: write_tab_btn_1
+              flex_grow: 1
+              height: 36
+              bg_opa: TRANSP
+              border_width: 0
+              radius: 0
+              pad_all: 0
+              scrollbar_mode: "OFF"
+              on_click:
+                then:
+                  - script.execute: {id: write_set_tab, tab: 1}
+              widgets:
+                - label:
+                    id: write_tab_lbl_1
+                    width: 100%
+                    text: "New Spool"
+                    text_font: roboto_16
+                    text_color: 0x808080
+                    text_align: CENTER
+                    align: CENTER
+          - button:
+              id: write_tab_btn_2
+              flex_grow: 1
+              height: 36
+              bg_opa: TRANSP
+              border_width: 0
+              radius: 0
+              pad_all: 0
+              scrollbar_mode: "OFF"
+              on_click:
+                then:
+                  - script.execute: {id: write_set_tab, tab: 2}
+              widgets:
+                - label:
+                    id: write_tab_lbl_2
+                    width: 100%
+                    text: "Replace Tag"
+                    text_font: roboto_16
+                    text_color: 0x808080
+                    text_align: CENTER
+                    align: CENTER
+    # ---- Two-column body ----
+    - obj:
+        width: 100%
+        flex_grow: 1
+        bg_opa: TRANSP
+        border_width: 0
+        pad_all: 0
+        scrollbar_mode: "OFF"
+        layout:
+          type: flex
+          flex_flow: row
+        widgets:
+          # Left: spool list or New Spool form (built by render_write)
+          - obj:
+              id: write_left
+              flex_grow: 1
+              height: 100%
+              bg_opa: TRANSP
+              border_width: 0
+              pad_all: 8
+              scrollbar_mode: "OFF"
+              layout:
+                type: flex
+                flex_flow: column
+                pad_row: 6
+              widgets: []
+          # Right: NFC status + actions (built by render_write)
+          - obj:
+              id: write_right
+              width: 40%
+              height: 100%
+              bg_color: 0x1A1A1A
+              bg_opa: COVER
+              border_color: 0x3D3D3D
+              border_width: 1
+              border_side: LEFT
+              radius: 0
+              pad_all: 8
+              scrollbar_mode: "OFF"
+              layout:
+                type: flex
+                flex_flow: column
+                flex_align_main: center
+                flex_align_cross: center
+                pad_row: 6
+              widgets: []

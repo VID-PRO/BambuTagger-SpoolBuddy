@@ -604,6 +604,9 @@ void BambuddyAPIComponent::http_task_loop() {
         case HttpJob::CREATE_SPOOL_FROM_TAG:
           api_create_spool_from_tag(job.s1, job.s2, job.filament);
           break;
+        case HttpJob::CREATE_SPOOL:
+          api_create_spool(job.s1, job.s2, job.s3, job.s4, job.s5, job.f1);
+          break;
         case HttpJob::UPDATE_CALIBRATION:
           if (!api_report_calibration_point(job.f1, job.f2)) cal_unsynced_ = true;
           cal_report_jobs_--;
@@ -1406,18 +1409,92 @@ void BambuddyAPIComponent::show_tag_write_result(int spool_id, const std::string
   if (shown)
     set_tag_write_stage(success ? TagWriteStage::DONE : TagWriteStage::FAILED, spool_id,
                         success ? "" : msg);
+  // A successful write links the tag to the spool, so the Inventory/Write
+  // lists need a fresh tagged/untagged split.
+  if (shown && success) request_inventory_spools();
 }
 
 void BambuddyAPIComponent::request_tag_write() {
   lock_state();
   const int spool_id = display_state_.current_filament.spool_id;
   unlock_state();
+  request_tag_write_for(spool_id);
+}
+
+void BambuddyAPIComponent::request_tag_write_for(int spool_id) {
   if (spool_id <= 0) return;
   set_tag_write_stage(TagWriteStage::REQUESTING, spool_id);
   HttpJob job;
   job.kind = HttpJob::REQUEST_TAG_WRITE;
   job.i1 = spool_id;
   enqueue_job(job);
+}
+
+void BambuddyAPIComponent::untag_spool(int spool_id) {
+  if (spool_id <= 0) return;
+  HttpJob job;
+  job.kind = HttpJob::LINK_TAG_TO_SPOOL;
+  job.i1 = spool_id;  // s1="" -> unlink
+  enqueue_job(job);
+}
+
+void BambuddyAPIComponent::create_spool(const std::string &material,
+                                        const std::string &subtype,
+                                        const std::string &brand,
+                                        const std::string &color_name,
+                                        const std::string &color_hex,
+                                        float label_weight) {
+  HttpJob job;
+  job.kind = HttpJob::CREATE_SPOOL;
+  job.s1 = material;
+  job.s2 = subtype;
+  job.s3 = brand;
+  job.s4 = color_name;
+  job.s5 = color_hex;
+  job.f1 = label_weight;
+  enqueue_job(job);
+}
+
+void BambuddyAPIComponent::api_create_spool(const std::string &material,
+                                            const std::string &subtype,
+                                            const std::string &brand,
+                                            const std::string &color_name,
+                                            const std::string &color_hex,
+                                            float label_weight) {
+  if (spoolman_inventory_) {
+    set_status("Create spool in Bambuddy web UI (Spoolman mode)");
+    return;
+  }
+  std::string rgba = color_hex;
+  if (rgba.size() == 6) rgba += "FF";
+  if (rgba.size() != 8) rgba = "808080FF";
+  std::string mat = material.empty() ? "PLA" : material;
+  std::ostringstream js;
+  js << "{\"material\":" << json_string(mat);
+  if (!subtype.empty()) js << ",\"subtype\":" << json_string(subtype);
+  if (!brand.empty()) js << ",\"brand\":" << json_string(brand);
+  if (!color_name.empty()) js << ",\"color_name\":" << json_string(color_name);
+  js << ",\"rgba\":" << json_string(rgba);
+  int lw = (int) (label_weight > 0.0f ? label_weight + 0.5f : 1000.0f);
+  js << ",\"label_weight\":" << lw;
+  js << ",\"note\":" << json_string("Created by BambuTagger - SpoolBuddy") << "}";
+  std::string resp;
+  if (!http_post_api("/inventory/spools", js.str(), resp)) {
+    ESP_LOGW(TAG, "api_create_spool: POST failed");
+    set_status("Create spool failed");
+    return;
+  }
+  int id = parse_json_int(resp, "id", 0);
+  char msg[48];
+  if (id > 0) snprintf(msg, sizeof(msg), "Created spool #%d", id);
+  else snprintf(msg, sizeof(msg), "Spool created");
+  set_status(msg);
+  if (id > 0) {
+    lock_state();
+    display_state_.created_spool_id = id;
+    unlock_state();
+  }
+  request_inventory_spools();
 }
 
 void BambuddyAPIComponent::api_request_tag_write(int spool_id) {
@@ -4494,6 +4571,7 @@ void BambuddyAPIComponent::parse_ams_data(const std::string &json,
             tray.color_hex = color8.substr(0, 6);
           tray.nozzle_temp_min = parse_json_int(tobj, "nozzle_temp_min", 0);
           tray.nozzle_temp_max = parse_json_int(tobj, "nozzle_temp_max", 0);
+          tray.remain_pct      = parse_json_int(tobj, "remain", -1);
           tray.spool_id        = parse_json_int(tobj, "spool_id", 0);
           // Bambu AMS tray states — rather than maintaining an allowlist of
           // "present" values, exclude the known "no spool" states and treat
@@ -4560,6 +4638,7 @@ void BambuddyAPIComponent::parse_ams_data(const std::string &json,
             tray.color_hex = color8.substr(0, 6);
           tray.nozzle_temp_min  = parse_json_int(tobj, "nozzle_temp_min", 0);
           tray.nozzle_temp_max  = parse_json_int(tobj, "nozzle_temp_max", 0);
+          tray.remain_pct       = parse_json_int(tobj, "remain", -1);
           tray.spool_id         = parse_json_int(tobj, "spool_id", 0);
           // Consider the slot occupied when a material type is reported and the
           // colour is not the all-zero placeholder "00000000".
@@ -5088,12 +5167,22 @@ void BambuddyAPIComponent::api_get_inventory_spools() {
     sp.color_hex  = (rgba.size() >= 6) ? rgba.substr(0, 6) : "";
     sp.location   = parse_json_string(obj, "storage_location");
     sp.location_id = parse_json_int(obj, "location_id", 0);
-    sp.tagged     = !parse_json_string(obj, "tag_uid").empty();
+    sp.tag_uid    = parse_json_string(obj, "tag_uid");
+    if (sp.tag_uid.empty()) sp.tag_uid = parse_json_string(obj, "tray_uuid");
+    sp.tagged     = !sp.tag_uid.empty();
     sp.net_weight_g = parse_json_float(obj, "label_weight", 0.0f);
-    float used = parse_json_float(obj, "weight_used", 0.0f);
+    sp.weight_used_g = parse_json_float(obj, "weight_used", 0.0f);
     sp.remaining_g = sp.net_weight_g > 0.0f
-                     ? std::max(0.0f, sp.net_weight_g - used)
+                     ? std::max(0.0f, sp.net_weight_g - sp.weight_used_g)
                      : 0.0f;
+    sp.core_weight_g = parse_json_float(obj, "core_weight", 0.0f);
+    sp.last_scale_weight_g = parse_json_float(obj, "last_scale_weight", 0.0f);
+    sp.cost_per_kg = parse_json_float(obj, "cost_per_kg", 0.0f);
+    sp.nozzle_temp_min = parse_json_int(obj, "nozzle_temp_min", 0);
+    sp.nozzle_temp_max = parse_json_int(obj, "nozzle_temp_max", 0);
+    sp.slicer_filament = parse_json_string(obj, "slicer_filament_name");
+    if (sp.slicer_filament.empty())
+      sp.slicer_filament = parse_json_string(obj, "slicer_filament");
     all.push_back(std::move(sp));
   };
 
@@ -5460,6 +5549,7 @@ void BambuddyAPIComponent::api_link_tag(int spool_id, const std::string &uid,
     unlock_state();
     api_get_spool(spool_id);
   }
+  request_inventory_spools();
 }
 
 void BambuddyAPIComponent::api_create_spool_from_tag(const std::string &uid,

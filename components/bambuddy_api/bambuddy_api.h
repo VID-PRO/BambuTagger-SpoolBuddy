@@ -315,6 +315,7 @@ struct AMSTray {
   int spool_id{0};            // Bambuddy inventory spool id (0 = unknown)
   float label_weight_g{0.0f}; // full spool filament weight from inventory (g)
   float remaining_g{0.0f};    // estimated remaining filament (g)
+  int remain_pct{-1};          // printer's remaining % (remain), -1 unknown
   std::string brand;           // e.g. "eSUN" (from inventory spool.brand)
   std::string subtype;         // e.g. "Matte" (from inventory spool.subtype)
   std::string color_name;      // e.g. "Bone White" (from inventory spool.color_name)
@@ -377,15 +378,27 @@ struct InventorySpool {
   std::string location;      // storage_location name, "" if none
   int location_id{0};        // fallback when only location_id is set
   float net_weight_g{0.0f};  // label_weight: full spool filament weight
+  float weight_used_g{0.0f};
   float remaining_g{0.0f};   // max(0, label_weight - weight_used)
+  float core_weight_g{0.0f};
+  float last_scale_weight_g{0.0f};
+  float cost_per_kg{0.0f};
+  int nozzle_temp_min{0};
+  int nozzle_temp_max{0};
+  std::string tag_uid;       // tag_uid (or tray_uuid) when tagged
+  std::string slicer_filament; // slicer preset name, "" if none
   bool tagged{false};        // has a tag_uid (NFC / Bambu RFID)
   bool operator==(const InventorySpool &o) const {
     return id == o.id && material == o.material && subtype == o.subtype &&
            brand == o.brand && color_name == o.color_name &&
            color_hex == o.color_hex && location == o.location &&
            location_id == o.location_id &&
-           net_weight_g == o.net_weight_g && remaining_g == o.remaining_g &&
-           tagged == o.tagged;
+           net_weight_g == o.net_weight_g && weight_used_g == o.weight_used_g &&
+           remaining_g == o.remaining_g && core_weight_g == o.core_weight_g &&
+           last_scale_weight_g == o.last_scale_weight_g &&
+           cost_per_kg == o.cost_per_kg && nozzle_temp_min == o.nozzle_temp_min &&
+           nozzle_temp_max == o.nozzle_temp_max && tag_uid == o.tag_uid &&
+           slicer_filament == o.slicer_filament && tagged == o.tagged;
   }
   bool operator!=(const InventorySpool &o) const { return !(*this == o); }
 };
@@ -538,6 +551,9 @@ struct DisplayState {
   std::vector<InventorySpool> inventory_spools;
   bool inventory_spools_loading{false};
   uint32_t inventory_spools_generation{0};
+  // Last spool created by the Write Tag page's New Spool form; the UI selects
+  // it automatically once the create call returns.
+  int created_spool_id{0};
 
   // Deadline (millis) for the unlinked-tag sticky panel. Mirrored from the
   // private unlinked_tag_expiry_ms_ so the YAML can show a countdown.
@@ -758,6 +774,9 @@ class BambuddyAPIComponent : public Component {
   void request_recent_spools();
   // Inventory page — fetch the full active spool list (tagged included).
   void request_inventory_spools();
+  void api_create_spool(const std::string &material, const std::string &subtype,
+                        const std::string &brand, const std::string &color_name,
+                        const std::string &color_hex, float label_weight);
   // Spool-ID keypad: look up spool_id in Bambuddy, for the line naming the
   // spool under the typed number. 0 clears the lookup.
   void lookup_spool(int spool_id);
@@ -839,6 +858,16 @@ class BambuddyAPIComponent : public Component {
   // Create a minimal PLA spool in inventory pre-linked to the current tag,
   // then fetch it and set spool_selected = true.
   void create_spool_from_tag();
+
+  // Write Tag page (Pi-style): create a spool from the New Spool form.
+  void create_spool(const std::string &material, const std::string &subtype,
+                    const std::string &brand, const std::string &color_name,
+                    const std::string &color_hex, float label_weight);
+  // Ask Bambuddy to queue a write of an arbitrary inventory spool to this
+  // console (the Write Tag page selects a spool without scanning it first).
+  void request_tag_write_for(int spool_id);
+  // Clear the tag link of a spool (Replace Tag -> Untag Selected Spool).
+  void untag_spool(int spool_id);
 
   // Record the current scale reading (filament + spool body) as the new weight
   // for a spool. Enqueues UPDATE_SPOOL_WEIGHT; the HTTP task POSTs the raw
@@ -1205,6 +1234,7 @@ class BambuddyAPIComponent : public Component {
       FETCH_INVENTORY_SPOOLS, // same endpoint → fill inventory_spools (all spools, tagged included)
       LINK_TAG_TO_SPOOL,     // PATCH /inventory/spools/{id}/link-tag; spoolman: PATCH /spoolman/inventory/spools/{id}/tag (or unlink)
       CREATE_SPOOL_FROM_TAG, // POST /inventory/spools with current tag_uid; spoolman: POST /spoolman/inventory/spools, then PATCH …/{id}/tag
+      CREATE_SPOOL,          // POST /inventory/spools with form fields (Write Tag -> New Spool)
       UPDATE_CALIBRATION,      // POST /calibration/set-factor (reference + measured net)
       UPDATE_SPOOL_WEIGHT,     // PATCH /inventory/spools/{id} {"weight_used": X}
       ARCHIVE_SPOOL,           // POST /inventory/spools/{id}/archive; spoolman: POST /spoolman/inventory/spools/{id}/archive
@@ -1228,6 +1258,7 @@ class BambuddyAPIComponent : public Component {
     } kind;
     std::string s1, s2, s3;  // generic string params
     std::string s4;          // LINK_TAG_TO_SPOOL unlink: the tag to erase once it succeeds
+    std::string s5;          // CREATE_SPOOL: colour hex RRGGBB
     int i1{0};
     int i2{0};  // second int param (e.g. tray_slot for CLEAR_ASSIGNMENT)
     int i3{0};  // third int param (e.g. spool_id for CLEAR_ASSIGNMENT in Spoolman mode)

@@ -11,12 +11,14 @@ storage-location tags and sleep all work the same way there. Its page walks
 through every screen.
 
 - **Scan a tag**: hold an NFC tag (Bambu Lab spool tag, or your own NTAG
-  213/215/216) near the console's or scale's PN532 antenna. The console
-  jumps to the NFC tab automatically on a new scan; with no tag on the reader
-  that tab shows *Place spool tag on reader*.
+  213/215/216) near the console's or scale's PN532 antenna. On the **Home**
+  tab this overlays the dashboard with the scanned spool; with no tag on the
+  reader Home shows the dashboard with stats, the device panel and the
+  current spool card. On the **Write** tab scans stay in its NFC status panel
+  instead of jumping away.
 
-  <img src="images/ui/full/nfc-waiting.png" alt="NFC tab waiting for a tag: NFC icon and Place spool tag on reader" width="360">
-  <img src="images/ui/full/nfc-spool.png" alt="NFC tab showing a scanned spool: name, colour, remaining weight, the tag chip in the top-left corner, and Quick Weight / Print Label / Done buttons" width="360">
+  <img src="images/ui/full/nfc-waiting.png" alt="Home dashboard with stats, device panel and current spool card" width="360">
+  <img src="images/ui/full/nfc-spool.png" alt="Home scan flow showing a scanned spool: name, colour, remaining weight, the tag chip in the top-left corner, and Quick Weight / Print Label / Done buttons" width="360">
 
 - **Scan + load auto-assigns the AMS slot**: after scanning a tag linked to
   a known spool, loading that physical spool into any AMS slot within the
@@ -47,7 +49,7 @@ through every screen.
 
 - **Removing a spool from the AMS behaves like scanning it**: when a known,
   already-loaded spool is taken out of an AMS slot, BambuTagger - SpoolBuddy treats that
-  exactly like the tag being scanned again (same chime, same jump to the NFC
+  exactly like the tag being scanned again (same chime, same jump to the Home
   tab). You can immediately load it into the same or a different slot and
   that slot gets assigned/configured automatically, same as a fresh scan.
   When you pull several spools, the console holds the one pulled last; it
@@ -230,22 +232,37 @@ through every screen.
   and to clear its assignment; tapping an empty slot opens the same spool-ID
   keypad to assign a spool to it.
 
-  <img src="images/ui/full/ams.png" alt="AMS tab: AMS units with spool colours, material, spool IDs, remaining-filament bars, temperature and humidity" width="360">
+  <img src="images/ui/full/ams.png" alt="AMS tab: Pi-style cards with AMS unit name, nozzle badge, temperature and humidity indicators, spool colours, material and remaining-filament bars" width="360">
   <img src="images/ui/full/ams-slot.png" alt="AMS slot detail: spool brand and material, colour, temperature range, AMS and slot, weight bar, and Print Label and Clear Assignment buttons" width="360">
   <img src="images/ui/full/spool-keypad.png" alt="Spool-ID keypad for Drawer slot 4: 37 typed, matching TPU 95A, Bambu Lab, Orange, with a 10-key pad, backspace and Assign" width="360">
 
-- **Swipe between AMS pages**: on the AMS tab, swipe left for the next page and
-  right for the previous one — the same thing the prev/next buttons do, and
-  equally limited to the pages that actually exist.
-- **AMS rows per screen**: Settings → Features → **Rows/Page** controls how
-  many AMS rows are shown at once (1/2/3 on the WT32-SC01 Plus console,
-  1/2/3/5 on Panda Touch). Fewer rows per page means each row — and its
-  icons and text — grows to fill the freed space instead of leaving it
-  blank; more AMS units than fit on one page are reached via the existing
-  prev/next buttons. Defaults to the max for your console, which looks the
-  same as before this setting existed.
+- **Inventory**: the Inventory tab shows the Pi-style searchable card grid:
+  tap the search field to type on the on-screen keyboard, use the filter
+  pills (All, In AMS, and one per material), and tap a spool card to open
+  its detail sheet with remaining weight, fill bar, material, brand, colour,
+  core, location, gross/scale weight, tag and nozzle range.
 
-  <img src="images/ui/full/settings-features.png" alt="Settings → Features: Rows/Page and Clear Location on AMS Load toggles" width="360">
+  <img src="images/ui/full/inventory.png" alt="Inventory tab: search field, filter pills and spool cards with colour, material, remaining weight and AMS badge" width="360">
+  <img src="images/ui/full/inventory-detail.png" alt="Inventory spool detail sheet with AMS location, spool visual, remaining weight bar and detail grid" width="360">
+
+- **Write Tag**: the Write tab mirrors the Pi kiosk's Write Tag page with
+  **Existing Spool**, **New Spool** and **Replace Tag** tabs. Pick an untagged
+  spool on the left, then place an NTAG on the reader and tap **Write Tag** on
+  the right; **New Spool** creates a spool from the Simple/Full form and
+  selects it for writing; **Replace Tag** lists tagged spools, warns that the
+  old tag will be unlinked and offers **Replace Tag** and **Untag Selected
+  Spool**. The right-hand panel shows the selected spool, tag/UID detection
+  and write progress/success/error states.
+
+  <img src="images/ui/full/write-existing.png" alt="Write tab, Existing Spool: list of untagged spools and NFC status panel" width="360">
+  <img src="images/ui/full/write-selected.png" alt="Write tab with a spool selected and Write Tag button" width="360">
+  <img src="images/ui/full/write-new.png" alt="Write tab, New Spool form with material, colour, brand and weight fields" width="360">
+  <img src="images/ui/full/write-replace.png" alt="Write tab, Replace Tag: tagged spool with warning, Replace Tag and Untag Selected Spool" width="360">
+
+- **Features settings**: Settings → Features holds **Clear Location on AMS Load**
+  (plus **Sound** on consoles with a speaker).
+
+  <img src="images/ui/full/settings-features.png" alt="Settings → Features: Clear Location on AMS Load toggle (and Sound on consoles with a speaker)" width="360">
 
 - **Plate-clear popup**: when Bambuddy's queue is waiting for you to confirm
   the build plate is empty after a print, the console shows a full-screen

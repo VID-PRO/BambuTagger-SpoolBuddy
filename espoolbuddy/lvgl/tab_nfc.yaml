@@ -1,5 +1,8 @@
+# NOTE: This is the scan/spool episode overlay shown on Home (id nfc_flow).
+# The Write tab (tab id 1) is the separate Pi-style Write Tag page in
+# tab_write.yaml.
 obj:
-  id: content_nfc
+  id: nfc_flow
   width: 100%
   height: 100%
   styles: sty_panel

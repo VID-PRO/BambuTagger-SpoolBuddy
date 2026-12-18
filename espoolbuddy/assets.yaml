@@ -49,6 +49,18 @@ image:
     transparency: alpha_channel
     resize: 70x70
   - platform: file
+    file: ${espoolbuddy_images}/spool_fill.png
+    id: img_spool_fill_56
+    type: grayscale
+    transparency: alpha_channel
+    resize: 56x56
+  - platform: file
+    file: ${espoolbuddy_images}/spool_empty.png
+    id: img_spool_empty_56
+    type: grayscale
+    transparency: alpha_channel
+    resize: 56x56
+  - platform: file
     file: ${espoolbuddy_images}/spool_empty.png
     id: img_spool_empty_45
     type: grayscale
@@ -175,6 +187,20 @@ font:
     glyphs: " 0123456789.,-+gk°"
 
   # Material Design Icons
+  # Small MDI font for the AMS/Inventory/Write indicators (thermometer,
+  # humidity drop, check, clear, search, refresh).
+  - file: "https://github.com/Templarian/MaterialDesign-Webfont/raw/master/fonts/materialdesignicons-webfont.ttf"
+    id: mdi_16
+    size: 16
+    bpp: 4
+    glyphs:
+      - "\U000F050F"   # thermometer
+      - "\U000F058C"   # water
+      - "\U000F012C"   # check
+      - "\U000F0156"   # close
+      - "\U000F0349"   # magnify
+      - "\U000F0140"   # chevron-down
+      - "\U000F0450"   # refresh
   - file: "https://github.com/Templarian/MaterialDesign-Webfont/raw/master/fonts/materialdesignicons-webfont.ttf"
     id: mdi_24
     size: 24
@@ -193,6 +219,8 @@ font:
       - "\U000F042B"   # printer-3d (printer status icon)
       - "\U000F0143"   # chevron-up (quick-settings grab handle)
       - "\U000F006E"   # backspace (spool-ID keypad)
+      - "\U000F0396"   # nfc (Write Tag compact status icon)
+      - "\U000F012C"   # check (Write Tag compact success icon)
   - file: "https://github.com/Templarian/MaterialDesign-Webfont/raw/master/fonts/materialdesignicons-webfont.ttf"
     id: mdi_30
     size: 30
@@ -213,4 +241,7 @@ font:
     bpp: 4
     glyphs:
       - "\U000F1276"   # magnify-scan (plate-clear confirm popup)
-      - "\U000F0396"   # nfc (NFC tab: waiting for a tag)
+      - "\U000F0396"   # nfc (NFC status icons)
+      - "\U000F012C"   # check (Write Tag success)
+      - "\U000F0156"   # close (Write Tag error)
+      - "\U000F0026"   # alert (warnings)

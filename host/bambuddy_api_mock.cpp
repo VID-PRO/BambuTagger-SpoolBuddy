@@ -175,6 +175,12 @@ FilamentInfo filament_from_spool(const DemoSpool &s) {
   return fi;
 }
 
+// Tag UID -> demo spool id. Tags not listed here resolve as unlinked.
+std::map<std::string, int> &tag_links() {
+  static std::map<std::string, int> links = {{"04A1B2C3D4E5F6", 39}};
+  return links;
+}
+
 // Inventory page / Home stats: every demo spool plus the ones created from
 // tags, in the same shape the real api_get_inventory_spools() produces.
 void fill_inventory_spools(DisplayState &ds) {
@@ -188,19 +194,20 @@ void fill_inventory_spools(DisplayState &ds) {
     sp.color_name = s.color_name;
     sp.color_hex = s.color_hex;
     sp.net_weight_g = s.label_weight_g;
+    sp.weight_used_g = s.label_weight_g - s.remaining_g;
     sp.remaining_g = s.remaining_g;
+    sp.core_weight_g = 250.0f;
+    sp.nozzle_temp_min = 190;
+    sp.nozzle_temp_max = 240;
+    for (const auto &kv : tag_links()) {
+      if (kv.second == s.id) { sp.tag_uid = kv.first; sp.tagged = true; break; }
+    }
     ds.inventory_spools.push_back(sp);
   };
   for (const auto &s : DEMO_SPOOLS) add(s);
   for (const auto &s : created_spools()) add(s);
   ds.inventory_spools_loading = false;
   ds.inventory_spools_generation++;
-}
-
-// Tag UID -> demo spool id. Tags not listed here resolve as unlinked.
-std::map<std::string, int> &tag_links() {
-  static std::map<std::string, int> links = {{"04A1B2C3D4E5F6", 39}};
-  return links;
 }
 
 }  // namespace
@@ -651,20 +658,57 @@ void BambuddyAPIComponent::request_tag_write() {
   set_tag_write_stage(TagWriteStage::WAITING, display_state_.current_filament.spool_id);
 }
 
+void BambuddyAPIComponent::request_tag_write_for(int spool_id) {
+  set_tag_write_stage(TagWriteStage::WAITING, spool_id);
+}
+
+void BambuddyAPIComponent::untag_spool(int spool_id) {
+  for (auto it = tag_links().begin(); it != tag_links().end();) {
+    if (it->second == spool_id) it = tag_links().erase(it);
+    else ++it;
+  }
+  fill_inventory_spools(display_state_);
+  set_status("Tag unlinked");
+}
+
+void BambuddyAPIComponent::create_spool(const std::string &material, const std::string &subtype,
+                                        const std::string &brand, const std::string &color_name,
+                                        const std::string &color_hex, float label_weight) {
+  DemoSpool ns{};
+  ns.id = DEMO_SPOOLS[0].id + 1 + (int) created_spools().size();
+  ns.material = intern(material.empty() ? "PLA" : material);
+  ns.subtype = intern(subtype);
+  ns.brand = intern(brand);
+  ns.color_hex = intern(color_hex);
+  ns.color_name = intern(color_name);
+  ns.label_weight_g = label_weight > 0 ? label_weight : 1000.0f;
+  ns.remaining_g = ns.label_weight_g;
+  created_spools().push_back(ns);
+  display_state_.created_spool_id = ns.id;
+  fill_inventory_spools(display_state_);
+  set_status("Created spool #" + std::to_string(ns.id));
+}
+
 void BambuddyAPIComponent::cancel_tag_write() {
   set_tag_write_stage(TagWriteStage::NONE);
   set_status("Tag write cancelled");
 }
 
 void BambuddyAPIComponent::sim_tag_write_result(bool success) {
+  int cur = display_state_.current_filament.spool_id;
+  int sid = cur > 0 ? cur : display_state_.tag_write_spool_id;
   if (success) {
     display_state_.current_filament.tag_format = "open_tag_3d";
     display_state_.tag_filament = TagFilamentInfo{};
     tag_written_scan_gen_ = display_state_.nfc_scan_generation;
-    tag_written_spool_id_ = display_state_.current_filament.spool_id;
+    tag_written_spool_id_ = sid;
+    if (sid > 0 && !display_state_.last_tag_uid.empty()) {
+      tag_links()[display_state_.last_tag_uid] = sid;
+      fill_inventory_spools(display_state_);
+    }
   }
   set_tag_write_stage(success ? TagWriteStage::DONE : TagWriteStage::FAILED,
-                      display_state_.tag_write_spool_id,
+                      sid > 0 ? sid : display_state_.tag_write_spool_id,
                       success ? "" : "Tag too small: needs 129 bytes, holds 48");
   set_status(success ? "Tag written successfully" : "Tag write failed");
 }

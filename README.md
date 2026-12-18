@@ -10,7 +10,7 @@ just [ESPHome](https://esphome.io) firmware flashed straight onto the
 boards.
 
 <p align="center">
-  <img src="docs/images/ui/full/pandatouch-ams.png" alt="BambuTagger - SpoolBuddy console showing the AMS tab: each AMS unit of the selected printer with its spools' colours, materials and spool IDs, remaining-filament bars, temperature and humidity" width="640"><br>
+  <img src="docs/images/ui/full/pandatouch-ams.png" alt="BambuTagger - SpoolBuddy console showing the AMS tab: Pi-style cards for each AMS unit of the selected printer with temperature/humidity indicators, spool colours, materials and remaining-filament bars" width="640"><br>
   <sub>The console's AMS view: every loaded spool with its material, Bambuddy spool ID and remaining filament.
   <a href="#using-it-day-to-day">More screens below.</a></sub>
 </p>
@@ -114,13 +114,13 @@ just works without you thinking about it.
       <sub><b>AMS slot</b> — tap a slot for its spool's details</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/images/ui/full/nfc-spool.png" alt="NFC tab after scanning a tag: spool name, colour, remaining weight and actions" width="380"><br>
+      <img src="docs/images/ui/full/nfc-spool.png" alt="Home scan flow after scanning a tag: spool name, colour, remaining weight and actions" width="380"><br>
       <sub><b>NFC</b> — scanned spool, ready to load into the AMS</sub>
     </td>
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/images/ui/full/nfc-unlinked.png" alt="NFC tab for a tag that isn't linked to any spool, with Add to Inventory and Assign Spool buttons" width="380"><br>
+      <img src="docs/images/ui/full/nfc-unlinked.png" alt="Home scan flow for a tag that isn't linked to any spool, with Add to Inventory and Assign Spool buttons" width="380"><br>
       <sub><b>Unknown tag</b> — add it to the inventory or link an existing spool</sub>
     </td>
     <td align="center">
