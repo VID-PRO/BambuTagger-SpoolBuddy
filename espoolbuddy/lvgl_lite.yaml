@@ -24,17 +24,8 @@
 # stacked full-size children.
 # ============================================================================
 
-# Lite-only assets. Kept here, not in assets.yaml, because only the Lite needs
-# them; everything else comes from assets.yaml like the full UI.
-image:
-  # Spool "shine" layer at the Lite's 45 px spool size (the full UI uses 80 px).
-  - platform: file
-    file: ${espoolbuddy_images}/spool_shine.png
-    id: img_spool_shine_45
-    type: grayscale
-    transparency: alpha_channel
-    resize: 45x45
-
+# Lite-only fonts. Images (including the 45 px spool shine layer) come from
+# assets.yaml like the full UI.
 font:
   # Lite-specific text fonts: Roboto Medium, and 14 px for the smallest text.
   # The full UI's Roboto Regular (assets.yaml roboto_*) renders too thin to
