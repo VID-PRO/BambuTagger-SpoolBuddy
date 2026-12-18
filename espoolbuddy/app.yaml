@@ -913,18 +913,24 @@ script:
             lv_obj_set_style_img_recolor(img, lv_color_hex(cv), 0);
             lv_obj_set_style_img_recolor_opa(img, LV_OPA_COVER, 0);
             lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
-            int hub_sz = COMPACT ? 14 : 18;
+            // Same 3-layer spool art as the AMS slot popup: fill + hub + shine.
+            int hub_sz = COMPACT ? 17 : 21;
             lv_obj_t *hub = lv_obj_create(wrap);
             lv_obj_set_size(hub, hub_sz, hub_sz);
             lv_obj_set_style_radius(hub, hub_sz / 2, 0);
             lv_obj_set_style_bg_color(hub, lv_color_hex(0x2D2D2D), 0);
             lv_obj_set_style_bg_opa(hub, LV_OPA_COVER, 0);
-            lv_obj_set_style_border_color(hub, lv_color_hex(0x1A1A1A), 0);
+            lv_obj_set_style_border_color(hub, lv_color_hex(0x4A4A4A), 0);
             lv_obj_set_style_border_width(hub, 1, 0);
             lv_obj_set_style_pad_all(hub, 0, 0);
             lv_obj_set_scrollable(hub, false);
             lv_obj_remove_flag(hub, LV_OBJ_FLAG_CLICKABLE);
             lv_obj_align(hub, LV_ALIGN_CENTER, 0, 0);
+            lv_obj_t *shine = lv_image_create(wrap);
+            lv_image_set_src(shine, COMPACT ? id(img_spool_shine_45) : id(img_spool_shine_56));
+            lv_obj_set_size(shine, SPOOL, SPOOL);
+            lv_obj_align(shine, LV_ALIGN_CENTER, 0, 0);
+            lv_obj_remove_flag(shine, LV_OBJ_FLAG_CLICKABLE);
 
             // Material + subtype
             std::string name = sp.material.empty() ? "--" : sp.material;
@@ -1267,13 +1273,18 @@ script:
                 lv_obj_set_style_img_recolor(img, lv_color_hex(cv), 0);
                 lv_obj_set_style_img_recolor_opa(img, LV_OPA_COVER, 0);
                 lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
-                lv_obj_t *hub = mk_base(wrap, 24, 24);
-                lv_obj_set_style_radius(hub, 12, 0);
+                lv_obj_t *hub = mk_base(wrap, 26, 26);
+                lv_obj_set_style_radius(hub, 13, 0);
                 lv_obj_set_style_bg_color(hub, lv_color_hex(0x2D2D2D), 0);
                 lv_obj_set_style_bg_opa(hub, LV_OPA_COVER, 0);
-                lv_obj_set_style_border_color(hub, lv_color_hex(0x1A1A1A), 0);
+                lv_obj_set_style_border_color(hub, lv_color_hex(0x4A4A4A), 0);
                 lv_obj_set_style_border_width(hub, 1, 0);
-                lv_obj_align(hub, LV_ALIGN_TOP_MID, 0, SPOOL / 2 - 12);
+                lv_obj_align(hub, LV_ALIGN_TOP_MID, 0, 22);
+                lv_obj_t *shine = lv_image_create(wrap);
+                lv_image_set_src(shine, id(img_spool_shine_70));
+                lv_obj_set_size(shine, SPOOL, SPOOL);
+                lv_obj_align(shine, LV_ALIGN_TOP_MID, 0, 0);
+                lv_obj_remove_flag(shine, LV_OBJ_FLAG_CLICKABLE);
                 if (active) {
                   lv_obj_t *dot = mk_base(wrap, 8, 8);
                   lv_obj_set_style_radius(dot, 4, 0);
@@ -1399,13 +1410,18 @@ script:
               lv_obj_set_style_img_recolor(img, lv_color_hex(cv), 0);
               lv_obj_set_style_img_recolor_opa(img, LV_OPA_COVER, 0);
               lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
-              lv_obj_t *hub = mk_base(wrap, 16, 16);
+              lv_obj_t *hub = mk_base(wrap, 17, 17);
               lv_obj_set_style_radius(hub, 8, 0);
               lv_obj_set_style_bg_color(hub, lv_color_hex(0x2D2D2D), 0);
               lv_obj_set_style_bg_opa(hub, LV_OPA_COVER, 0);
-              lv_obj_set_style_border_color(hub, lv_color_hex(0x1A1A1A), 0);
+              lv_obj_set_style_border_color(hub, lv_color_hex(0x4A4A4A), 0);
               lv_obj_set_style_border_width(hub, 1, 0);
               lv_obj_center(hub);
+              lv_obj_t *shine = lv_image_create(wrap);
+              lv_image_set_src(shine, id(img_spool_shine_45));
+              lv_obj_set_size(shine, SINGLE_SPOOL, SINGLE_SPOOL);
+              lv_obj_align(shine, LV_ALIGN_CENTER, 0, 0);
+              lv_obj_remove_flag(shine, LV_OBJ_FLAG_CLICKABLE);
               if (active) {
                 lv_obj_t *dot = mk_base(wrap, 6, 6);
                 lv_obj_set_style_radius(dot, 3, 0);

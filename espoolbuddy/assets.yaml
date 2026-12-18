@@ -54,6 +54,32 @@ image:
     type: grayscale
     transparency: alpha_channel
     resize: 56x56
+  # Shine highlight overlays matching the 3-layer spool art from the AMS slot
+  # popup (fill + hub + shine), pre-rendered at each on-screen spool size.
+  - platform: file
+    file: ${espoolbuddy_images}/spool_shine.png
+    id: img_spool_shine_32
+    type: grayscale
+    transparency: alpha_channel
+    resize: 32x32
+  - platform: file
+    file: ${espoolbuddy_images}/spool_shine.png
+    id: img_spool_shine_45
+    type: grayscale
+    transparency: alpha_channel
+    resize: 45x45
+  - platform: file
+    file: ${espoolbuddy_images}/spool_shine.png
+    id: img_spool_shine_56
+    type: grayscale
+    transparency: alpha_channel
+    resize: 56x56
+  - platform: file
+    file: ${espoolbuddy_images}/spool_shine.png
+    id: img_spool_shine_70
+    type: grayscale
+    transparency: alpha_channel
+    resize: 70x70
   - platform: file
     file: ${espoolbuddy_images}/spool_empty.png
     id: img_spool_empty_56

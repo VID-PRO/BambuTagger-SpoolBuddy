@@ -106,7 +106,7 @@ obj:
                           scrollbar_mode: "OFF"
                           widgets:
                             - image: {id: nfc_spool_fill, src: img_spool_fill_lg, align: CENTER, image_recolor: 0x808080, image_recolor_opa: COVER}
-                            - obj: {id: nfc_spool_hub, align: CENTER, width: 30, height: 30, radius: 15, bg_color: 0x1A1A1A, bg_opa: COVER, border_width: 1, border_color: 0x4A4A4A, pad_all: 0, scrollbar_mode: "OFF"}
+                            - obj: {id: nfc_spool_hub, align: CENTER, width: 30, height: 30, radius: 15, bg_color: 0x2D2D2D, bg_opa: COVER, border_width: 1, border_color: 0x4A4A4A, pad_all: 0, scrollbar_mode: "OFF"}
                             - image: {id: nfc_spool_shine, src: img_spool_shine_lg, align: CENTER}
                       # ---- Storage location badge — shown only when the spool
                       # has one assigned (fi.storage_location non-empty).
@@ -684,7 +684,7 @@ obj:
                     scrollbar_mode: "OFF"
                     widgets:
                       - image: {id: nfc_unlinked_spool_fill, src: img_spool_fill_lg, align: CENTER, image_recolor: 0x4A4A4A, image_recolor_opa: COVER}
-                      - obj: {align: CENTER, width: 30, height: 30, radius: 15, bg_color: 0x1A1A1A, bg_opa: COVER, border_width: 1, border_color: 0x4A4A4A, pad_all: 0, scrollbar_mode: "OFF"}
+                      - obj: {align: CENTER, width: 30, height: 30, radius: 15, bg_color: 0x2D2D2D, bg_opa: COVER, border_width: 1, border_color: 0x4A4A4A, pad_all: 0, scrollbar_mode: "OFF"}
                       - image: {src: img_spool_shine_lg, align: CENTER}
                 # Names the tag type: "New Bambu Lab Tag discovered" etc.
                 - label:
@@ -998,6 +998,10 @@ obj:
                                                       - lambda: |-
                                                           intptr_t d=(intptr_t)lv_obj_get_user_data(id(picker_btn_0));
                                                           if(d>0){bambuddy->link_tag_to_spool((int)d);lv_obj_set_hidden(id(nfc_picker_panel), true);}
+                                              - image:
+                                                  src: img_spool_shine_32
+                                                  align: CENTER
+                                                  clickable: false
                                         - obj:
                                             width: 92
                                             height: SIZE_CONTENT
@@ -1140,6 +1144,10 @@ obj:
                                                       - lambda: |-
                                                           intptr_t d=(intptr_t)lv_obj_get_user_data(id(picker_btn_1));
                                                           if(d>0){bambuddy->link_tag_to_spool((int)d);lv_obj_set_hidden(id(nfc_picker_panel), true);}
+                                              - image:
+                                                  src: img_spool_shine_32
+                                                  align: CENTER
+                                                  clickable: false
                                         - obj:
                                             width: 92
                                             height: SIZE_CONTENT
@@ -1282,6 +1290,10 @@ obj:
                                                       - lambda: |-
                                                           intptr_t d=(intptr_t)lv_obj_get_user_data(id(picker_btn_2));
                                                           if(d>0){bambuddy->link_tag_to_spool((int)d);lv_obj_set_hidden(id(nfc_picker_panel), true);}
+                                              - image:
+                                                  src: img_spool_shine_32
+                                                  align: CENTER
+                                                  clickable: false
                                         - obj:
                                             width: 92
                                             height: SIZE_CONTENT
@@ -1438,6 +1450,10 @@ obj:
                                                       - lambda: |-
                                                           intptr_t d=(intptr_t)lv_obj_get_user_data(id(picker_btn_3));
                                                           if(d>0){bambuddy->link_tag_to_spool((int)d);lv_obj_set_hidden(id(nfc_picker_panel), true);}
+                                              - image:
+                                                  src: img_spool_shine_32
+                                                  align: CENTER
+                                                  clickable: false
                                         - obj:
                                             width: 92
                                             height: SIZE_CONTENT
@@ -1580,6 +1596,10 @@ obj:
                                                       - lambda: |-
                                                           intptr_t d=(intptr_t)lv_obj_get_user_data(id(picker_btn_4));
                                                           if(d>0){bambuddy->link_tag_to_spool((int)d);lv_obj_set_hidden(id(nfc_picker_panel), true);}
+                                              - image:
+                                                  src: img_spool_shine_32
+                                                  align: CENTER
+                                                  clickable: false
                                         - obj:
                                             width: 92
                                             height: SIZE_CONTENT
@@ -1722,6 +1742,10 @@ obj:
                                                       - lambda: |-
                                                           intptr_t d=(intptr_t)lv_obj_get_user_data(id(picker_btn_5));
                                                           if(d>0){bambuddy->link_tag_to_spool((int)d);lv_obj_set_hidden(id(nfc_picker_panel), true);}
+                                              - image:
+                                                  src: img_spool_shine_32
+                                                  align: CENTER
+                                                  clickable: false
                                         - obj:
                                             width: 92
                                             height: SIZE_CONTENT
@@ -1878,6 +1902,10 @@ obj:
                                                       - lambda: |-
                                                           intptr_t d=(intptr_t)lv_obj_get_user_data(id(picker_btn_6));
                                                           if(d>0){bambuddy->link_tag_to_spool((int)d);lv_obj_set_hidden(id(nfc_picker_panel), true);}
+                                              - image:
+                                                  src: img_spool_shine_32
+                                                  align: CENTER
+                                                  clickable: false
                                         - obj:
                                             width: 92
                                             height: SIZE_CONTENT
@@ -2020,6 +2048,10 @@ obj:
                                                       - lambda: |-
                                                           intptr_t d=(intptr_t)lv_obj_get_user_data(id(picker_btn_7));
                                                           if(d>0){bambuddy->link_tag_to_spool((int)d);lv_obj_set_hidden(id(nfc_picker_panel), true);}
+                                              - image:
+                                                  src: img_spool_shine_32
+                                                  align: CENTER
+                                                  clickable: false
                                         - obj:
                                             width: 92
                                             height: SIZE_CONTENT
@@ -2162,6 +2194,10 @@ obj:
                                                       - lambda: |-
                                                           intptr_t d=(intptr_t)lv_obj_get_user_data(id(picker_btn_8));
                                                           if(d>0){bambuddy->link_tag_to_spool((int)d);lv_obj_set_hidden(id(nfc_picker_panel), true);}
+                                              - image:
+                                                  src: img_spool_shine_32
+                                                  align: CENTER
+                                                  clickable: false
                                         - obj:
                                             width: 92
                                             height: SIZE_CONTENT
