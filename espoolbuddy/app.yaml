@@ -2874,6 +2874,9 @@ script:
           // A spool ID reads "# 37", a weight "500 g".
           if (mode == 2) lv_obj_set_hidden(id(keypad_prefix), true);
           else lv_obj_set_hidden(id(keypad_prefix), false);
+          // Calibration needs a tare with an empty pad first: expose TARE / NULL
+          // in the keypad so the zero point is set before the known weight.
+          lv_obj_set_hidden(id(btn_keypad_tare), mode != 2);
           lv_label_set_text(id(keypad_unit), mode == 2 ? "g" : "");
           lv_obj_set_hidden(id(keypad_modal), false);
       - script.execute: keypad_show

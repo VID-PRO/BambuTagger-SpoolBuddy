@@ -3238,6 +3238,21 @@ lvgl:
                                       - label: {id: keypad_spool_detail, width: 100%, text: "", text_font: roboto_12, text_color: 0xA0A0A0, long_mode: DOT}
                           - obj: {width: 100%, flex_grow: 1, bg_opa: TRANSP, border_width: 0, pad_all: 0}
                           - button:
+                              id: btn_keypad_tare
+                              width: 100%
+                              height: 46
+                              hidden: true
+                              bg_color: 0x2D2D2D
+                              border_color: 0x00AE42
+                              border_width: 2
+                              radius: 6
+                              scrollbar_mode: "OFF"
+                              on_click:
+                                then:
+                                  - lambda: 'bambuddy->request_tare();'
+                              widgets:
+                                - label: {text: "TARE / NULL", text_font: roboto_16, text_color: 0x00C64D, align: CENTER}
+                          - button:
                               id: btn_keypad_cancel
                               width: 100%
                               height: 46

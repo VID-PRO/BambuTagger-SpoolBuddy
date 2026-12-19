@@ -1104,7 +1104,19 @@ void BambuddyAPIComponent::on_local_sample(float gross) {
   }
   local_have_value_ = true;
   local_gross_      = gross;
+  local_capture_samples_[local_capture_sample_pos_] = gross;
+  local_capture_sample_pos_ = (local_capture_sample_pos_ + 1) % LOCAL_CAPTURE_SAMPLE_N;
+  if (local_capture_sample_count_ < LOCAL_CAPTURE_SAMPLE_N) local_capture_sample_count_++;
   on_scale_reading(gross, local_stable_);
+}
+
+float BambuddyAPIComponent::local_recent_median() const {
+  if (local_capture_sample_count_ == 0) return local_gross_;
+  float sorted[LOCAL_CAPTURE_SAMPLE_N];
+  for (size_t i = 0; i < local_capture_sample_count_; i++) sorted[i] = local_capture_samples_[i];
+  std::sort(sorted, sorted + local_capture_sample_count_);
+  const size_t n = local_capture_sample_count_;
+  return (n % 2) ? sorted[n / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0f;
 }
 
 void BambuddyAPIComponent::republish_local_reading() {
@@ -1656,8 +1668,16 @@ void BambuddyAPIComponent::run_local_capture() {
     return;
   }
   const uint32_t min_wait = std::max(LOCAL_CAPTURE_MIN_WAIT_MS, local_stable_after_ms_);
-  if (age < min_wait || !local_stable_ || !local_live()) return;
+  if (age < min_wait || !local_live()) return;
+  // A noisy load cell can stay outside stable_band forever (e.g. an uncalibrated
+  // NAU7802 whose raw value swings by thousands of counts). Don't make Tare and
+  // Calibrate impossible in that case: after the minimum wait, use a median of
+  // the recent samples instead of a single instantaneous reading.
   if (!local_capture_.compare_exchange_strong(expected, LocalCapture::NONE)) return;
+  if (!local_stable_) {
+    ESP_LOGW(TAG, "%s from median (reading did not settle)",
+             kind == LocalCapture::TARE ? "Tare" : "Calibrate");
+  }
   if (kind == LocalCapture::TARE) {
     apply_local_tare();
   } else {
@@ -1669,7 +1689,9 @@ void BambuddyAPIComponent::apply_local_tare() {
   lock_state();
   // Hold off the heartbeat's calibration sync from before the value changes.
   cal_report_jobs_++;
-  tare_offset_ = local_gross_;
+  // Use the settled reading when we have one; on a noisy pad, the median of
+  // the last samples is a far better zero point than one swinging sample.
+  tare_offset_ = local_stable_ ? local_gross_ : local_recent_median();
   unlock_state();
   save_calibration_nvs();
   post_capture_result(true, CAPTURE_ERROR_NONE);
@@ -2370,7 +2392,8 @@ bool BambuddyAPIComponent::local_calibrate(float reference_weight_g) {
 
 void BambuddyAPIComponent::apply_local_calibration(float reference_weight_g) {
   lock_state();
-  float raw_net = local_gross_ - tare_offset_;
+  const float gross = local_stable_ ? local_gross_ : local_recent_median();
+  float raw_net = gross - tare_offset_;
   unlock_state();
   // A net this small is drift or noise on an empty pad, and dividing by it
   // would save a wildly wrong factor. Units match stable_band on any sensor.

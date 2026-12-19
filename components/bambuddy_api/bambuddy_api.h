@@ -120,9 +120,9 @@ static const char *const TAG = "bambuddy_api";
 // from esphome.project.version so it matches the version shown on the Settings
 // screen (ESPHOME_PROJECT_VERSION). Falls back to a bare tag if no project is set.
 #ifdef ESPHOME_PROJECT_VERSION
-static const char *const FIRMWARE_VERSION = "espoolbuddy-" ESPHOME_PROJECT_VERSION;
+static const char *const FIRMWARE_VERSION = "BambuTagger-" ESPHOME_PROJECT_VERSION;
 #else
-static const char *const FIRMWARE_VERSION = "espoolbuddy";
+static const char *const FIRMWARE_VERSION = "BambuTagger";
 #endif
 
 // Port the console receive server listens on, and the scale pushes to.
@@ -1178,6 +1178,10 @@ class BambuddyAPIComponent : public Component {
   enum class LocalCapture : uint8_t { NONE, TARE, CALIBRATE };
   void start_local_capture(LocalCapture kind, float reference_weight_g);
   void run_local_capture();
+  // Median of the last filtered gross readings. Used for tare/calibration
+  // when the load cell never reports itself settled (e.g. a noisy or slightly
+  // drifting empty pad): a single sample would make the zero point jump.
+  float local_recent_median() const;
   void apply_local_tare();
   void apply_local_calibration(float reference_weight_g);
   // LOCAL source: re-feed the last reading so a tare/calibration change shows
@@ -1757,6 +1761,12 @@ class BambuddyAPIComponent : public Component {
   uint32_t local_change_ms_{0};             // when the reading last moved by >= stable_band
   bool local_have_value_{false};
   bool local_stable_{false};
+  // Rolling window of recent filtered gross readings (main loop only) so a
+  // tare/calibrate can use a median when the reading never settles.
+  static constexpr size_t LOCAL_CAPTURE_SAMPLE_N = 24;
+  float local_capture_samples_[LOCAL_CAPTURE_SAMPLE_N]{};
+  size_t local_capture_sample_count_{0};
+  size_t local_capture_sample_pos_{0};
   // Pending tare/calibrate. The kind can be set from any task; the time and
   // reference weight are guarded by state_mutex_ and written first.
   std::atomic<LocalCapture> local_capture_{LocalCapture::NONE};

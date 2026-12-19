@@ -10,6 +10,7 @@
 #     (I2C1: SDA=GPIO4, SCL=GPIO3). No free GPIO is left for its IRQ line, so
 #     the reader runs in polling mode. Without a PN532 attached the console
 #     still boots normally; NFC is just reported as not OK.
+#   - Scale:  NAU7802 24-bit ADC + load cell, address 0x2A.
 #   - No speaker on Panda Touch. Unlike the console build, this file does not
 #     declare a speaker/rtttl/i2s_audio stack and does not pass speaker_id to
 #     bambuddy_api — the component gracefully no-ops the chime calls and the
@@ -32,15 +33,18 @@ substitutions:
   screen_rotation: "0"
 
 esphome:
-  name: espoolbuddy-console-pandatouch
-  friendly_name: ESPoolBuddy Console (Panda Touch)
+  name: spoolbuddy-console-pandatouch
+  friendly_name: BambuTagger-SpoolBuddy Console (Panda Touch)
   project:
-    name: espoolbuddy.console
+    name: spoolbuddy.console
     # Version is centralized in espoolbuddy/version.yaml (see packages: below).
   on_boot:
     - priority: 600
       then:
-        - logger.log: "SpoolBuddy booting..."
+        - logger.log: "BambuTagger-SpoolBuddy booting..."
+    - priority: -100
+      then:
+        - script.execute: nau_setup_calibration
 
 globals:
   - id: nau_offset_calibrated
@@ -215,7 +219,7 @@ wifi:
   # up as its own AP so captive_portal below can serve the WiFi setup page —
   # without this the portal is compiled in but unreachable.
   ap:
-    ssid: "ESPoolBuddy Panda"
+    ssid: "BambuTagger-SpoolBuddy PandaTouch"
     password: !secret ap_fallback_password
   on_connect:
     - logger.log: "WiFi connected"
@@ -275,7 +279,7 @@ i2c:
     frequency: 400000
 
   # I2C1 — rear I2C port (P2, next to the power switch), external PN532 NFC reader
-  - id: nfc_i2c
+  - id: ext_i2c
     sda: GPIO4
     scl:
       number: GPIO3
@@ -293,7 +297,7 @@ bambuddy_nfc:
   id: nfc_reader
   api_id: bambuddy     # id of the bambuddy_api: component below (required link)
   interface: i2c
-  i2c_id: nfc_i2c
+  i2c_id: ext_i2c
   # address: 0x24      # PN532 default
   # No irq_pin: the I2C port exposes only SDA/SCL, so ready-detection polls the status byte.
   poll_interval: 300   # ms between detect cycles (no IRQ, so this is always used)
@@ -311,7 +315,7 @@ sensor:
     name: "Load cell raw"
     entity_category: diagnostic
     disabled_by_default: true
-    i2c_id: nfc_i2c
+    i2c_id: ext_i2c
     gain: 128
     ldo_voltage: "3.0V"
     samples_per_second: 10
