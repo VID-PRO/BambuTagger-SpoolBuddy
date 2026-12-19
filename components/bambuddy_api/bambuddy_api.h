@@ -1763,7 +1763,7 @@ class BambuddyAPIComponent : public Component {
   bool local_stable_{false};
   // Rolling window of recent filtered gross readings (main loop only) so a
   // tare/calibrate can use a median when the reading never settles.
-  static constexpr size_t LOCAL_CAPTURE_SAMPLE_N = 24;
+  static constexpr size_t LOCAL_CAPTURE_SAMPLE_N = 64;
   float local_capture_samples_[LOCAL_CAPTURE_SAMPLE_N]{};
   size_t local_capture_sample_count_{0};
   size_t local_capture_sample_pos_{0};

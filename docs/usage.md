@@ -160,11 +160,12 @@ through every screen.
   <img src="images/ui/full/scale-settling.png" alt="Scale tab: 1019.8 g, Settling" width="360">
   <img src="images/ui/full/scale-no-scale.png" alt="Scale tab: No scale connected" width="360">
 
-  **Calibrate** asks for a known weight on the empty scale: type its weight
-  in grams on the keypad (it starts at the last one used) and tap
+  **Calibrate** opens the keypad. Tare the empty pad first with **TARE / NULL**
+  in the keypad (or the **TARE** button on the Scale tab), then place the known
+  weight, type its weight in grams (it starts at the last one used) and tap
   **Calibrate**.
 
-  <img src="images/ui/full/calibrate.png" alt="Calibrate scale keypad: 100 g entered, a 10-key pad with backspace, Cancel and Calibrate" width="360">
+  <img src="images/ui/full/calibrate.png" alt="Calibrate scale keypad: 100 g entered, TARE / NULL, a 10-key pad with backspace, Cancel and Calibrate" width="360">
 
 - **Quick Weight**: with a spool shown and the scale stable, the **Quick
   Weight** button shows the filament and total weight (e.g. *773g (1023g)*);

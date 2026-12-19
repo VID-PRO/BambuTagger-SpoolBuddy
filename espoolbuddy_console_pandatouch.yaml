@@ -331,10 +331,12 @@ sensor:
           return x;
       # Also rejects a lone bad sample: the driver ignores I2C read errors.
       - median:
-          window_size: 5
+          window_size: 9
           send_every: 1
+      # More samples in the average so the displayed value and the tare/
+      # calibration capture don't jump around on a noisy empty pad.
       - sliding_window_moving_average:
-          window_size: 8
+          window_size: 24
           send_every: 1
       # If readings fall under load, swap A+/A- or add `multiply: -1` here.
       # Tare and calibrate use the last value that passed this filter, so it
