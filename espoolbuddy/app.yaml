@@ -3465,6 +3465,18 @@ script:
               lv_label_set_text(id(modal_print_lbl), t);
             }
           }
+          // ---- Inventory detail sheet: Print Label status ----
+          if (label_printer::global_label_printer != nullptr &&
+              !lv_obj_is_hidden(id(inv_modal))) {
+            lv_obj_set_hidden(id(inv_modal_print_btn), false);
+            bool small;
+            if (const char *t = label_printer::button_text_update(
+                    id(inv_modal_print_lbl), id(inv_modal_spool), &small)) {
+              lv_obj_set_style_text_font(id(inv_modal_print_lbl),
+                  small ? id(roboto_12) : id(roboto_16), LV_PART_MAIN);
+              lv_label_set_text(id(inv_modal_print_lbl), t);
+            }
+          }
           #endif
 
           // ---- NFC tab (sticky spool) ----

@@ -65,7 +65,7 @@ bool Ct221bDriver::begin(const label_printer::LabelRaster &raster) {
       raster.bits.size() != (size_t) raster.row_bytes * raster.height)
     return false;
   this->raster_ = &raster;
-  this->part_ = SETUP;
+  this->part_ = PART_SETUP;
   this->part_pos_ = 0;
   this->size_ = SETUP_LEN + BITMAP_HEADER_LEN + BITMAP_BYTES + PRINT_SUFFIX_LEN;
   this->sent_all_ = false;
@@ -75,26 +75,26 @@ bool Ct221bDriver::begin(const label_printer::LabelRaster &raster) {
 
 const uint8_t *Ct221bDriver::part_data_(uint8_t part) const {
   switch (part) {
-    case SETUP:
+    case PART_SETUP:
       return reinterpret_cast<const uint8_t *>(SETUP);
-    case BITMAP_HEADER:
+    case PART_BITMAP_HEADER:
       return reinterpret_cast<const uint8_t *>(BITMAP_HEADER);
-    case PRINT_SUFFIX:
+    case PART_PRINT_SUFFIX:
       return reinterpret_cast<const uint8_t *>(PRINT_SUFFIX);
     default:
-      return nullptr;  // BITMAP_DATA is copied from the raster row by row
+      return nullptr;  // PART_BITMAP_DATA is copied from the raster row by row
   }
 }
 
 size_t Ct221bDriver::part_size_(uint8_t part) const {
   switch (part) {
-    case SETUP:
+    case PART_SETUP:
       return SETUP_LEN;
-    case BITMAP_HEADER:
+    case PART_BITMAP_HEADER:
       return BITMAP_HEADER_LEN;
-    case BITMAP_DATA:
+    case PART_BITMAP_DATA:
       return BITMAP_BYTES;
-    case PRINT_SUFFIX:
+    case PART_PRINT_SUFFIX:
       return PRINT_SUFFIX_LEN;
     default:
       return 0;
@@ -127,7 +127,7 @@ size_t Ct221bDriver::copy_bitmap_(uint8_t *buf, size_t max) {
 }
 
 size_t Ct221bDriver::next(uint8_t *buf, size_t max) {
-  if (this->part_ >= PARTS) {
+  if (this->part_ >= PART_PARTS) {
     // Everything was handed out on an earlier call; the transport is now
     // asking for the end of the job, so a "ready" status from here on means
     // the label is printed.
@@ -135,8 +135,8 @@ size_t Ct221bDriver::next(uint8_t *buf, size_t max) {
     return 0;
   }
   size_t n = 0;
-  while (n < max && this->part_ < PARTS) {
-    if (this->part_ == BITMAP_DATA) {
+  while (n < max && this->part_ < PART_PARTS) {
+    if (this->part_ == PART_BITMAP_DATA) {
       const size_t got = this->copy_bitmap_(buf + n, max - n);
       n += got;
       if (this->part_pos_ >= BITMAP_BYTES) {
@@ -231,7 +231,7 @@ Result Ct221bDriver::on_reply(const uint8_t *data, size_t len) {
 void Ct221bDriver::end() {
   // The raster is the core's; it frees it after this.
   this->raster_ = nullptr;
-  this->part_ = PARTS;
+  this->part_ = PART_PARTS;
   this->part_pos_ = 0;
   this->sent_all_ = false;
   this->status_len_ = 0;

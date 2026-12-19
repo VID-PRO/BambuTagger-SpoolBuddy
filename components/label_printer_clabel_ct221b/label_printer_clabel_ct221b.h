@@ -40,7 +40,9 @@ class Ct221bDriver : public label_printer::LabelDriver {
   void end() override;
 
  protected:
-  enum Part : uint8_t { SETUP, BITMAP_HEADER, BITMAP_DATA, PRINT_SUFFIX, PARTS };
+  // PART_ prefix: the byte arrays in the .cpp are named SETUP,
+  // BITMAP_HEADER and PRINT_SUFFIX; a bare enum name here would hide them.
+  enum Part : uint8_t { PART_SETUP, PART_BITMAP_HEADER, PART_BITMAP_DATA, PART_PRINT_SUFFIX, PART_PARTS };
   const uint8_t *part_data_(uint8_t part) const;
   size_t part_size_(uint8_t part) const;
   size_t copy_bitmap_(uint8_t *buf, size_t max);
@@ -49,7 +51,7 @@ class Ct221bDriver : public label_printer::LabelDriver {
   Model model_{CT221B};
   bool invert_bitmap_{true};
   const label_printer::LabelRaster *raster_{nullptr};
-  uint8_t part_{PARTS};
+  uint8_t part_{PART_PARTS};
   size_t part_pos_{0};
   size_t size_{0};
   bool sent_all_{false};  // next() handed out the last byte of the job

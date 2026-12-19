@@ -2011,19 +2011,61 @@ lvgl:
                                                 widgets:
                                                   - label: {text: "Nozzle", text_font: roboto_12, text_color: 0x808080}
                                                   - label: {id: inv_modal_nozzle, flex_grow: 1, text: "-", text_font: roboto_12, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
-                                - button:
+                                # Print Label | Close. Print Label is shown by
+                                # ui_refresh when a label printer is present.
+                                - obj:
                                     width: 100%
                                     height: 34
-                                    styles: sty_accent_btn
-                                    on_click:
-                                      then:
-                                        - script.execute: inv_close
+                                    bg_opa: TRANSP
+                                    border_width: 0
+                                    pad_all: 0
+                                    scrollbar_mode: "OFF"
+                                    layout:
+                                      type: flex
+                                      flex_flow: row
+                                      pad_column: 8
                                     widgets:
-                                      - label:
-                                          text: "CLOSE"
-                                          text_font: roboto_16
-                                          text_color: 0xFFFFFF
-                                          align: CENTER
+                                      - button:
+                                          id: inv_modal_print_btn
+                                          flex_grow: 1
+                                          height: 34
+                                          bg_color: 0x2D2D2D
+                                          border_color: 0x00C64D
+                                          border_width: 2
+                                          radius: 6
+                                          scrollbar_mode: "OFF"
+                                          hidden: true
+                                          on_click:
+                                            then:
+                                              - lambda: |-
+                                                  #ifdef USE_LABEL_PRINTER
+                                                  if (label_printer::global_label_printer != nullptr &&
+                                                      id(inv_modal_spool) > 0)
+                                                    label_printer::global_label_printer->print_spool(id(inv_modal_spool));
+                                                  #endif
+                                          widgets:
+                                            - label:
+                                                id: inv_modal_print_lbl
+                                                width: 100%
+                                                text: "Print Label"
+                                                text_font: roboto_16
+                                                text_color: 0x00C64D
+                                                text_align: CENTER
+                                                long_mode: WRAP
+                                                align: CENTER
+                                      - button:
+                                          flex_grow: 1
+                                          height: 34
+                                          styles: sty_accent_btn
+                                          on_click:
+                                            then:
+                                              - script.execute: inv_close
+                                          widgets:
+                                            - label:
+                                                text: "CLOSE"
+                                                text_font: roboto_16
+                                                text_color: 0xFFFFFF
+                                                align: CENTER
 
               # ================ SPOOL DETAIL MODAL ================
               # Single card — no full-screen dim backdrop. Sized as a
