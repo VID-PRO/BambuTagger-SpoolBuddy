@@ -593,7 +593,7 @@ lvgl:
                                           layout:
                                             type: grid
                                             grid_columns: ["FR(1)"]
-                                            grid_rows: ["FR(1)", "FR(1)", "FR(1)", "FR(1)"]
+                                            grid_rows: ["FR(1)", "FR(1)", "FR(1)", "FR(1)", "FR(1)"]
                                             grid_cell_x_align: stretch
                                             grid_cell_y_align: stretch
                                             pad_row: 6
@@ -643,9 +643,56 @@ lvgl:
                                                         - label: {id: lbl_printer_sel, flex_grow: 1, text: "—", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5, long_mode: DOT}
                                                         - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x00C64D}
 
+                                            # ---- Row: label printer (only shown with a multi-printer package;
+                                            #      the row is removed in on_boot otherwise) ----
+                                            - obj:
+                                                id: row_label_printer
+                                                grid_cell_row_pos: 1
+                                                grid_cell_column_pos: 0
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_left: 14
+                                                pad_top: 0
+                                                pad_bottom: 0
+                                                pad_right: 10
+                                                scrollbar_mode: "OFF"
+                                                layout:
+                                                  type: flex
+                                                  flex_flow: row
+                                                  flex_align_cross: center
+                                                  flex_align_track: center
+                                                  pad_column: 8
+                                                widgets:
+                                                  - label:
+                                                      width: 110
+                                                      text: "Label printer"
+                                                      text_font: roboto_16
+                                                      pad_top: 4
+                                                      text_color: 0xA0A0A0
+                                                  - button:
+                                                      id: btn_label_printer_pick
+                                                      flex_grow: 1
+                                                      height: 32
+                                                      styles: sty_card
+                                                      scrollbar_mode: "OFF"
+                                                      layout:
+                                                        type: flex
+                                                        flex_flow: row
+                                                        flex_align_cross: center
+                                                        pad_column: 6
+                                                      pad_left: 8
+                                                      pad_right: 8
+                                                      on_click:
+                                                        then:
+                                                          - lambda: 'lv_obj_set_hidden(id(label_printer_modal), false);'
+                                                      widgets:
+                                                        - label: {id: lbl_label_printer, flex_grow: 1, text: "—", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5, long_mode: DOT}
+                                                        - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x00C64D}
+
                                             # ---- Row: Backlight brightness (slider 25–100%, 5% steps) ----
                                             - obj:
-                                                grid_cell_row_pos: 1
+                                                id: row_brightness
+                                                grid_cell_row_pos: 2
                                                 grid_cell_column_pos: 0
                                                 bg_opa: TRANSP
                                                 border_width: 0
@@ -701,7 +748,8 @@ lvgl:
 
                                             # ---- Row: Sleep settings (opens the nested sleep subpage) ----
                                             - obj:
-                                                grid_cell_row_pos: 2
+                                                id: row_sleep
+                                                grid_cell_row_pos: 3
                                                 grid_cell_column_pos: 0
                                                 bg_opa: TRANSP
                                                 border_width: 0
@@ -744,7 +792,8 @@ lvgl:
 
                                             # ---- Row: Reboot (confirms via confirm_modal) ----
                                             - obj:
-                                                grid_cell_row_pos: 3
+                                                id: row_reboot
+                                                grid_cell_row_pos: 4
                                                 grid_cell_column_pos: 0
                                                 bg_opa: TRANSP
                                                 border_width: 0
@@ -2105,8 +2154,9 @@ lvgl:
                                   - script.execute: {id: confirm_open, action: 2, message: "Clear this slot's spool assignment?", ok_label: "Clear"}
                               widgets:
                                 - label: {text: "Clear Assignment", text_font: roboto_16, text_color: 0xFF8888, align: CENTER}
-                          # Print Label: only shown with the espoolbuddy/label_printer_m220.yaml package and
-                          # an assigned spool (open_ams_modal). The spool is looked up again
+                          # Print Label: only shown with a label printer package (label_printer_m220.yaml,
+                          # label_printer_ct221b.yaml, label_printer_select.yaml, ...) and an assigned spool
+                          # (open_ams_modal). The spool is looked up again
                           # on tap, in case the slot changed while the card was open.
                           - button:
                               id: modal_print_btn
@@ -2793,6 +2843,146 @@ lvgl:
                               on_click:
                                 then:
                                   - lambda: 'lv_obj_set_hidden(id(printer_modal), true);'
+                              widgets:
+                                - label: {text: "Close", text_font: roboto_16, text_color: 0xF5F5F5, align: CENTER}
+
+              # ================ LABEL PRINTER PICKER MODAL ====================
+              # Shown from Settings > System > Label printer only when the
+              # firmware has more than one printer wired in (printers: list in
+              # label_printer, e.g. label_printer_select.yaml). Up to four
+              # entries; the choice is saved in flash by the component.
+              - obj:
+                  id: label_printer_modal
+                  width: 100%
+                  height: 100%
+                  bg_opa: TRANSP
+                  border_width: 0
+                  radius: 0
+                  pad_all: 0
+                  scrollbar_mode: "OFF"
+                  scrollable: false
+                  hidden: true
+                  widgets:
+                    - obj:
+                        width: 70%
+                        height: SIZE_CONTENT
+                        max_height: 90%
+                        align: CENTER
+                        bg_color: 0x2D2D2D
+                        bg_opa: COVER
+                        border_color: 0x808080
+                        border_width: 2
+                        border_opa: COVER
+                        radius: 12
+                        pad_left: 12
+                        pad_right: 12
+                        pad_top: 12
+                        pad_bottom: 12
+                        scrollbar_mode: "OFF"
+                        scrollable: false
+                        shadow_width: 16
+                        shadow_offset_x: 0
+                        shadow_offset_y: 6
+                        shadow_spread: 2
+                        shadow_color: 0x000000
+                        shadow_opa: COVER
+                        layout:
+                          type: flex
+                          flex_flow: column
+                          pad_row: 8
+                        widgets:
+                          - label:
+                              text: "Label printer"
+                              text_font: roboto_20
+                              text_color: 0x00C64D
+                          - button:
+                              id: lp_p0
+                              width: 100%
+                              height: 34
+                              styles: sty_card
+                              scrollbar_mode: "OFF"
+                              hidden: true
+                              on_click:
+                                then:
+                                  - lambda: |-
+                                      #ifdef USE_LABEL_PRINTER
+                                      if (label_printer::global_label_printer != nullptr &&
+                                          label_printer::global_label_printer->select_printer(0)) {
+                                        id(update_label_printer_row).execute();
+                                      }
+                                      #endif
+                                      lv_obj_set_hidden(id(label_printer_modal), true);
+                              widgets:
+                                - label: {id: lp_p0_n, width: 100%, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT, text_align: CENTER}
+                          - button:
+                              id: lp_p1
+                              width: 100%
+                              height: 34
+                              styles: sty_card
+                              scrollbar_mode: "OFF"
+                              hidden: true
+                              on_click:
+                                then:
+                                  - lambda: |-
+                                      #ifdef USE_LABEL_PRINTER
+                                      if (label_printer::global_label_printer != nullptr &&
+                                          label_printer::global_label_printer->select_printer(1)) {
+                                        id(update_label_printer_row).execute();
+                                      }
+                                      #endif
+                                      lv_obj_set_hidden(id(label_printer_modal), true);
+                              widgets:
+                                - label: {id: lp_p1_n, width: 100%, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT, text_align: CENTER}
+                          - button:
+                              id: lp_p2
+                              width: 100%
+                              height: 34
+                              styles: sty_card
+                              scrollbar_mode: "OFF"
+                              hidden: true
+                              on_click:
+                                then:
+                                  - lambda: |-
+                                      #ifdef USE_LABEL_PRINTER
+                                      if (label_printer::global_label_printer != nullptr &&
+                                          label_printer::global_label_printer->select_printer(2)) {
+                                        id(update_label_printer_row).execute();
+                                      }
+                                      #endif
+                                      lv_obj_set_hidden(id(label_printer_modal), true);
+                              widgets:
+                                - label: {id: lp_p2_n, width: 100%, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT, text_align: CENTER}
+                          - button:
+                              id: lp_p3
+                              width: 100%
+                              height: 34
+                              styles: sty_card
+                              scrollbar_mode: "OFF"
+                              hidden: true
+                              on_click:
+                                then:
+                                  - lambda: |-
+                                      #ifdef USE_LABEL_PRINTER
+                                      if (label_printer::global_label_printer != nullptr &&
+                                          label_printer::global_label_printer->select_printer(3)) {
+                                        id(update_label_printer_row).execute();
+                                      }
+                                      #endif
+                                      lv_obj_set_hidden(id(label_printer_modal), true);
+                              widgets:
+                                - label: {id: lp_p3_n, width: 100%, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT, text_align: CENTER}
+                          - button:
+                              id: btn_label_printer_close
+                              width: 100%
+                              height: 32
+                              bg_color: 0x333333
+                              border_color: 0x808080
+                              border_width: 1
+                              radius: 6
+                              scrollbar_mode: "OFF"
+                              on_click:
+                                then:
+                                  - lambda: 'lv_obj_set_hidden(id(label_printer_modal), true);'
                               widgets:
                                 - label: {text: "Close", text_font: roboto_16, text_color: 0xF5F5F5, align: CENTER}
 

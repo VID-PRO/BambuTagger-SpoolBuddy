@@ -47,6 +47,7 @@ class LabelPrinterBLE : public Component,
   void remember_(uint64_t address);
   void forget_();
   void write_next_();
+  void prepare_for_driver_();
 
   bool opened_{false};
   bool we_enabled_ble_{false};
@@ -58,6 +59,7 @@ class LabelPrinterBLE : public Component,
   bool found_new_{false};     // connecting to an address found this print, not yet confirmed
   uint64_t rejected_{0};      // matched but had no printer characteristics
   ESPPreferenceObject pref_;
+  const label_printer::LabelDriver *pref_driver_{nullptr};  // pref_ belongs to this driver
 
   // Connection.
   bool ready_{false};  // characteristics found and notifications registered
@@ -74,6 +76,7 @@ class LabelPrinterBLE : public Component,
   uint32_t last_write_ms_{0};
   bool congested_{false};
   bool write_events_{true};     // the stack reports each no-response write
+  bool write_with_response_{false};  // characteristic only takes write-with-response
   uint16_t retries_{0};
 };
 

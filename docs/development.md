@@ -29,6 +29,8 @@ espoolbuddy/
 │   ├── lvgl_lite.yaml                 #   Lite UI widget tree (172x320 portrait, single screen)
 │   ├── assets.yaml                    #   Fonts (MDI webfont) and image declarations
 │   ├── label_printer_m220.yaml        #   Optional package: Phomemo M220 label printer
+│   ├── label_printer_ct221b.yaml      #   Optional package: Clabel CT221B label printer
+│   ├── label_printer_select.yaml      #   Optional package: M220 + CT221B, picker in Settings
 │   ├── label_printer_brother_ql.yaml  #   Optional package: Brother QL label printer on the network
 │   ├── images/                        #   PNG icons (spool fill/shine/empty, AMS icons)
 │                                      #   downloaded from GitHub at compile time, see below
@@ -40,6 +42,7 @@ espoolbuddy/
 │   ├── label_printer_tcp/             #   Network (raw TCP 9100) transport for label printers
 │   ├── label_printer_file/            #   Simulator's label printer: writes a PBM image
 │   ├── label_printer_phomemo/         #   Phomemo M series protocol (a label printer driver)
+│   ├── label_printer_clabel_ct221b/   #   Clabel CT221B TSPL protocol (a label printer driver)
 │   ├── label_printer_brother_ql/      #   Brother QL raster protocol (a label printer driver)
 │   └── bambuddy_nfc/                  #   PN532 driver + Bambu MIFARE key derivation (C++)
 │       ├── bambuddy_nfc.*             #     Bus-independent reader logic (abstract base class)
@@ -88,12 +91,17 @@ owns flow control: `label_printer_ble` connects through a `ble_client`,
 switches Bluetooth on only for a print, and finds and remembers the printer
 by the driver's advertisement rule; `label_printer_tcp` opens a raw TCP
 stream (port 9100) through ESPHome's `socket::TcpClientLink` for a print and
-closes it after. The drivers are `label_printer_phomemo` (Bluetooth) and
+closes it after. The drivers are `label_printer_phomemo` (Bluetooth),
+`label_printer_clabel_ct221b` (Bluetooth LE, TSPL) and
 `label_printer_brother_ql` (network). A new printer model is a driver, a new
 way to reach one (USB) is a transport, and neither needs a change to the core
-or the UI. A console has one printer: each printer package defines the same
-ids (`label_driver`, `label_transport`, `spool_label_printer`), so two of
-them in one config fail as duplicate ids.
+or the UI. A single-printer package defines the same ids (`label_driver`,
+`label_transport`, `spool_label_printer`), so two of them in one config fail
+as duplicate ids. `label_printer_select.yaml` instead lists several printers
+under `label_printer: printers:` (a driver and transport per entry); the core
+keeps the selected entry in flash and `Settings > System > Label printer`
+shows a picker when there is more than one. The BLE transport remembers an
+address per driver, so both BLE models can share it.
 
 `espoolbuddy_console.yaml`, `espoolbuddy_console_pandatouch.yaml`,
 `espoolbuddy_console_esp32-8048s043.yaml` and `espoolbuddy_console_scale.yaml`
@@ -126,10 +134,11 @@ URLs from an `espoolbuddy_images` substitution pinned to the same
 locally, CI rewrites the components, packages and image sources to the local
 checkout before compiling — see `.github/scripts/use_local_components.py` if
 you're doing the same. Its `--label-printer=<printer>` option also adds an
-optional label printer package to a full-UI console config (`m220`, or
-`brother_ql`, which gets a placeholder `label_printer_host`).
+optional label printer package to a full-UI console config (`m220`, `ct221b`,
+`select`, or `brother_ql`, which gets a placeholder `label_printer_host`).
 That's how CI builds them: the M220 on the `espoolbuddy_console_scale.yaml`
-job, the Brother QL on the `espoolbuddy_console.yaml` job.
+job, the Brother QL and CT221B on `espoolbuddy_console.yaml`, the M220 +
+CT221B picker on the Panda Touch, and the M220 on the Lite.
 
 No other build tooling, no lint step, no unit tests — the closest thing to
 a test suite is a full firmware compile of every config, both locally

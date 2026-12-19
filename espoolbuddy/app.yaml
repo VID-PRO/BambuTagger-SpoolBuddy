@@ -39,6 +39,23 @@ esphome:
             // so this is the only place that mirrors it at startup.
             bambuddy->set_clear_location_on_ams_load(id(clear_location_on_ams_load));
             bambuddy->set_chime_level(id(chime_level));
+            // Settings > System > Label printer is only useful when more than
+            // one label printer is compiled in (label_printer_select.yaml).
+            // Otherwise remove the row and let the remaining rows move up.
+            bool show_label_printer = false;
+            #ifdef USE_LABEL_PRINTER
+            show_label_printer = label_printer::global_label_printer != nullptr &&
+                                 label_printer::global_label_printer->printer_count() > 1;
+            #endif
+            if (!show_label_printer) {
+              lv_obj_del(id(row_label_printer));
+              lv_obj_set_grid_cell(id(row_brightness),
+                  LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 1, 1);
+              lv_obj_set_grid_cell(id(row_sleep),
+                  LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 2, 1);
+              lv_obj_set_grid_cell(id(row_reboot),
+                  LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 3, 1);
+            }
             // Shared on-screen keyboard modal: live-update the target on
             // textarea edits and close on the keyboard's ready/cancel keys.
             lv_obj_add_event_cb(id(text_modal_input), [](lv_event_t *e) {
@@ -533,6 +550,7 @@ script:
           // Always close modals when switching tabs
           lv_obj_set_hidden(id(ams_modal_card), true);
           lv_obj_set_hidden(id(printer_modal), true);
+          lv_obj_set_hidden(id(label_printer_modal), true);
           lv_obj_set_hidden(id(confirm_modal), true);
           lv_obj_set_hidden(id(keypad_modal), true);
           lv_obj_set_hidden(id(location_link_modal), true);
@@ -555,6 +573,7 @@ script:
           id(update_dim_timeout_lbl).execute();
           id(update_backlight_brightness).execute();
           id(update_clearloc_btn).execute();
+          id(update_label_printer_row).execute();
           // Close the Settings subpages when switching away from settings
           lv_obj_set_hidden(id(content_sleep), true);
           lv_obj_set_hidden(id(content_system), true);
@@ -2390,6 +2409,34 @@ script:
               on ? lv_color_hex(0x00C64D) : lv_color_hex(0x808080), LV_PART_MAIN);
           lv_label_set_text(id(qs_sound_sub), on ? "On" : "Off");
 
+  # Refresh the Settings "Label printer" row and its picker from the label
+  # printer component (only present with a multi-printer package). Called on
+  # boot/tab-switch (apply_tab) and after choosing a printer.
+  - id: update_label_printer_row
+    then:
+      - lambda: |-
+          #ifdef USE_LABEL_PRINTER
+          auto *lp = label_printer::global_label_printer;
+          if (lp == nullptr) return;
+          int n = lp->printer_count();
+          if (n < 2) return;
+          lv_label_set_text(id(lbl_label_printer), lp->selected_printer_name());
+          lv_obj_t *btns[4] = {id(lp_p0), id(lp_p1), id(lp_p2), id(lp_p3)};
+          lv_obj_t *lbls[4] = {id(lp_p0_n), id(lp_p1_n), id(lp_p2_n), id(lp_p3_n)};
+          if (n > 4) n = 4;
+          for (int i = 0; i < 4; i++) {
+            if (i >= n) {
+              lv_obj_set_hidden(btns[i], true);
+              continue;
+            }
+            lv_obj_set_hidden(btns[i], false);
+            lv_label_set_text(lbls[i], lp->printer_name(i));
+            bool sel = (i == lp->selected_printer());
+            lv_obj_set_style_text_color(lbls[i],
+                sel ? lv_color_hex(0x00C64D) : lv_color_hex(0xF5F5F5), LV_PART_MAIN);
+          }
+          #endif
+
   # Refresh the Settings "Clear Location on AMS Load: Off/On" toggle from the
   # restored global. Called on boot/tab-switch (apply_tab) and on tap.
   - id: update_clearloc_btn
@@ -2773,7 +2820,7 @@ script:
             lv_obj_set_hidden(id(modal_spoolid), true);
             lv_label_set_text(id(modal_spoolid), "");
           }
-          // Print Label (espoolbuddy/label_printer_m220.yaml): only for an assigned spool. The
+          // Print Label (a label_printer_*.yaml package): only for an assigned spool. The
           // 400 ms interval keeps its text in step with the printer's status,
           // in the small font: the status lines are too long for a third of the row.
           #ifdef USE_LABEL_PRINTER
@@ -3401,7 +3448,7 @@ script:
           // moved to the on_loop trigger above, so a landed push renders on
           // the next loop tick instead of the next 400 ms interval tick.)
 
-          // ---- AMS slot card: Print Label status (espoolbuddy/label_printer_m220.yaml) ----
+          // ---- AMS slot card: Print Label status (label_printer_*.yaml package) ----
           #ifdef USE_LABEL_PRINTER
           if (label_printer::global_label_printer != nullptr &&
               !lv_obj_is_hidden(id(ams_modal_card)) &&

@@ -24,6 +24,8 @@ BambuddyAPIComponent = bambuddy_api_ns.class_("BambuddyAPIComponent", cg.Compone
 CONF_API_ID = "api_id"
 CONF_DRIVER_ID = "driver_id"
 CONF_TRANSPORT_ID = "transport_id"
+CONF_PRINTERS = "printers"
+CONF_NAME = "name"
 CONF_LABEL_TEMPLATE = "label_template"
 CONF_X_OFFSET = "x_offset"
 CONF_LABEL_FIELDS = "label_fields"
@@ -73,33 +75,68 @@ def x_offset(value):
     return cv.int_range(min=-X_OFFSET_MAX, max=X_OFFSET_MAX)(cv.int_(value))
 
 
-CONFIG_SCHEMA = cv.Schema(
+# A selectable printer: a board-specific driver and the transport it talks
+# over. A config can list several of these so the console offers a printer
+# picker in Settings (saved in flash); the single driver_id/transport_id form
+# stays the default for one-printer packages.
+PRINTER_SCHEMA = cv.Schema(
     {
-        cv.GenerateID(): cv.declare_id(LabelPrinter),
-        cv.Required(CONF_API_ID): cv.use_id(BambuddyAPIComponent),
+        cv.Optional(CONF_NAME, default=""): cv.string,
         cv.Required(CONF_DRIVER_ID): cv.use_id(LabelDriver),
         cv.Required(CONF_TRANSPORT_ID): cv.use_id(LabelTransport),
-        cv.Optional(CONF_LABEL_TEMPLATE, default="box_40x30"): cv.one_of(
-            *LABEL_TEMPLATES, lower=True
-        ),
-        # Where the roll runs under the head: "right", "left" or "center", or
-        # dots right of centre, negative for left. The M220's holder keeps a
-        # roll narrower than the head against its right wall, so that's the
-        # default.
-        cv.Optional(CONF_X_OFFSET, default="right"): x_offset,
-        # The lines to print; empty (the default) is whatever Bambuddy
-        # prints by default.
-        cv.Optional(CONF_LABEL_FIELDS, default=[]): label_fields,
     }
-).extend(cv.COMPONENT_SCHEMA)
+)
+
+
+def _validate_printers(config):
+    single = CONF_DRIVER_ID in config or CONF_TRANSPORT_ID in config
+    listed = bool(config.get(CONF_PRINTERS))
+    if single and (CONF_DRIVER_ID not in config or CONF_TRANSPORT_ID not in config):
+        raise cv.Invalid("driver_id and transport_id belong together")
+    if not single and not listed:
+        raise cv.Invalid("set driver_id/transport_id or a printers list")
+    if single and listed:
+        raise cv.Invalid("use either driver_id/transport_id or printers, not both")
+    return config
+
+
+CONFIG_SCHEMA = cv.All(
+    cv.Schema(
+        {
+            cv.GenerateID(): cv.declare_id(LabelPrinter),
+            cv.Required(CONF_API_ID): cv.use_id(BambuddyAPIComponent),
+            cv.Optional(CONF_DRIVER_ID): cv.use_id(LabelDriver),
+            cv.Optional(CONF_TRANSPORT_ID): cv.use_id(LabelTransport),
+            cv.Optional(CONF_PRINTERS): cv.ensure_list(PRINTER_SCHEMA),
+            cv.Optional(CONF_LABEL_TEMPLATE, default="box_40x30"): cv.one_of(
+                *LABEL_TEMPLATES, lower=True
+            ),
+            # Where the roll runs under the head: "right", "left" or "center", or
+            # dots right of centre, negative for left. The M220's holder keeps a
+            # roll narrower than the head against its right wall, so that's the
+            # default.
+            cv.Optional(CONF_X_OFFSET, default="right"): x_offset,
+            # The lines to print; empty (the default) is whatever Bambuddy
+            # prints by default.
+            cv.Optional(CONF_LABEL_FIELDS, default=[]): label_fields,
+        }
+    ).extend(cv.COMPONENT_SCHEMA),
+    _validate_printers,
+)
 
 
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     cg.add(var.set_api(await cg.get_variable(config[CONF_API_ID])))
-    cg.add(var.set_driver(await cg.get_variable(config[CONF_DRIVER_ID])))
-    cg.add(var.set_transport(await cg.get_variable(config[CONF_TRANSPORT_ID])))
+    if config.get(CONF_PRINTERS):
+        for printer in config[CONF_PRINTERS]:
+            driver = await cg.get_variable(printer[CONF_DRIVER_ID])
+            transport = await cg.get_variable(printer[CONF_TRANSPORT_ID])
+            cg.add(var.add_printer(printer[CONF_NAME], driver, transport))
+    else:
+        cg.add(var.set_driver(await cg.get_variable(config[CONF_DRIVER_ID])))
+        cg.add(var.set_transport(await cg.get_variable(config[CONF_TRANSPORT_ID])))
     cg.add(var.set_label_template(config[CONF_LABEL_TEMPLATE]))
     cg.add(var.set_x_offset(config[CONF_X_OFFSET]))
     cg.add(var.set_label_fields(",".join(config[CONF_LABEL_FIELDS])))

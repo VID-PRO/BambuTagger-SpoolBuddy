@@ -18,14 +18,30 @@ struct PrinterInfo {
 // How a model shows up on Bluetooth: data, so a transport can connect to it
 // and find it without knowing the model.
 struct BleProfile {
-  uint16_t service;      // GATT service with the characteristics below
-  uint16_t write_char;   // takes the job's bytes (write without response)
-  uint16_t notify_char;  // the printer's replies; 0 for none
+  uint16_t service;      // GATT service with the characteristics below (or 0: use service_uuid)
+  uint16_t write_char;   // takes the job's bytes (write without response); 0: use write_uuid
+  uint16_t notify_char;  // the printer's replies; 0 for none (or use notify_uuid)
   // Finding the printer with no address configured: an advertisement with
   // this 16-bit service (0: never search), and, if set, manufacturer data
   // that is the device's own address.
   uint16_t advertised_service;
   bool address_in_manufacturer_data;
+
+  // 128-bit alternatives (dashed UUID strings), for printers that use a
+  // vendor GATT service instead of a 16-bit one. When a field is set it
+  // takes precedence over its 16-bit counterpart above.
+  const char *service_uuid{nullptr};
+  const char *write_uuid{nullptr};
+  const char *notify_uuid{nullptr};
+  // Some printers expose two possible write/notify characteristics on the
+  // same service; the transport tries these when the primary one is missing.
+  const char *alt_write_uuid{nullptr};
+  const char *alt_notify_uuid{nullptr};
+  // Searching with no address configured can also match advertisements that
+  // carry this 128-bit service or a device name containing one of the hints
+  // below (case-insensitive substrings, terminated by a nullptr).
+  const char *advertised_uuid{nullptr};
+  const char *name_hints[3]{nullptr, nullptr, nullptr};
 };
 
 // A printer's protocol. One job at a time: begin() with the raster (which

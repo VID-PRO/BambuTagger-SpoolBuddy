@@ -26,8 +26,9 @@ With --label-printer=<printer> it also adds an optional label printer
 package to each console config (full UI or Lite) and points that package's components
 at the local checkout, so CI builds the label printer on top of an existing
 config instead of a separate one. <printer> is one of LABEL_PRINTERS below
-(m220 or brother_ql); a package that needs a setting with no default (the
-Brother QL's address) gets a placeholder in the config's substitutions.
+(m220, ct221b, select or brother_ql); a package that needs a setting with no
+default (the Brother QL's address) gets a placeholder in the config's
+substitutions.
 
 Usage: use_local_components.py [--label-printer=<printer>] <config.yaml> [...]
 """
@@ -115,6 +116,16 @@ LABEL_PRINTERS = {
     "m220": (
         "label_printer_m220.yaml",
         "label_printer, label_printer_phomemo, label_printer_ble",
+        {},
+    ),
+    "ct221b": (
+        "label_printer_ct221b.yaml",
+        "label_printer, label_printer_clabel_ct221b, label_printer_ble",
+        {},
+    ),
+    "select": (
+        "label_printer_select.yaml",
+        "label_printer, label_printer_phomemo, label_printer_clabel_ct221b, label_printer_ble",
         {},
     ),
     "brother_ql": (

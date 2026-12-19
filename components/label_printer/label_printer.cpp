@@ -21,15 +21,61 @@ static const uint32_t SEND_TIMEOUT_BASE_MS = 10000;
 static const uint32_t RESULT_SHOWN_MS = 6000;
 static const size_t DECODE_SLICE = 1024;  // PNG bytes fed per loop
 
+void LabelPrinter::add_printer(const std::string &name, LabelDriver *driver, LabelTransport *transport) {
+  this->printers_.push_back({driver, transport, name});
+}
+
+const char *LabelPrinter::printer_name(int index) const {
+  if (index < 0 || index >= (int) this->printers_.size()) return "";
+  return this->printers_[index].name.c_str();
+}
+
+void LabelPrinter::apply_selected_() {
+  if (this->printers_.empty()) return;
+  if (this->selected_ < 0 || this->selected_ >= (int) this->printers_.size()) this->selected_ = 0;
+  const PrinterEntry &entry = this->printers_[this->selected_];
+  this->driver_ = entry.driver;
+  this->transport_ = entry.transport;
+  if (this->transport_ != nullptr) {
+    this->transport_->set_driver(this->driver_);
+    this->transport_->set_reply_handler(this);
+  }
+}
+
+bool LabelPrinter::select_printer(int index, bool persist) {
+  if (this->busy() || index < 0 || index >= (int) this->printers_.size()) return false;
+  if (this->selected_ != index) {
+    this->selected_ = index;
+    this->apply_selected_();
+  }
+  if (persist) {
+    uint8_t value = (uint8_t) this->selected_;
+    this->pref_.save(&value);
+    global_preferences->sync();
+  }
+  return true;
+}
+
 void LabelPrinter::setup() {
   global_label_printer = this;
-  if (this->api_ == nullptr || this->driver_ == nullptr || this->transport_ == nullptr) {
+  // Single-printer packages wire driver_id/transport_id directly; turn that
+  // into the one-entry list the picker and print job work from.
+  if (this->printers_.empty() && this->driver_ != nullptr && this->transport_ != nullptr) {
+    this->printers_.push_back({this->driver_, this->transport_, this->driver_->info().name});
+  }
+  for (auto &entry : this->printers_) {
+    if (entry.name.empty() && entry.driver != nullptr && entry.driver->info().name != nullptr)
+      entry.name = entry.driver->info().name;
+  }
+  if (this->api_ == nullptr || this->printers_.empty()) {
     ESP_LOGE(TAG, "Not wired to an API, driver and transport");
     this->mark_failed();
     return;
   }
-  this->transport_->set_driver(this->driver_);
-  this->transport_->set_reply_handler(this);
+  this->pref_ = global_preferences->make_preference<uint8_t>(fnv1_hash("label_printer_selected"));
+  uint8_t saved = 0;
+  if (this->pref_.load(&saved) && saved < this->printers_.size()) this->selected_ = saved;
+  this->apply_selected_();
 }
 
 void LabelPrinter::dump_config() {
@@ -45,16 +91,23 @@ void LabelPrinter::dump_config() {
   }
   ESP_LOGCONFIG(TAG,
                 "Label printer:\n"
-                "  Model:    %s (%u dots at %u dpi)\n"
+                "  Model:    %s%s (%u dots at %u dpi)\n"
                 "  Template: %s\n"
                 "  Placed:   %s\n"
                 "  Fields:   %s",
-                info.name, info.head_dots, info.dpi, this->template_.c_str(), offset,
+                info.name, this->printers_.size() > 1 ? " (selected at runtime)" : "", info.head_dots,
+                info.dpi, this->template_.c_str(), offset,
                 this->fields_.empty() ? "(Bambuddy's default)" : this->fields_.c_str());
+  if (this->printers_.size() > 1) {
+    ESP_LOGCONFIG(TAG, "  Printers: %u selectable, %d selected", (unsigned) this->printers_.size(),
+                  this->selected_);
+  }
 }
 
 bool LabelPrinter::print_spool(int spool_id) {
   if (this->busy() || spool_id <= 0 || this->is_failed()) return false;
+  this->apply_selected_();
+  if (this->driver_ == nullptr || this->transport_ == nullptr) return false;
   ESP_LOGI(TAG, "Printing the label of spool %d", spool_id);
   this->spool_id_ = spool_id;
   this->result_ = Result::NONE;

@@ -89,6 +89,10 @@ jobs:
         #   it's the one that would hit flash or RAM limits first.
         # - Console + brother_ql (espoolbuddy/label_printer_brother_ql.yaml):
         #   the network printer, on the plain WT32-SC01 Plus console.
+        # - Console + ct221b (espoolbuddy/label_printer_ct221b.yaml): the
+        #   Clabel CT221B driver and the BLE transport's 128-bit UUID path.
+        # - Panda Touch + select (espoolbuddy/label_printer_select.yaml): both
+        #   BLE drivers and the runtime label printer picker.
         # - Lite + m220: the Lite's Print Label, with the Bluetooth stack on
         #   the smallest console. This replaces the plain Lite build, so a
         #   missing #ifdef USE_LABEL_PRINTER on the Lite is only caught by a
@@ -108,6 +112,10 @@ jobs:
             label_printer: m220
           - config: espoolbuddy_console.yaml
             label_printer: brother_ql
+          - config: espoolbuddy_console.yaml
+            label_printer: ct221b
+          - config: espoolbuddy_console_pandatouch.yaml
+            label_printer: select
           - config: espoolbuddy_console_lite.yaml
             label_printer: m220
 
@@ -171,6 +179,8 @@ jobs:
           esac
           case "$LABEL_PRINTER" in
             m220)       name="${name}_M220" ;;
+            ct221b)     name="${name}_CT221B" ;;
+            select)     name="${name}_LabelPrinter" ;;
             brother_ql) name="${name}_BrotherQL" ;;
             "")         ;;
             *)          name="${name}_${LABEL_PRINTER}" ;;

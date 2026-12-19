@@ -10,6 +10,9 @@
 #include <esp_gattc_api.h>
 
 #include <algorithm>
+#include <cctype>
+#include <cstring>
+#include <string>
 
 namespace esphome::label_printer_ble {
 
@@ -21,6 +24,24 @@ static const uint16_t WRITE_RETRIES = 40;
 static const uint32_t WRITE_EVENT_WAIT_MS = 250;
 static const uint32_t BLE_OFF_DELAY_MS = 500;
 
+static ble_device_base::ESPBTUUID ble_uuid(uint16_t uuid16, const char *uuid128) {
+  if (uuid128 != nullptr && uuid128[0] != '\0')
+    return ble_device_base::ESPBTUUID::from_raw(uuid128);
+  return ble_device_base::ESPBTUUID::from_uint16(uuid16);
+}
+
+static bool name_contains_ci(const std::string &name, const char *hint) {
+  if (hint == nullptr || hint[0] == '\0') return false;
+  const size_t n = strlen(hint);
+  if (name.size() < n) return false;
+  for (size_t i = 0; i + n <= name.size(); i++) {
+    size_t j = 0;
+    while (j < n && std::tolower((unsigned char) name[i + j]) == std::tolower((unsigned char) hint[j])) j++;
+    if (j == n) return true;
+  }
+  return false;
+}
+
 void LabelPrinterBLE::setup() {
   if (esp32_ble::global_ble == nullptr) {
     ESP_LOGE(TAG, "esp32_ble is missing");
@@ -28,10 +49,23 @@ void LabelPrinterBLE::setup() {
     return;
   }
   this->configured_ = this->parent()->get_address() != 0;
-  if (this->configured_) return;
-  this->pref_ = global_preferences->make_preference<uint64_t>(fnv1_hash("label_printer_ble_address"));
+}
+
+// Each driver (printer model) remembers its own address, so a shared BLE
+// transport can serve several selectable printers without mixing them up.
+void LabelPrinterBLE::prepare_for_driver_() {
+  if (this->driver_ == this->pref_driver_) return;
+  this->pref_driver_ = this->driver_;
+  if (this->configured_ || this->driver_ == nullptr) return;
+  const char *name = this->driver_->info().name;
+  std::string key = std::string("label_printer_ble_") + (name != nullptr ? name : "printer");
+  this->pref_ = global_preferences->make_preference<uint64_t>(fnv1_hash(key));
   uint64_t saved = 0;
-  if (this->pref_.load(&saved) && saved != 0) this->parent()->set_address(saved);
+  if (this->pref_.load(&saved)) {
+    this->parent()->set_address(saved);
+  } else {
+    this->parent()->set_address(0);
+  }
 }
 
 void LabelPrinterBLE::dump_config() {
@@ -55,14 +89,39 @@ void LabelPrinterBLE::forget_() {
 bool LabelPrinterBLE::parse_device(const ble_device_base::ESPBTDevice &device) {
   if (!this->discovering_ || this->driver_ == nullptr) return false;
   const label_printer::BleProfile *profile = this->driver_->ble_profile();
-  if (profile == nullptr || profile->advertised_service == 0) return false;
+  if (profile == nullptr) return false;
   const uint64_t addr = device.address_uint64();
   if (addr == this->rejected_) return false;
-  bool has_uuid = false;
-  for (const auto &u : device.get_service_uuids()) {
-    if (u == ble_device_base::ESPBTUUID::from_uint16(profile->advertised_service)) has_uuid = true;
+  bool match = false;
+  if (profile->advertised_service != 0) {
+    const auto want = ble_device_base::ESPBTUUID::from_uint16(profile->advertised_service);
+    for (const auto &u : device.get_service_uuids()) {
+      if (u == want) {
+        match = true;
+        break;
+      }
+    }
   }
-  if (!has_uuid) return false;
+  if (!match && profile->advertised_uuid != nullptr) {
+    const auto want = ble_device_base::ESPBTUUID::from_raw(profile->advertised_uuid);
+    for (const auto &u : device.get_service_uuids()) {
+      if (u == want) {
+        match = true;
+        break;
+      }
+    }
+  }
+  if (!match) {
+    auto name = device.get_name();
+    for (const char *hint : profile->name_hints) {
+      if (hint == nullptr) break;
+      if (name_contains_ci(name, hint)) {
+        match = true;
+        break;
+      }
+    }
+  }
+  if (!match) return false;
   if (profile->address_in_manufacturer_data) {
     bool own_address = false;
     for (const auto &m : device.get_manufacturer_datas()) {
@@ -87,6 +146,7 @@ bool LabelPrinterBLE::parse_device(const ble_device_base::ESPBTDevice &device) {
 }
 
 void LabelPrinterBLE::open() {
+  this->prepare_for_driver_();
   this->opened_ = true;
   this->found_new_ = false;
   this->rejected_ = 0;
@@ -127,6 +187,7 @@ void LabelPrinterBLE::close(bool unreachable) {
   this->mtu_ = 23;
   this->congested_ = false;
   this->write_events_ = true;
+  this->write_with_response_ = false;
   this->bluetooth_off_();
 }
 
@@ -160,16 +221,18 @@ void LabelPrinterBLE::write_next_() {
       return;
     }
   }
+  const esp_gatt_write_type_t write_type =
+      this->write_with_response_ ? ESP_GATT_WRITE_TYPE_RSP : ESP_GATT_WRITE_TYPE_NO_RSP;
   esp_err_t err = esp_ble_gattc_write_char(this->parent()->get_gattc_if(), this->parent()->get_conn_id(),
                                            this->write_handle_, this->chunk_len_, this->chunk_.data(),
-                                           ESP_GATT_WRITE_TYPE_NO_RSP, ESP_GATT_AUTH_REQ_NONE);
+                                           write_type, ESP_GATT_AUTH_REQ_NONE);
   this->last_write_ms_ = millis();
   if (err != ESP_OK) {
     // The queue is full: try the same bytes again after the gap.
     if (++this->retries_ > WRITE_RETRIES) this->send_state_ = SendState::FAILED;
     return;
   }
-  if (this->write_events_) {
+  if (this->write_with_response_ || this->write_events_) {
     this->in_flight_ = true;
     this->in_flight_ms_ = this->last_write_ms_;
   } else {
@@ -190,6 +253,11 @@ void LabelPrinterBLE::loop() {
   if (this->send_state_ != SendState::SENDING) return;
   if (this->in_flight_) {
     if (now - this->in_flight_ms_ < WRITE_EVENT_WAIT_MS) return;
+    if (this->write_with_response_) {
+      // A write-with-response that never answered means the link is stuck.
+      this->send_state_ = SendState::FAILED;
+      return;
+    }
     // No event for a no-response write: this stack doesn't send them.
     ESP_LOGD(TAG, "No write events; pacing by time only");
     this->write_events_ = false;
@@ -210,8 +278,21 @@ void LabelPrinterBLE::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_i
 
     case ESP_GATTC_SEARCH_CMPL_EVT: {
       const label_printer::BleProfile *profile = this->driver_ != nullptr ? this->driver_->ble_profile() : nullptr;
-      auto *wr = profile != nullptr ? this->parent()->get_characteristic(profile->service, profile->write_char)
-                                    : nullptr;
+      ble_device_base::ESPBTUUID service;
+      ble_device_base::ESPBTUUID write_uuid;
+      ble_device_base::ESPBTUUID alt_write_uuid;
+      ble_device_base::ESPBTUUID notify_uuid;
+      ble_device_base::ESPBTUUID alt_notify_uuid;
+      esp32_ble_client::BLECharacteristic *wr = nullptr;
+      if (profile != nullptr) {
+        service = ble_uuid(profile->service, profile->service_uuid);
+        write_uuid = ble_uuid(profile->write_char, profile->write_uuid);
+        wr = this->parent()->get_characteristic(service, write_uuid);
+        if (wr == nullptr && profile->alt_write_uuid != nullptr) {
+          alt_write_uuid = ble_uuid(0, profile->alt_write_uuid);
+          wr = this->parent()->get_characteristic(service, alt_write_uuid);
+        }
+      }
       if (wr == nullptr) {
         ESP_LOGW(TAG, "%s doesn't have the printer's characteristics", this->parent()->address_str());
         if (!this->configured_ && this->opened_ && this->send_state_ == SendState::IDLE) {
@@ -226,8 +307,20 @@ void LabelPrinterBLE::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_i
         break;
       }
       this->write_handle_ = wr->handle;
-      auto *st = profile->notify_char != 0 ? this->parent()->get_characteristic(profile->service, profile->notify_char)
-                                           : nullptr;
+      // Prefer write-without-response (the fast path the printers use); fall
+      // back to write-with-response when the characteristic only takes that.
+      this->write_with_response_ =
+          (wr->properties & ESP_GATT_CHAR_PROP_BIT_WRITE_NR) == 0 &&
+          (wr->properties & ESP_GATT_CHAR_PROP_BIT_WRITE) != 0;
+      esp32_ble_client::BLECharacteristic *st = nullptr;
+      if (profile->notify_uuid != nullptr || profile->notify_char != 0) {
+        notify_uuid = ble_uuid(profile->notify_char, profile->notify_uuid);
+        st = this->parent()->get_characteristic(service, notify_uuid);
+        if (st == nullptr && profile->alt_notify_uuid != nullptr) {
+          alt_notify_uuid = ble_uuid(0, profile->alt_notify_uuid);
+          st = this->parent()->get_characteristic(service, alt_notify_uuid);
+        }
+      }
       this->status_handle_ = st != nullptr ? st->handle : 0;
       if (st != nullptr && this->parent()->register_for_notify(st->handle) == ESP_OK) break;
       // No status channel: print without the "printed" confirmation.

@@ -3,18 +3,23 @@
 # Label printer (optional)
 
 A console with PSRAM (WT32-SC01 Plus or Panda Touch) can print spool labels on
-a **Phomemo M220** over Bluetooth, or on a **Brother QL** on the network. A
-**Print Label** button appears on the spool screen and on the card you get by
-tapping an AMS slot. Bambuddy draws the label, the same one its label dialog
-prints, with a QR code that opens the spool in Bambuddy. The console only
-turns it into the printer's dots and sends it.
+a **Phomemo M220** or a **Clabel CT221B** over Bluetooth LE, or on a
+**Brother QL** on the network. A **Print Label** button appears on the spool
+screen and on the card you get by tapping an AMS slot. Bambuddy draws the
+label, the same one its label dialog prints, with a QR code that opens the
+spool in Bambuddy. The console only turns it into the printer's dots and
+sends it.
 
 On the Lite console, **Print Label** is in the spool's action sheet (tap the
 spool view); the Lite has no AMS slot card.
 
-A console has one label printer: add one of the packages below, not both.
+Add one of the printer packages below, not two. To switch between an M220 and
+a CT221B on the console itself, use the combined
+[`label_printer_select.yaml`](#choosing-the-printer-on-the-console) package.
 
 - [Phomemo M220 over Bluetooth](#phomemo-m220-over-bluetooth)
+- [Clabel CT221B over Bluetooth](#clabel-ct221b-over-bluetooth)
+- [Choosing the printer on the console](#choosing-the-printer-on-the-console)
 - [Brother QL on the network](#brother-ql-on-the-network)
 
 ## Phomemo M220 over Bluetooth
@@ -62,6 +67,67 @@ A print takes about 10 seconds from the tap: about 1 second for Bambuddy to
 draw the label while the console connects, then 4 to 6 seconds to send it
 and 2 to 3 for the printer to report it's done.
 
+## Clabel CT221B over Bluetooth
+
+The CT221B is a 203 dpi thermal printer for **40×30 mm** gap labels. The
+ESP32-S3 in the consoles has Bluetooth LE but no classic Bluetooth SPP, so the
+console talks to the CT221B over the vendor's Bluetooth LE transparent-UART
+service using the same TSPL commands as the vendor app. The label is
+`box_40x30` and fills the printer's 40 mm head.
+
+### Adding it
+
+Add the package next to the main one in your console's YAML:
+
+```yaml
+packages:
+  # ... the espoolbuddy package, as before ...
+  label_printer:
+    url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
+    ref: ${espoolbuddy_ref}
+    path: espoolbuddy
+    files: [label_printer_ct221b.yaml]
+    refresh: always
+```
+
+Switch the printer on and tap **Print Label**. The first print finds it by
+its vendor service or Bluetooth name (about a second) and the console
+remembers it. With more than one printer in range, set the one to use (its
+Bluetooth address, shown by a phone's BLE scanner app):
+
+```yaml
+substitutions:
+  label_printer_mac: "55:E5:F4:95:C0:BC"
+```
+
+### What it costs
+
+Same Bluetooth stack as the M220 package: Bluetooth is only on while a label
+prints (the stack takes about 58 KB of internal RAM while it runs).
+
+## Choosing the printer on the console
+
+To have both an M220 and a CT221B compiled in and pick one in **Settings >
+System > Label printer**, use `label_printer_select.yaml` instead of the
+single-printer packages:
+
+```yaml
+packages:
+  # ... the espoolbuddy package, as before ...
+  label_printer:
+    url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
+    ref: ${espoolbuddy_ref}
+    path: espoolbuddy
+    files: [label_printer_select.yaml]
+    refresh: always
+```
+
+Both drivers share one BLE transport. The selected model is saved in flash,
+and each model remembers its own printer's Bluetooth address, so switching
+back and forth doesn't need a new search. The label template must fit the
+selected printer: keep `box_40x30` (the default), which works on both; the
+CT221B doesn't take `box_62x29`.
+
 ## Brother QL on the network
 
 The 300 dpi QL models with a network connection: QL-710W, QL-720NW, QL-810W,
@@ -107,28 +173,29 @@ All settings are substitutions: set the ones you want to change in your
 console's YAML, next to the package. A setting a printer doesn't have is
 marked —.
 
-| Substitution | Phomemo M220 | Brother QL | What it does |
-|---|---|---|---|
-| `label_printer_mac` | `00:00:00:00:00:00` | — | The printer's Bluetooth address. The default finds the printer on the first print and remembers it; set it when there's more than one M220 in range |
+| Substitution | Phomemo M220 | Clabel CT221B | Brother QL | What it does |
+|---|---|---|---|---|
+| `label_printer_mac` | `00:00:00:00:00:00` | `00:00:00:00:00:00` | — | The printer's Bluetooth address. The default finds the printer on the first print and remembers it; set it when there's more than one of that model in range (also used by `label_printer_select.yaml`) |
 | `label_printer_host` | — | **required** | The printer's IPv4 address or hostname. Give the printer a fixed address |
 | `label_printer_port` | — | `9100` | The printer's raw printing port; leave it unless you've changed it on the printer |
 | `label_media` | — | `62` | The continuous roll's width in mm: `12`, `29`, `38`, `50`, `54` or `62`. It must match the roll loaded, or the printer refuses the label ("Printer error"; the log says which roll it has). The M220 has none: it always prints across its whole 72 mm head, and `label_x_offset` puts the label on the roll |
 | `label_cut` | — | `true` | Cut each label off. `false` leaves them on the roll (the M220 has a tear bar instead) |
-| `label_template` | `box_40x30` | `box_62x29` | Which Bambuddy label to print: its size and layout (see [Templates](#templates)) |
-| `label_x_offset` | `right` | `center` | Where the label sits across the head: `center`, `left`, `right`, or a number of dots right of centre (negative for left). The M220's holder keeps a narrow roll against its right wall; a Brother roll is centred by its guide. A dot is 1/8 mm on the M220 (203 dpi) and 1/11.8 mm on the Brother QL (300 dpi) |
-| `label_fields` | empty | empty | The lines to print, comma-separated, e.g. `"spool_id,brand,material,qr"`. Empty is Bambuddy's default set |
+| `label_template` | `box_40x30` | `box_40x30` | `box_62x29` | Which Bambuddy label to print: its size and layout (see [Templates](#templates)) |
+| `label_x_offset` | `right` | `center` | `center` | Where the label sits across the head: `center`, `left`, `right`, or a number of dots right of centre (negative for left). The M220's holder keeps a narrow roll against its right wall; a Brother roll is centred by its guide; the 40 mm CT221B label fills its head. A dot is 1/8 mm on the M220 and CT221B (203 dpi) and 1/11.8 mm on the Brother QL (300 dpi) |
+| `label_bitmap_invert` | — | `true` | — | CT221B only: TSPL's `BITMAP` uses 0 = black and 1 = white, so the console inverts the bitmap it gets from Bambuddy. Set `false` only if a CT221B prints a negative over Bluetooth LE |
+| `label_fields` | empty | empty | empty | The lines to print, comma-separated, e.g. `"spool_id,brand,material,qr"`. Empty is Bambuddy's default set |
 
 ### Templates
 
 Bambuddy draws the label. Its label renderer has these templates; the
 console can print the two single labels for small label printers:
 
-| Template | Size (mm) | Phomemo M220 | Brother QL |
-|---|---|---|---|
-| `box_40x30` | 40 × 30 | ✓ (its usual stock) | ✓ on a 50, 54 or 62 mm roll; shrunk to 86% on 38 mm |
-| `box_62x29` | 62 × 29 | ✓ on 62 mm or wider stock | ✓ on a 62 mm roll, shrunk to 95% (about 59 × 27.5 mm) |
-| `ams_holder_74x33`, `ams_holder_75x55` | 74 × 33, 75 × 55 | — | — |
-| `avery_5160`, `avery_l7160` | sheets for office printers | — | — |
+| Template | Size (mm) | Phomemo M220 | Clabel CT221B | Brother QL |
+|---|---|---|---|---|
+| `box_40x30` | 40 × 30 | ✓ (its usual stock) | ✓ (its stock) | ✓ on a 50, 54 or 62 mm roll; shrunk to 86% on 38 mm |
+| `box_62x29` | 62 × 29 | ✓ on 62 mm or wider stock | — | ✓ on a 62 mm roll, shrunk to 95% (about 59 × 27.5 mm) |
+| `ams_holder_74x33`, `ams_holder_75x55` | 74 × 33, 75 × 55 | — | — | — |
+| `avery_5160`, `avery_l7160` | sheets for office printers | — | — | — |
 
 The width is across the head, the length along the feed. A roll's printable
 width is a little less than the roll (58.9 mm of a 62 mm Brother roll), so a
@@ -178,3 +245,7 @@ itself informed by the MIT-licensed myphomemo project. The code here is new.
 The Brother QL raster commands follow Brother's *QL Series Raster Command
 Reference*, with roll margins as tabled in the
 [brother_ql](https://github.com/pklaus/brother_ql) project.
+
+The CT221B's TSPL setup, 40×30 mm bitmap frame, status frames and BLE GATT
+UUIDs follow the CT221B protocol as documented in
+[flutter_label_printer_kit](https://github.com/DFC1990/flutter_label_printer_kit).

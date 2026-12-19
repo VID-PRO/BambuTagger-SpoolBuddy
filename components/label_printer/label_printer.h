@@ -1,6 +1,7 @@
 #pragma once
 
 #include "esphome/core/component.h"
+#include "esphome/core/preferences.h"
 #include "esphome/components/bambuddy_api/bambuddy_api.h"
 
 #include "driver.h"
@@ -9,6 +10,7 @@
 
 #include <cstring>
 #include <string>
+#include <vector>
 
 #ifdef USE_LVGL
 #include <lvgl.h>
@@ -39,6 +41,17 @@ class LabelPrinter : public Component, public ReplyHandler {
   void set_label_fields(const std::string &fields) { this->fields_ = fields; }
   void set_x_offset(int dots) { this->x_offset_ = dots; }
 
+  // Adds a printer the user can pick at runtime (see the printers: config
+  // list). A name left empty uses the driver's model name.
+  void add_printer(const std::string &name, LabelDriver *driver, LabelTransport *transport);
+  int printer_count() const { return (int) this->printers_.size(); }
+  int selected_printer() const { return this->selected_; }
+  const char *printer_name(int index) const;
+  const char *selected_printer_name() const { return this->printer_name(this->selected_); }
+  // Switches the printer used for the next label. False while a print runs or
+  // the index is out of range. The choice is kept in flash.
+  bool select_printer(int index, bool persist = true);
+
   // Starts printing this spool's label. False while another print runs.
   bool print_spool(int spool_id);
   bool busy() const { return this->state_ != State::IDLE; }
@@ -57,11 +70,22 @@ class LabelPrinter : public Component, public ReplyHandler {
  protected:
   enum class State : uint8_t { IDLE, FETCH, DECODE, CONNECT, SEND, WAIT_DONE };
 
+  struct PrinterEntry {
+    LabelDriver *driver{nullptr};
+    LabelTransport *transport{nullptr};
+    std::string name;
+  };
+
   void finish_(Result result);
+  // Makes the selected entry's driver and transport the active ones.
+  void apply_selected_();
 
   bambuddy_api::BambuddyAPIComponent *api_{nullptr};
   LabelDriver *driver_{nullptr};
   LabelTransport *transport_{nullptr};
+  std::vector<PrinterEntry> printers_;
+  int selected_{0};
+  ESPPreferenceObject pref_;
   std::string template_{"box_40x30"};
   std::string fields_;  // comma-separated; empty = Bambuddy's default
   int x_offset_{0};

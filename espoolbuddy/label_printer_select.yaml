@@ -1,0 +1,98 @@
+# Optional: print spool labels on either a Phomemo M220 or a Clabel CT221B
+# over Bluetooth LE, picking the printer in Settings > System > Label printer.
+#
+# Both printers are compiled in and share one BLE transport; the console
+# remembers the selected model and each model's Bluetooth address. The label
+# template must fit the selected printer: the default box_40x30 fits both.
+# (The CT221B only takes 40x30 mm stock, so don't choose box_62x29 here.)
+#
+# Add it next to the main package instead of label_printer_m220.yaml or
+# label_printer_ct221b.yaml:
+#
+#   packages:
+#     espoolbuddy: ...                # as before
+#     label_printer:
+#       url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
+#       ref: ${espoolbuddy_ref}
+#       path: espoolbuddy
+#       files: [label_printer_select.yaml]
+#       refresh: always
+#
+# With more than one printer of the same model in range, pin the address
+# (it applies to the selected model; leave it empty to find each model's
+# printer on its first print):
+#
+#   substitutions:
+#     label_printer_mac: "55:E5:F4:95:C0:BC"
+#
+# See docs/label-printer.md.
+
+substitutions:
+  label_printer_mac: "00:00:00:00:00:00"  # find each model's printer on its first print
+  label_template: box_40x30               # fits both the M220 and the CT221B
+  label_x_offset: right                   # M220 holder wall; the CT221B's 40 mm head spans the label
+  label_bitmap_invert: "true"             # CT221B TSPL polarity; set false only if CT221B labels print negative
+  label_fields: ""                        # the lines to print; empty is Bambuddy's default set
+  # Every field Bambuddy knows, in the order it prints them; keep the ones you want:
+  # label_fields: "brand,material,hex,name,location,material_number,temps,weight,note,added,qr,spool_id"
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
+      ref: ${espoolbuddy_ref}
+      path: components
+    components: [label_printer, label_printer_phomemo, label_printer_clabel_ct221b, label_printer_ble]
+    refresh: always
+
+# Bluetooth is off except while a label prints: the stack takes about 58 KB
+# of internal RAM while it runs, which the console needs for everything else.
+esp32_ble:
+  enable_on_boot: false
+
+# And while it runs, its buffers come from PSRAM where they can.
+esp32:
+  framework:
+    sdkconfig_options:
+      CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST: "y"
+
+esp32_ble_tracker:
+  scan_parameters:
+    # Active scan gets the device name from the scan response for the CT221B;
+    # the M220 still matches its advertised service either way.
+    active: true
+    continuous: true
+
+ble_client:
+  - id: label_printer_client
+    mac_address: ${label_printer_mac}
+    auto_connect: true
+
+# Both protocols over the same BLE transport; the picker in Settings selects
+# which one prints.
+label_printer_phomemo:
+  id: label_driver_m220
+  model: m220
+
+label_printer_clabel_ct221b:
+  id: label_driver_ct221b
+  model: ct221b
+  invert_bitmap: ${label_bitmap_invert}
+
+label_printer_ble:
+  id: label_transport
+  ble_client_id: label_printer_client
+
+label_printer:
+  id: spool_label_printer
+  api_id: bambuddy
+  printers:
+    - name: "Phomemo M220"
+      driver_id: label_driver_m220
+      transport_id: label_transport
+    - name: "Clabel CT221B"
+      driver_id: label_driver_ct221b
+      transport_id: label_transport
+  label_template: ${label_template}
+  x_offset: ${label_x_offset}
+  label_fields: ${label_fields}

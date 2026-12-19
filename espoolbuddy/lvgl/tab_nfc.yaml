@@ -310,7 +310,7 @@ obj:
                           text_color: 0x00C64D
                           text_align: CENTER
                           align: CENTER
-                # ---- Print Label (only with the espoolbuddy/label_printer_m220.yaml package) ----
+                # ---- Print Label (only with a label printer package, e.g. label_printer_m220.yaml) ----
                 - button:
                     id: btn_nfc_print
                     flex_grow: 1
