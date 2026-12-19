@@ -42,6 +42,78 @@ esphome:
       then:
         - logger.log: "SpoolBuddy booting..."
 
+globals:
+  - id: nau_offset_calibrated
+    type: bool
+    initial_value: "false"
+  # When the NAU7802 last produced a conversion, and when it was last set up.
+  - id: nau_last_raw_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: nau_setup_ms
+    type: uint32_t
+    initial_value: "0"
+
+script:
+  # ESPHome's nau7802 driver doesn't run the chip's internal offset
+  # calibration itself. Wait out its 600 ms power-up in setup() first. The
+  # sensor below publishes nothing until this has succeeded, so nothing acts
+  # on a reading from before the baseline moved. If it fails, the scale stays
+  # out of service until a reboot rather than showing a wrong weight.
+  - id: nau_setup_calibration
+    mode: restart
+    then:
+      - delay: 2s
+      - nau7802.calibrate_internal_offset: spool_weight
+      # CTRL2 register: CALS (0x04) is set while calibrating, CAL_ERR (0x08) on failure.
+      - wait_until:
+          condition:
+            lambda: 'return !(id(spool_weight).reg(0x02).get() & 0x04);'
+          timeout: 5s
+      # Let a conversion from after the calibration reach the data registers.
+      - delay: 300ms
+      - lambda: |-
+          // Failed again while this ran: recovery starts over.
+          if (id(spool_weight).is_failed()) return;
+          if (id(spool_weight).reg(0x02).get() & 0x0C) {
+            ESP_LOGE("scale", "NAU7802 offset calibration failed, reboot to retry");
+            return;
+          }
+          id(nau_offset_calibrated) = true;
+
+interval:
+  # A NAU7802 that loses power comes back powered down and never converts
+  # again, and one missing at boot leaves its driver marked failed. Neither
+  # recovers by itself. So once the chip answers again after 5 s without a
+  # conversion, set it up the way boot does. Tare and calibration live in
+  # bambuddy_api and are kept.
+  - interval: 5s
+    then:
+      - lambda: |-
+          auto *nau = id(spool_weight);
+          const uint32_t now = millis();
+          if (now - id(nau_last_raw_ms) < 5000 || now - id(nau_setup_ms) < 5000) return;
+          uint8_t rev;
+          if (nau->read_register(0x1F, &rev, 1) != i2c::ERROR_OK) return;
+          id(nau_setup_ms) = now;
+          id(nau_offset_calibrated) = false;
+          if (nau->is_failed()) {
+            // A failed component is out of the loop and the scheduler. Put it
+            // back through setup as at boot, then into the loop, which
+            // finishes the offset calibration.
+            ESP_LOGW("scale", "NAU7802 found, setting it up");
+            nau->reset_to_construction_state();
+            nau->call();
+            if (nau->is_failed()) return;
+            nau->disable_loop();
+            nau->enable_loop();
+          } else {
+            ESP_LOGW("scale", "NAU7802 stopped converting, setting it up again");
+            nau->setup();
+            if (nau->is_failed()) return;
+          }
+          id(nau_setup_calibration).execute();
+
 esp32:
   board: esp32-s3-devkitc-1
   flash_size: 16MB
@@ -228,6 +300,44 @@ bambuddy_nfc:
   miss_threshold: 3    # consecutive no-tag responses before declaring tag removed
 
 # ============================================================================
+# Sensors
+# ============================================================================
+sensor:
+  # Load cell. Publishes raw ADC counts: bambuddy_api applies tare and
+  # calibration itself, and stays in counts because Bambuddy stores the tare as
+  # an integer. About 1,160 counts/g measured on a 2 kg cell at these settings.
+  - platform: nau7802
+    id: spool_weight
+    name: "Load cell raw"
+    entity_category: diagnostic
+    disabled_by_default: true
+    i2c_id: nfc_i2c
+    gain: 128
+    ldo_voltage: "3.0V"
+    samples_per_second: 10
+    # Just slower than the 100 ms conversion time, so it uses nearly every
+    # conversion without update() logging "No measurements ready!" by polling
+    # ahead of the ADC.
+    update_interval: 120ms
+    on_raw_value:
+      - lambda: id(nau_last_raw_ms) = millis();
+    filters:
+      - lambda: |-
+          if (!id(nau_offset_calibrated)) return {};
+          return x;
+      # Also rejects a lone bad sample: the driver ignores I2C read errors.
+      - median:
+          window_size: 5
+          send_every: 1
+      - sliding_window_moving_average:
+          window_size: 8
+          send_every: 1
+      # If readings fall under load, swap A+/A- or add `multiply: -1` here.
+      # Tare and calibrate use the last value that passed this filter, so it
+      # stays small: about 0.09 g, just above the settled noise.
+      - delta: 100
+
+# ============================================================================
 # Backlight — Panda Touch backlight PWM
 # ============================================================================
 output:
@@ -321,8 +431,12 @@ bambuddy_api:
   hostname: "SpoolBuddy-Console-PandaTouch"   # display name for this device in Bambuddy's device list (not the network/mDNS hostname)
   backlight_id: display_backlight             # id of the `light:` below — dimmed/turned off by the sleep state machine
   scale:
-    type: remote                # weight pushed by a separate scale device (espoolbuddy_scale.yaml)
-    # timeout: 10s              # no push for this long → "No scale connected" (default: 10s)
+    type: local                 # weight from the NAU7802 above; tare/cal kept in NVS
+    sensor: spool_weight
+    stable_band: 500            # counts, about 0.43 g
+    # The default 750ms can count a pause mid-placement as settled, at a partial load.
+    stable_after: 2s            # reading counts as settled after this long without a move
+    # timeout: 5s               # no reading for this long → "No scale connected"
   heartbeat_interval: 10        # seconds — tag scan triggers an extra immediate heartbeat
   # heartbeat_fail_threshold: 3   # consecutive failed heartbeats before cloud/WiFi icons go red (default: 3)
   printer_poll_interval: 15     # seconds between AMS/printer status polls to Bambuddy
