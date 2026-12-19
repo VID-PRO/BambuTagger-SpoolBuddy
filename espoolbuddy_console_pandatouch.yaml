@@ -219,7 +219,7 @@ wifi:
   # up as its own AP so captive_portal below can serve the WiFi setup page —
   # without this the portal is compiled in but unreachable.
   ap:
-    ssid: "BambuTagger-SpoolBuddy PandaTouch"
+    ssid: "BambuTagger-SpoolBuddy"
     password: !secret ap_fallback_password
   on_connect:
     - logger.log: "WiFi connected"
