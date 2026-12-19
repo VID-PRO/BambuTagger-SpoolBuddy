@@ -24,15 +24,14 @@ clear win, it says so.
 | Compute | Raspberry Pi 4B / Pi 5 running Raspberry Pi OS | ESP32-S3 microcontroller running ESPHome firmware |
 | Screen | 7″ HDMI, 1024×600 | 3.5″ 480×320 ([WT32-SC01 Plus](console-wt32sc01.md)), 5″ 800×480 ([Panda Touch](console-pandatouch.md)) or 1.47″ 172×320 ([Lite](console-lite.md)) |
 | UI | Bambuddy's own web UI in a browser kiosk | Native LVGL UI, reimplemented in firmware: tabbed, or a compact single-screen UI on the Lite ([differences](#full-console-vs-lite)) |
-| NFC reader | PN5180 (SPI) | PN532 (SPI with IRQ, or I²C) |
-| Scale | Built in: NAU7802 ADC + load cell under the device | Separate, optional device: HX711 ADC + load cell on its own ESP32-S3. Opt-in and untested: an HX711 wired [into the console](console-builtin-scale.md), no ready-made case |
-| Form factor | One unit: screen, reader and scale together | Usually two units: a console, plus an optional scale that can sit elsewhere |
+| NFC reader | PN5180 (SPI) | PN532 (I²C) |
+| Scale | Built in: NAU7802 ADC + load cell under the device | Nau7802 ADC + load cell conncted to PandaTouch. ready-made case |
 | Print control (pause / resume / progress) | No, the kiosk only shows AMS, inventory and spool screens | Yes |
 | Can host Bambuddy itself | Yes ("full local mode" on the same Pi) | No, needs Bambuddy running somewhere else |
 | Storage / OS upkeep | microSD card, Linux OS updates | None; firmware lives in on-board flash |
 | Boot time | A Linux boot plus the browser starting | A few seconds |
 | Power off | Needs a proper shutdown to protect the SD card | Pull the plug at any time |
-| Battery / handheld use | Not designed for it | Supported on the WT32-SC01 Plus ([handheld case](console-wt32sc01.md#3d-printed-case)) |
+| Battery / handheld use | Not designed for it | Supported on the WT32-SC01 Plus ([handheld case](console-wt32sc01.md#3d-printed-case)) and PandaTouch |
 | Updates | Installer script; Bambuddy can update it remotely over SSH | ESPHome OTA, from the ESPHome dashboard or Home Assistant |
 | Approx. hardware cost (screen + reader + scale)¹ | ~120–210 USD | ~40–70 USD with WT32-SC01 Plus<br>~85–125 USD with Panda Touch<br>~35–60 USD with Lite |
 
