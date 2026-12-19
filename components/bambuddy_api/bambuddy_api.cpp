@@ -1143,6 +1143,8 @@ void BambuddyAPIComponent::on_scale_reading(float gross, bool stable) {
   lock_state();
   float net = (gross - tare_offset_) * calibration_factor_;
   unlock_state();
+  // Empty-pad jitter is noise, not a spool: keep the display/report at 0.
+  if (fabsf(net) < LOCAL_ZERO_DEADBAND_G) net = 0.0f;
   ingest_weight(net, stable, (int) lroundf(gross));
 }
 

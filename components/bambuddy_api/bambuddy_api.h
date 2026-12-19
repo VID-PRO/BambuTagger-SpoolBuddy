@@ -176,6 +176,9 @@ static constexpr int CAPTURE_ERROR_NOT_SETTLED = 1;
 static constexpr int CAPTURE_ERROR_NO_LOAD = 2;
 // Calibrating needs a net reading of at least this many stable_bands.
 static constexpr float CALIBRATE_MIN_NET_BANDS = 10.0f;
+// An empty pad still jitters a few units around zero. Snap net weights this
+// small to 0 so the display doesn't flicker between -4 and +11 g.
+static constexpr float LOCAL_ZERO_DEADBAND_G = 12.0f;
 
 // Where a device gets its weight from (bambuddy_api `scale:` block).
 //   NONE   — no scale (a satellite that only forwards NFC events).

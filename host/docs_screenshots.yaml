@@ -30,6 +30,10 @@ packages:
 esphome:
   # Separate build dir and snapshot folder from the interactive simulator.
   name: espoolbuddy-docs
+  # Keep the host compiler's memory footprint low: ninja would otherwise
+  # start nproc+2 g++ processes, each loading the big PCH, and WSL's OOM
+  # killer terminates cc1plus mid-build.
+  compile_process_limit: 2
   on_boot:
     # After the console bundle's priority -100 apply_tab.
     - priority: -200

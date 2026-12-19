@@ -362,7 +362,7 @@ lvgl:
                                           styles: sty_accent_btn
                                           on_click:
                                             then:
-                                              - script.execute: {id: keypad_open, mode: 2, subtitle: "Place a known weight on the scale"}
+                                              - script.execute: {id: keypad_open, mode: 2, subtitle: "Tare empty pad, then add a known weight"}
                                           widgets:
                                             - label:
                                                 text: "CALIBRATE"

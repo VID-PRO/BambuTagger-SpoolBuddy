@@ -46,6 +46,8 @@ label_printer:
 esphome:
   # Separate build dir and snapshot folder from the interactive simulator.
   name: espoolbuddy-docs-lite
+  # Match docs_screenshots.yaml: keep WSL's host compile below the OOM limit.
+  compile_process_limit: 2
   on_boot:
     - priority: -200
       then:

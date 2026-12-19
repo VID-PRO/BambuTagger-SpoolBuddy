@@ -82,11 +82,16 @@ def run_variant(width: int, height: int, shots: dict[str, str],
     build = REPO / "host" / ".esphome" / "build" / name / ".pioenvs" / name / "program"
     snapshots = REPO / "host" / ".esphome" / "snapshots" / name
     print(f"==> {width}x{height}: compiling {config.name}", flush=True)
+    # The precompiled header makes ninja's parallel g++ processes exceed WSL's
+    # memory limit (cc1plus gets killed). Compiling without it is slower but
+    # reliable; compile_process_limit in the run configs caps the parallelism.
+    env = dict(os.environ, ESPHOME_PCH_ENABLE="0")
     subprocess.run(
         [sys.executable, "-m", "esphome",
          "-s", "screen_width", str(width), "-s", "screen_height", str(height),
          "compile", str(config)],
         check=True,
+        env=env,
     )
 
     shutil.rmtree(snapshots, ignore_errors=True)
