@@ -22,32 +22,6 @@ Not sure which one suits you? See the
 **[BambuTagger - SpoolBuddy vs. SpoolBuddy comparison](docs/comparison.md)** for an honest
 look at features and cost.
 
-## What you can build
-
-<table>
-  <tr>
-    <td align="center" width="33%">
-      <a href="docs/console-wt32sc01.md"><img src="docs/images/makerworld-wt32-handheld-case.jpg" alt="WT32-SC01 Plus console in the handheld case" width="260"></a><br>
-      <b><a href="docs/console-wt32sc01.md">Console — WT32-SC01 Plus</a></b><br>
-      <sub>3.5″ touchscreen, NFC + speaker built in. Shown in the
-      <a href="https://makerworld.com/en/models/3043887-nfc-handheld-case-bambuddy-spoolease-and-more#profileId-3423196">handheld case</a>.</sub>
-    </td>
-    <td align="center" width="33%">
-      <a href="docs/console-pandatouch.md"><img src="docs/images/makerworld-pandatouch-nfc-cover.jpg" alt="Panda Touch console with the NFC cover" width="260"></a><br>
-      <b><a href="docs/console-pandatouch.md">Console — Panda Touch</a></b><br>
-      <sub>5″ touchscreen, external PN532 on I²C. Shown in the
-      <a href="https://makerworld.com/en/models/3356046-pandatouch-nfc-cover#profileId-3815048">NFC cover</a>.</sub>
-    </td>
-    <td align="center" width="33%">
-      <a href="docs/scale.md"><img src="https://makerworld.bblmw.com/makerworld/model/USa151d8194259a4/design/2025-04-15_a735171f41b1e8.jpg?x-oss-process=image/resize,w_800" alt="Scale in the SpoolEase scale case" width="260"></a><br>
-      <b><a href="docs/scale.md">Scale (optional)</a></b><br>
-      <sub>Load cell + NFC, pushes to the console. Shown in SpoolEase's
-      <a href="https://makerworld.com/en/models/1323092-spoolease-scale-nfc-rfid-filament-weight-scale">scale case</a>
-      (photo: SpoolEase, running its own firmware).</sub>
-    </td>
-  </tr>
-</table>
-
 ---
 
 ## How it fits together
