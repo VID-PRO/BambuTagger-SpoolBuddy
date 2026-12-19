@@ -213,6 +213,21 @@ esphome:
           lv_obj_set_hidden(id(btn_calibrate), true);
         }
 
+        // Calibration keypad: show what the scale currently reads, so you can
+        // tare an empty pad and then check the reference weight before entering
+        // it. Updated every loop like the Scale tab's own reading.
+        if (id(keypad_mode) == 2) {
+          char cb[32];
+          if (ok) {
+            float cw = grams;
+            if (cw > -0.3f && cw < 0.3f) cw = 0.0f;
+            snprintf(cb, sizeof(cb), "Scale: %.1f g (%s)", cw, stable ? "stable" : "settling");
+          } else {
+            snprintf(cb, sizeof(cb), "Scale: no reading");
+          }
+          lv_label_set_text(id(keypad_current_weight), cb);
+        }
+
         // Rising-edge chime, unchanged from the old interval block. Edge-detected
         // on the false->true transition (not on "a stable push was received"), so
         // the scale's bounded stable-push retries (espoolbuddy_scale.yaml) land here
@@ -2877,6 +2892,7 @@ script:
           // Calibration needs a tare with an empty pad first: expose TARE / NULL
           // in the keypad so the zero point is set before the known weight.
           lv_obj_set_hidden(id(btn_keypad_tare), mode != 2);
+          lv_obj_set_hidden(id(keypad_current_weight), mode != 2);
           lv_label_set_text(id(keypad_unit), mode == 2 ? "g" : "");
           lv_obj_set_hidden(id(keypad_modal), false);
       - script.execute: keypad_show
