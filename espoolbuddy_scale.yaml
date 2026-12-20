@@ -53,12 +53,6 @@ external_components:
       path: components
     components: [bambuddy_api, bambuddy_nfc, spoolbuddy_web]
     refresh: always
-  web_ui:
-    url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
-    ref: ${espoolbuddy_ref}
-    path: espoolbuddy
-    files: [web_ui.yaml]
-    refresh: always
 
 # The scale bundle (espoolbuddy/bundles/scale.yaml): firmware version and the
 # status LED. Hardware and settings stay here.
@@ -68,6 +62,12 @@ packages:
     ref: ${espoolbuddy_ref}
     path: espoolbuddy
     files: [bundles/scale.yaml]
+    refresh: always
+  web_ui:
+    url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
+    ref: ${espoolbuddy_ref}
+    path: espoolbuddy
+    files: [web_ui.yaml]
     refresh: always
 
 logger:
