@@ -10,10 +10,12 @@
 #     RST=GPIO38). The INT line is not wired to GPIO18 on the stock board
 #     (R17 unpopulated), so the touchscreen runs in polling mode.
 #   - Backlight: PWM on GPIO2.
-#   - NFC: optional external PN532 in SPI mode on the SD-card SPI pins
-#     (SCK=GPIO12, MOSI=GPIO11, MISO=GPIO13) with CS=GPIO17 and IRQ=GPIO18
-#     from header P4. No SD card is used by this firmware. Without a PN532
-#     the console still boots; NFC is just reported as not OK.
+#   - NFC: optional external PN532 in I2C mode on a separate I2C bus
+#     (SDA=GPIO17, SCL=GPIO18 on header P4), shared with the NAU7802
+#     load-cell ADC (address 0x2A), like on the Panda Touch. Set the
+#     PN532's DIP switches to I2C mode (switch 1 ON, switch 2 OFF).
+#     Without a PN532 the console still boots; NFC is just reported as not OK.
+#   - Scale: NAU7802 24-bit ADC + load cell on that external I2C bus.
 #   - No speaker on this board, so no speaker_id/rtttl is configured (same
 #     as the Panda Touch build: the chime calls no-op and the Sound setting
 #     hides itself).
@@ -48,6 +50,81 @@ esphome:
     - priority: 600
       then:
         - logger.log: "SpoolBuddy booting..."
+    - priority: -100
+      then:
+        - script.execute: nau_setup_calibration
+
+globals:
+  - id: nau_offset_calibrated
+    type: bool
+    initial_value: "false"
+  # When the NAU7802 last produced a conversion, and when it was last set up.
+  - id: nau_last_raw_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: nau_setup_ms
+    type: uint32_t
+    initial_value: "0"
+
+script:
+  # ESPHome's nau7802 driver doesn't run the chip's internal offset
+  # calibration itself. Wait out its 600 ms power-up in setup() first. The
+  # sensor below publishes nothing until this has succeeded, so nothing acts
+  # on a reading from before the baseline moved. If it fails, the scale stays
+  # out of service until a reboot rather than showing a wrong weight.
+  - id: nau_setup_calibration
+    mode: restart
+    then:
+      - delay: 2s
+      - nau7802.calibrate_internal_offset: spool_weight
+      # CTRL2 register: CALS (0x04) is set while calibrating, CAL_ERR (0x08) on failure.
+      - wait_until:
+          condition:
+            lambda: 'return !(id(spool_weight).reg(0x02).get() & 0x04);'
+          timeout: 5s
+      # Let a conversion from after the calibration reach the data registers.
+      - delay: 300ms
+      - lambda: |-
+          // Failed again while this ran: recovery starts over.
+          if (id(spool_weight).is_failed()) return;
+          if (id(spool_weight).reg(0x02).get() & 0x0C) {
+            ESP_LOGE("scale", "NAU7802 offset calibration failed, reboot to retry");
+            return;
+          }
+          id(nau_offset_calibrated) = true;
+
+interval:
+  # A NAU7802 that loses power comes back powered down and never converts
+  # again, and one missing at boot leaves its driver marked failed. Neither
+  # recovers by itself. So once the chip answers again after 5 s without a
+  # conversion, set it up the way boot does. Tare and calibration live in
+  # bambuddy_api and are kept.
+  - interval: 5s
+    then:
+      - lambda: |-
+          auto *nau = id(spool_weight);
+          const uint32_t now = millis();
+          if (now - id(nau_last_raw_ms) < 5000 || now - id(nau_setup_ms) < 5000) return;
+          uint8_t rev;
+          if (nau->read_register(0x1F, &rev, 1) != i2c::ERROR_OK) return;
+          id(nau_setup_ms) = now;
+          id(nau_offset_calibrated) = false;
+          if (nau->is_failed()) {
+            // A failed component is out of the loop and the scheduler. Put it
+            // back through setup as at boot, then into the loop, which
+            // finishes the offset calibration.
+            ESP_LOGW("scale", "NAU7802 found, setting it up");
+            nau->reset_to_construction_state();
+            nau->call();
+            if (nau->is_failed()) return;
+            nau->disable_loop();
+            nau->enable_loop();
+          } else {
+            ESP_LOGW("scale", "NAU7802 stopped converting, setting it up again");
+            nau->setup();
+            if (nau->is_failed()) return;
+          }
+          id(nau_setup_calibration).execute();
 
 esp32:
   board: esp32-s3-devkitc-1
@@ -166,40 +243,78 @@ time:
     # timezone: Europe/Berlin
 
 # ============================================================================
-# I2C — GT911 touch controller (SDA=GPIO19, SCL=GPIO20)
+# I2C ? GT911 touch on I2C0; PN532 + NAU7802 on external I2C1 (P4)
 # ============================================================================
 i2c:
+  # I2C0 ? GT911 touch controller (onboard)
   - id: touch_i2c
     sda: GPIO19
     scl: GPIO20
     frequency: 400000
 
-# ============================================================================
-# SPI — external PN532 NFC reader (SPI mode)
-#   SCK=GPIO12, MOSI=GPIO11, MISO=GPIO13 are the microSD SPI pins on header P2;
-#   the microSD slot is unused by this firmware. CS=GPIO17, IRQ=GPIO18 from
-#   header P4. Set the PN532's DIP switches to SPI mode (1=OFF, 2=ON on the
-#   common red V3 module).
-# ============================================================================
-spi:
-  - id: nfc_spi
-    clk_pin: GPIO12
-    mosi_pin: GPIO11
-    miso_pin: GPIO13
+  # I2C1 ? external bus for the PN532 NFC reader (0x24) and the NAU7802
+  # load-cell ADC (0x2A): header P4, GPIO17 = SDA, GPIO18 = SCL, 3.3 V, GND.
+  # 100 kHz with a 10 ms timeout because the PN532 can stretch SCL.
+  - id: ext_i2c
+    sda: GPIO17
+    scl: GPIO18
+    frequency: 100000
+    timeout: 10ms
 
+# ============================================================================
+# BambuddyNFC ? PN532 via I2C on the external P4 bus (SDA=GPIO17, SCL=GPIO18)
+# Set the PN532's DIP switches to I2C mode (switch 1 ON, switch 2 OFF).
+# No IRQ wire: the external I2C bus exposes only SDA/SCL, so the reader
+# polls the status byte.
+# ============================================================================
 bambuddy_nfc:
   id: nfc_reader
   api_id: bambuddy     # id of the bambuddy_api component below (required link)
-  interface: spi
-  spi_id: nfc_spi
-  cs_pin: GPIO17
-  irq_pin:
-    number: GPIO18
-    mode: INPUT_PULLUP  # PN532 IRQ is open-drain; pull-up required
-  data_rate: 1MHz      # PN532 SPI requirement — don't change
-  spi_mode: 0          # PN532 SPI requirement — mode 0
-  poll_interval: 300   # ms — used only if IRQ is not wired
+  interface: i2c
+  i2c_id: ext_i2c
+  # address: 0x24      # PN532 default
+  poll_interval: 300   # ms between detect cycles (no IRQ, so this is always used)
   miss_threshold: 3    # consecutive no-tag responses before declaring tag removed
+
+# ============================================================================
+# Sensors
+# ============================================================================
+sensor:
+  # Load cell. Publishes raw ADC counts: bambuddy_api applies tare and
+  # calibration itself, and stays in counts because Bambuddy stores the tare as
+  # an integer. About 1,160 counts/g measured on a 2 kg cell at these settings.
+  - platform: nau7802
+    id: spool_weight
+    name: "Load cell raw"
+    entity_category: diagnostic
+    disabled_by_default: true
+    i2c_id: ext_i2c
+    gain: 128
+    ldo_voltage: "3.0V"
+    samples_per_second: 10
+    # Just slower than the 100 ms conversion time, so it uses nearly every
+    # conversion without update() logging "No measurements ready!" by polling
+    # ahead of the ADC.
+    update_interval: 120ms
+    on_raw_value:
+      - lambda: id(nau_last_raw_ms) = millis();
+    filters:
+      - lambda: |-
+          if (!id(nau_offset_calibrated)) return {};
+          return x;
+      # Also rejects a lone bad sample: the driver ignores I2C read errors.
+      - median:
+          window_size: 15
+          send_every: 1
+      # More samples in the average so the displayed value and the tare/
+      # calibration capture don't jump around on a noisy empty pad.
+      - sliding_window_moving_average:
+          window_size: 48
+          send_every: 1
+      # If readings fall under load, swap A+/A- or add `multiply: -1` here.
+      # Tare and calibrate use the last value that passed this filter, so it
+      # stays small: about 0.09 g, just above the settled noise.
+      - delta: 300
 
 # ============================================================================
 # Backlight — PWM on GPIO2 (boost LED driver enable)
@@ -300,7 +415,12 @@ bambuddy_api:
   hostname: "SpoolBuddy-Console-8048S043"
   backlight_id: display_backlight
   scale:
-    type: remote                # weight pushed by a separate scale device
+    type: local                 # weight from the NAU7802 above; tare/cal kept in NVS
+    sensor: spool_weight
+    stable_band: 500            # counts, about 0.43 g
+    # The default 750ms can count a pause mid-placement as settled, at a partial load.
+    stable_after: 2s            # reading counts as settled after this long without a move
+    # timeout: 5s               # no reading for this long -> "No scale connected"
   heartbeat_interval: 10        # seconds — tag scan triggers an immediate heartbeat
   printer_poll_interval: 15     # seconds between AMS/printer status polls
   sleep_factor: 12              # poll multiplier while asleep

@@ -10,8 +10,10 @@ Firmware: [`espoolbuddy_console_esp32-8048s043.yaml`](../espoolbuddy_console_esp
 
 It runs the same tabbed UI as the [WT32-SC01 Plus](console-wt32sc01.md) and
 [Panda Touch](console-pandatouch.md) builds; the layout adapts to the screen
-size automatically. NFC works through an external PN532 in SPI mode. The
-board has no speaker, so the chimes are skipped like on the Panda Touch.
+size automatically. NFC works through an external PN532 in **I2C mode** and
+the built-in scale uses a NAU7802 load-cell ADC, both on a separate external
+I2C bus (header P4, GPIO17/18, like the Panda Touch). The board has no
+speaker, so the chimes are skipped like on the Panda Touch.
 
 > **Check you have the right board.** The `C` suffix is the capacitive GT911
 > variant this config targets. The `R` variant uses a resistive XPT2046 touch
@@ -25,45 +27,38 @@ board has no speaker, so the chimes are skipped like on the Panda Touch.
 | Part | Notes |
 |---|---|
 | [Sunton ESP32-8048S043C](https://www.makerfabs.com/sunton-esp32-s3-4-3-inch-ips-with-touch.html) | ESP32-S3, 16 MB flash, 8 MB octal PSRAM, 4.3″ 800×480 ST7262 RGB panel, GT911 capacitive touch, CH340C USB-UART. Display, touch, backlight and USB-UART are all onboard. |
-| PN532 NFC module | **SPI mode** — optional. Without it the console boots normally and just reports NFC as not OK. |
-| 7 jumper wires | PN532 to headers P2 and P4. Keep them short, ~15 cm. |
+| PN532 NFC module | **I2C mode** (switch 1 ON, switch 2 OFF) — optional. Without it the console boots normally and just reports NFC as not OK. |
+| NAU7802 load-cell ADC + load cell | On the external I2C bus (address 0x2A), shared with the PN532, like the Panda Touch. |
 | USB-C cable | First flash and power through the onboard CH340C. |
 
 The PN532 is optional: without it the console boots and works normally, it
 just reports NFC as not OK to Bambuddy. To drop NFC entirely, remove the
-`bambuddy_nfc:` block and the `nfc_spi` SPI bus from the YAML.
+`bambuddy_nfc:` block from the YAML (leave the NAU7802 and `ext_i2c` in place).
 
-## Wiring the NFC reader
+## Wiring the NFC reader and load cell
 
-The RGB display occupies most of the ESP32-S3's GPIOs. Two headers are left:
-**P2** exposes the microSD slot's SPI signals (GPIO13, GPIO12, GPIO11 and the
-touch SDA on GPIO19), and **P4** exposes GPIO18, GPIO17, 3.3 V and GND. This
-firmware does not use the microSD card, so those SPI pins are free for the
-PN532.
+The GT911 touch controller stays on its own I2C bus (**SDA = GPIO19,
+SCL = GPIO20**, 400 kHz, onboard). The PN532 NFC reader and the NAU7802
+load-cell ADC share a second, external I2C bus on **header P4**:
 
-Set the PN532's mode DIP switches to SPI: on the common red V3 module that is
-**switch 1 OFF, switch 2 ON** (printed as `SPI 0 1`). Its pins, top to bottom,
-are GND, VCC, SCK, MISO, MOSI, SS, IRQ — check the silkscreen on your module.
-
-| PN532 pin | Header | GPIO | Notes |
+| Signal | Header P4 | GPIO | Notes |
 |---|---|---|---|
-| GND | P4 GND | — | |
-| VCC | P4 3.3V | — | |
-| SCK | P2 SCLK | GPIO12 | SPI clock (shared with microSD, unused) |
-| MISO | P2 MISO | GPIO13 | SPI MISO (shared with microSD, unused) |
-| MOSI | P2 MOSI | GPIO11 | SPI MOSI (shared with microSD, unused) |
-| SS (CS) | P4 IO17 | GPIO17 | Chip select |
-| IRQ | P4 IO18 | GPIO18 | Open-drain; internal pull-up enabled |
+| SDA | IO17 | GPIO17 | PN532 and NAU7802 (0x24 and 0x2A) |
+| SCL | IO18 | GPIO18 | 100 kHz, 10 ms timeout because the PN532 stretches SCL |
+| VCC | 3.3V | — | PN532 VCC and NAU7802 VIN |
+| GND | GND | — | PN532 and NAU7802 GND |
 
-The reader uses **IRQ mode**, so tag detection is instant. If you leave the
-IRQ wire off, the firmware falls back to polling every `poll_interval`
-(300 ms) — still works, just slightly slower. Within a single tag read the
-reader is polled every millisecond, which keeps the multi-step Bambu read
-short.
+Wire the PN532 and the NAU7802 in parallel on SDA/SCL; their addresses differ:
+PN532 **0x24**, NAU7802 **0x2A**. Set the PN532's mode DIP switches to I2C: on
+the common red V3 module that is **switch 1 ON, switch 2 OFF**. Its pins, top
+to bottom, are GND, VCC, SDA, SCL — check the silkscreen on your module. There
+is no PN532 IRQ wire: the reader polls every `poll_interval` (300 ms) between
+tags; within a single tag read it is polled every millisecond, which keeps the
+multi-step Bambu read short.
 
-GPIO18 is also the GT911 interrupt net after the R17 hardware modification.
-On a stock board that resistor is open, so the touch controller does not drive
-the line and the pin is available as the PN532 IRQ input.
+The RGB display occupies most of the ESP32-S3's GPIOs. **P2** exposes GPIO13,
+GPIO12, GPIO11 and the touch SDA on GPIO19; **P4** exposes GPIO18, GPIO17,
+3.3 V and GND. The microSD slot is not used by this firmware.
 
 <details>
 <summary>Sunton ESP32-8048S043 internal pin map (reference only)</summary>
@@ -75,7 +70,7 @@ the line and the pin is available as the PN532 IRQ input.
 | Display ST7262 data — blue B0–B4 | GPIO8, 3, 46, 9, 1 |
 | Display DE / VSYNC / HSYNC / PCLK | GPIO40 / GPIO41 / GPIO39 / GPIO42 |
 | Touch GT911 SDA / SCL / RST | GPIO19 / GPIO20 / GPIO38 |
-| Touch GT911 INT | GPIO18 (not connected on stock boards — R17 open) |
+| GT911 INT / external I2C SCL | GPIO18 (INT not connected on stock boards — R17 open; used as external I2C SCL) |
 | Backlight PWM | GPIO2 |
 | microSD CS / MOSI / SCK / MISO | GPIO10 / GPIO11 / GPIO12 / GPIO13 |
 | USB-UART CH340C | UART0 TX=GPIO43, RX=GPIO44 |
@@ -95,20 +90,22 @@ Sources: [ESPHome device reference](https://devices.esphome.io/devices/sunton-es
 - **No touch IRQ line.** On the stock board the GT911 interrupt net is not
   connected to GPIO18 (R17 is open), so the touchscreen driver polls every
   50 ms. Touch works normally.
-- **Shared microSD SPI pins.** The PN532 uses GPIO11–13, which are also wired
-  to the microSD slot. Don't use an SD card together with the NFC reader.
 - **Display model alias.** ESPHome has no dedicated `ESP32-8048S043` entry in
   its `mipi_rgb` component yet, so the config uses the built-in
   `ESP32-8048S050` model: same ST7262 panel, 800×480, 16 MHz and the same
   pinout/porches as the 4.3″ board. If your revision shows sync glitches, the
   `display:` block can override the timing directly.
-- **Limited free GPIOs.** Outside the display, touch, backlight and microSD,
-  only GPIO17 and GPIO18 on P4 are free; GPIO19/20 are shared with the touch
-  I²C bus. Plan peripherals accordingly.
+- **GPIO18 / GT911 INT.** GPIO18 is the external I2C clock for the PN532 and
+  NAU7802. On the stock board R17 is open so the GT911 INT net is disconnected;
+  if you populate R17 for touch interrupts, move the external bus to other
+  free pins in the YAML (e.g. two of the former microSD pins GPIO11–13).
+- **Limited free GPIOs.** P4 GPIO17/18 now carry the external I2C bus for the
+  PN532 and NAU7802; P2 still exposes GPIO11–13, and GPIO19 is the touch SDA.
+  Plan peripherals accordingly.
 
 ## Setup & flashing
 
-Wire the PN532 as above (or skip it), then follow the
+Wire the PN532 and NAU7802 as above (or skip the PN532), then follow the
 [setup & flashing guide](setup.md), using
 `espoolbuddy_console_esp32-8048s043.yaml` wherever it says `<console file>`.
 
