@@ -280,6 +280,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release upload "$TAG" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit "$TAG" --title "$TAG" --repo "$GITHUB_REPOSITORY"
           {
             echo "### Firmware files"
             echo
