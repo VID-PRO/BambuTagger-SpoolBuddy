@@ -202,7 +202,7 @@ CONFIG_SCHEMA = cv.All(
             # none on a satellite.
             cv.Optional(CONF_SCALE): SCALE_SCHEMA,
             # Satellite (e.g. scale device): base URL(s) of the console(s) that will receive push
-            # data — no port suffix (e.g. "http://espoolbuddy-console.local"). Accepts
+            # data — no port suffix (e.g. "http://bambutagger-spoolbuddy.local"). Accepts
             # either a single string or a list; when multiple are given, the first is
             # authoritative (its heartbeat response is the only one honored for
             # tare/calibrate/write_tag commands, and it alone drives the connectivity

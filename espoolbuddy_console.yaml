@@ -25,7 +25,7 @@ substitutions:
   screen_rotation: "90"
 
 esphome:
-  name: espoolbuddy-console
+  name: bambutagger-spoolbuddy
   friendly_name: ESPoolBuddy Console
   project:
     name: espoolbuddy.console

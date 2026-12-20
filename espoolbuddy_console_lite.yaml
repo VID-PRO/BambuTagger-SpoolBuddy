@@ -33,7 +33,7 @@ substitutions:
   screen_rotation: "0"
 
 esphome:
-  name: espoolbuddy-lite
+  name: bambutagger-spoolbuddy
   friendly_name: ESPoolBuddy Lite
   project:
     name: espoolbuddy.console_lite

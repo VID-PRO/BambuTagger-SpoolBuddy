@@ -71,7 +71,7 @@ Wire it up, then follow the [setup & flashing guide](setup.md) using
 ## Point it at the console
 
 The scale pushes readings to `console_url`, which defaults to
-`http://espoolbuddy-console.local` in `espoolbuddy_scale.yaml`. This relies on
+`http://bambutagger-spoolbuddy.local` in `espoolbuddy_scale.yaml`. This relies on
 mDNS resolving the console's hostname on your LAN, which works out of the
 box on most home networks. If that doesn't work, or you renamed the console,
 use its static IP instead, e.g. `http://192.168.1.50`.
@@ -80,12 +80,12 @@ use its static IP instead, e.g. `http://192.168.1.50`.
 
 ```yaml
 console_url:
-  - "http://espoolbuddy-console.local"
+  - "http://bambutagger-spoolbuddy.local"
   - "http://espoolbuddy-console-2.local"
 ```
 
 A [Lite console](console-lite.md) has no load cell of its own and gets
-its weight this way, so add its URL (`http://espoolbuddy-lite.local` by
+its weight this way, so add its URL (`http://bambutagger-spoolbuddy.local` by
 default) to the list.
 
 With several consoles, the scale's status LED is green while all of them
@@ -127,7 +127,7 @@ The `scale:` block in `espoolbuddy_scale.yaml` hands the HX711 sensor to
 
 ```yaml
 bambuddy_api:
-  console_url: "http://espoolbuddy-console.local"
+  console_url: "http://bambutagger-spoolbuddy.local"
   scale:
     type: local
     sensor: spool_weight

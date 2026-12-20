@@ -702,7 +702,7 @@ class BambuddyAPIComponent : public Component {
   void set_local_scale_stable_band(float units) { local_stable_band_ = units; }
   void set_local_scale_timeout(uint32_t ms) { local_timeout_ms_ = ms; }
   // Satellite only: base URL of a console to push data to — no port suffix
-  // (e.g. "http://espoolbuddy-console.local").  CONSOLE_PUSH_PORT is appended
+  // (e.g. "http://bambutagger-spoolbuddy.local").  CONSOLE_PUSH_PORT is appended
   // automatically when building push request URLs and starting the receive server.
   // Called once per configured console_url entry; the first call's console
   // drives connectivity, but every console's commands are still honored

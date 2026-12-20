@@ -41,7 +41,7 @@ substitutions:
   screen_rotation: "0"
 
 esphome:
-  name: espoolbuddy-console-8048s043
+  name: bambutagger-spoolbuddy
   friendly_name: ESPoolBuddy Console (ESP32-8048S043)
   project:
     name: espoolbuddy.console

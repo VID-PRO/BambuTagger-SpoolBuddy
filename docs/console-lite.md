@@ -94,8 +94,8 @@ Add the Lite console to the scale's `console_url` list (in
 
 ```yaml
 console_url:
-  - "http://espoolbuddy-console.local"   # first entry: authoritative console
-  - "http://espoolbuddy-lite.local"      # the Lite console
+  - "http://bambutagger-spoolbuddy.local"   # first entry: authoritative console
+  - "http://bambutagger-spoolbuddy.local"      # the Lite console
 ```
 
 If the Lite console is the only one, list just its URL. Tare and calibrate

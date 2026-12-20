@@ -33,7 +33,7 @@ substitutions:
   screen_rotation: "90"
 
 esphome:
-  name: espoolbuddy-console-scale
+  name: bambutagger-spoolbuddy
   friendly_name: ESPoolBuddy Console Scale
   project:
     name: espoolbuddy.console_scale

@@ -25,7 +25,7 @@ substitutions:
   espoolbuddy_ref: main
 
 esphome:
-  name: espoolbuddy-scale
+  name: bambutagger-spoolbuddy
   friendly_name: ESPoolBuddy Scale
   project:
     name: espoolbuddy.scale
@@ -115,9 +115,9 @@ bambuddy_api:
     # stable_band: 0.3         # ...of at least this much (matches the delta filter below)
     # timeout: 5s              # no HX711 reading for this long → console shows "No scale connected"
   scale_report_interval: 100   # ms — weight push cadence to the console
-  console_url: "http://espoolbuddy-console.local"   # or a list of consoles, see docs/scale.md
+  console_url: "http://bambutagger-spoolbuddy.local"   # or a list of consoles, see docs/scale.md
   # console_url:
-  #   - "http://espoolbuddy-console.local"
+  #   - "http://bambutagger-spoolbuddy.local"
   #   - "http://espoolbuddy-console-2.local"
 
 # ============================================================================

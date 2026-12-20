@@ -33,7 +33,7 @@ substitutions:
   screen_rotation: "0"
 
 esphome:
-  name: spoolbuddy-console-pandatouch
+  name: bambutagger-spoolbuddy
   friendly_name: BambuTagger-SpoolBuddy Console (Panda Touch)
   project:
     name: spoolbuddy.console
