@@ -1,4 +1,12 @@
-← [Back to README](../README.md)
+<p align="center">
+  <a href="../README.md"><img src="../Logo/klein.png" alt="BambuTagger" width="150"></a>
+</p>
+
+<p align="center">
+  <a href="../README.md">← Back to README</a> · <a href="setup.md">Setup</a> · <a href="configuration.md">Configuration</a> · <a href="usage.md">Usage</a> · <a href="web-ui.md">Web UI</a> · <a href="troubleshooting.md">Troubleshooting</a>
+</p>
+
+---
 
 # Built-in load cell on the console (optional)
 
@@ -164,3 +172,9 @@ already stores its own, and the console relays them. A built-in load cell does
 the same job inside the console, so you get one or the other, never both at
 once. The separate scale is the tested, documented path with a ready-made
 case. Use this page only if you specifically want a single box.
+
+---
+
+<p align="center">
+  <sub><a href="../README.md">← Back to README</a> · <a href="https://www.bambutagger.de">bambutagger.de</a> · <a href="https://ko-fi.com/bambutagger">Support on Ko-fi</a></sub>
+</p>

@@ -1,3 +1,13 @@
+<p align="center">
+  <a href="../README.md"><img src="../Logo/klein.png" alt="BambuTagger" width="150"></a>
+</p>
+
+<p align="center">
+  <a href="../README.md">← Back to README</a> · <a href="setup.md">Setup</a> · <a href="configuration.md">Configuration</a> · <a href="usage.md">Usage</a> · <a href="web-ui.md">Web UI</a> · <a href="troubleshooting.md">Troubleshooting</a>
+</p>
+
+---
+
 # Web interface
 
 Every real device configuration (ESPHome entry points) also embeds a
@@ -70,3 +80,9 @@ The web UI is included by the real device entry points via
 `espoolbuddy/web_ui.yaml`; the host simulator configs do not include it. See
 the [README](../README.md#web-interface) for the page overview and build
 instructions.
+
+---
+
+<p align="center">
+  <sub><a href="../README.md">← Back to README</a> · <a href="https://www.bambutagger.de">bambutagger.de</a> · <a href="https://ko-fi.com/bambutagger">Support on Ko-fi</a></sub>
+</p>

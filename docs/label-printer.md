@@ -1,4 +1,12 @@
-← [Back to README](../README.md)
+<p align="center">
+  <a href="../README.md"><img src="../Logo/klein.png" alt="BambuTagger" width="150"></a>
+</p>
+
+<p align="center">
+  <a href="../README.md">← Back to README</a> · <a href="setup.md">Setup</a> · <a href="configuration.md">Configuration</a> · <a href="usage.md">Usage</a> · <a href="web-ui.md">Web UI</a> · <a href="troubleshooting.md">Troubleshooting</a>
+</p>
+
+---
 
 # Label printer (optional)
 
@@ -249,3 +257,9 @@ Reference*, with roll margins as tabled in the
 The CT221B's TSPL setup, 40×30 mm bitmap frame, status frames and BLE GATT
 UUIDs follow the CT221B protocol as documented in
 [flutter_label_printer_kit](https://github.com/DFC1990/flutter_label_printer_kit).
+
+---
+
+<p align="center">
+  <sub><a href="../README.md">← Back to README</a> · <a href="https://www.bambutagger.de">bambutagger.de</a> · <a href="https://ko-fi.com/bambutagger">Support on Ko-fi</a></sub>
+</p>

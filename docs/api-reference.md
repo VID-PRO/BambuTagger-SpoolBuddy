@@ -1,4 +1,12 @@
-← [Back to README](../README.md)
+<p align="center">
+  <a href="../README.md"><img src="../Logo/klein.png" alt="BambuTagger" width="150"></a>
+</p>
+
+<p align="center">
+  <a href="../README.md">← Back to README</a> · <a href="setup.md">Setup</a> · <a href="configuration.md">Configuration</a> · <a href="usage.md">Usage</a> · <a href="web-ui.md">Web UI</a> · <a href="troubleshooting.md">Troubleshooting</a>
+</p>
+
+---
 
 # API reference
 
@@ -139,3 +147,9 @@ responses — on a Raspberry Pi SpoolBuddy this is written to
 `~/.ssh/authorized_keys`. **ESPHome devices cannot accept SSH connections**,
 so this component ignores the key. The Pi daemon doesn't report deploying it
 either, so Bambuddy expects no reply.
+
+---
+
+<p align="center">
+  <sub><a href="../README.md">← Back to README</a> · <a href="https://www.bambutagger.de">bambutagger.de</a> · <a href="https://ko-fi.com/bambutagger">Support on Ko-fi</a></sub>
+</p>

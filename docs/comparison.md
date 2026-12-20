@@ -1,4 +1,12 @@
-← [Back to README](../README.md)
+<p align="center">
+  <a href="../README.md"><img src="../Logo/klein.png" alt="BambuTagger" width="150"></a>
+</p>
+
+<p align="center">
+  <a href="../README.md">← Back to README</a> · <a href="setup.md">Setup</a> · <a href="configuration.md">Configuration</a> · <a href="usage.md">Usage</a> · <a href="web-ui.md">Web UI</a> · <a href="troubleshooting.md">Troubleshooting</a>
+</p>
+
+---
 
 # BambuTagger - SpoolBuddy vs. SpoolBuddy
 
@@ -158,3 +166,9 @@ Choose a full console if you want to manage spools on the device itself.
 Both talk to the same backend, and your spool inventory lives in Bambuddy,
 not on the device. So this isn't a permanent choice: switching later doesn't
 cost you any data.
+
+---
+
+<p align="center">
+  <sub><a href="../README.md">← Back to README</a> · <a href="https://www.bambutagger.de">bambutagger.de</a> · <a href="https://ko-fi.com/bambutagger">Support on Ko-fi</a></sub>
+</p>

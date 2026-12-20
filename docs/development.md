@@ -1,4 +1,12 @@
-← [Back to README](../README.md)
+<p align="center">
+  <a href="../README.md"><img src="../Logo/klein.png" alt="BambuTagger" width="150"></a>
+</p>
+
+<p align="center">
+  <a href="../README.md">← Back to README</a> · <a href="setup.md">Setup</a> · <a href="configuration.md">Configuration</a> · <a href="usage.md">Usage</a> · <a href="web-ui.md">Web UI</a> · <a href="troubleshooting.md">Troubleshooting</a>
+</p>
+
+---
 
 # Development / repository layout
 
@@ -261,3 +269,9 @@ and `render_plug_list` in `app.yaml`) — there's no reasonable static cap for
 an externally-managed, unbounded list of locations or plugs. That pattern is
 deliberately scoped to those two screens rather than adopted everywhere; see
 the comment above `render_storage_locations` before reusing it elsewhere.
+
+---
+
+<p align="center">
+  <sub><a href="../README.md">← Back to README</a> · <a href="https://www.bambutagger.de">bambutagger.de</a> · <a href="https://ko-fi.com/bambutagger">Support on Ko-fi</a></sub>
+</p>

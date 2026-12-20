@@ -1,18 +1,26 @@
-# BambuTagger - SpoolBuddy
+<p align="center">
+  <img src="Logo/klein.png" alt="BambuTagger" width="220">
+</p>
 
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-support-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/bambutagger)
+<h1 align="center">BambuTagger - SpoolBuddy</h1>
 
-**BambuTagger - SpoolBuddy** turns a couple of cheap ESP32-S3 boards into an NFC-tagged
-filament spool tracker for [Bambuddy](https://github.com/maziggy/bambuddy) —
-scan a spool's tag, load it into your AMS, and it's identified and assigned
-automatically. No Raspberry Pi, no SD card, no Linux image to maintain —
-just [ESPHome](https://esphome.io) firmware flashed straight onto the
-boards.
+<p align="center">
+  <strong>Turn ESP32-S3 boards into an NFC-tagged filament spool tracker for Bambuddy</strong><br>
+  Scan a tag · load it into your AMS · identified and assigned automatically · no Raspberry Pi, no Linux image
+</p>
+
+<p align="center">
+  <a href="https://www.bambutagger.de"><img alt="BambuTagger" src="https://img.shields.io/badge/BambuTagger-Project-00C64D?style=flat-square"></a>
+  <img alt="Platform" src="https://img.shields.io/badge/Platform-ESP32--S3-2D2D2D?style=flat-square">
+  <img alt="Framework" src="https://img.shields.io/badge/Framework-ESPHome-2D2D2D?style=flat-square">
+  <img alt="Web UI" src="https://img.shields.io/badge/Web_UI-React_%2B_Vite-61DAFB?style=flat-square">
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/License-AGPL--3.0-blue?style=flat-square"></a>
+  <a href="https://ko-fi.com/bambutagger"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white"></a>
+</p>
 
 <p align="center">
   <img src="docs/images/ui/full/pandatouch-ams.png" alt="BambuTagger - SpoolBuddy console showing the AMS tab: Pi-style cards for each AMS unit of the selected printer with temperature/humidity indicators, spool colours, materials and remaining-filament bars" width="640"><br>
-  <sub>The console's AMS view: every loaded spool with its material, Bambuddy spool ID and remaining filament.
-  <a href="#using-it-day-to-day">More screens below.</a></sub>
+  <sub><b>Console · AMS view</b> — every loaded spool with its material, Bambuddy spool ID and remaining filament. <a href="#using-it-day-to-day">More screens below.</a></sub>
 </p>
 
 It's based on the open-source
@@ -84,16 +92,34 @@ BambuTagger-Knomi/Status) served on port 80 at `http://<esphome name>.local`
 (default `http://bambutagger-spoolbuddy.local`) or the device's IP – in hotspot
 mode alongside the captive portal.
 
-<p align="center">
-  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" alt="BambuTagger SpoolBuddy web UI overview in demo mode: backend, printer, NFC and scale health, live weight, current spool and quick actions" width="720"></a><br>
-  <sub><b>Web UI overview</b> (demo mode) — live backend/printer/NFC/scale status, scale weight and current spool. <a href="docs/web-ui.md">More screens and details.</a></sub>
-</p>
-
-| Drucker & AMS | Inventory |
-| --- | --- |
-| [![Printer page with selected printer telemetry, AMS trays and smart plug toggles](docs/screenshots/printer.png)](docs/screenshots/printer.png) | [![Inventory page with active spools, remaining filament, tag actions and storage locations](docs/screenshots/inventory.png)](docs/screenshots/inventory.png) |
-| **Netzwerk** | **System** |
-| [![Network page with WiFi status, credentials and hotspot information](docs/screenshots/network.png)](docs/screenshots/network.png) | [![System page with device and firmware info, memory usage, active tag-write status and reboot](docs/screenshots/system.png)](docs/screenshots/system.png) |
+<table>
+  <tr>
+    <td align="center" colspan="2">
+      <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" alt="BambuTagger SpoolBuddy web UI overview in demo mode: backend, printer, NFC and scale health, live weight, current spool and quick actions" width="640"></a><br>
+      <sub><b>Web UI overview</b> — live backend/printer/NFC/scale status, scale weight and current spool (demo mode). <a href="docs/web-ui.md">More screens and details.</a></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/printer.png"><img src="docs/screenshots/printer.png" alt="Printer page with selected printer telemetry, AMS trays and smart plug toggles" width="380"></a><br>
+      <sub><b>Drucker &amp; AMS</b> — printer telemetry, AMS trays and smart plug toggles</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/inventory.png"><img src="docs/screenshots/inventory.png" alt="Inventory page with active spools, remaining filament, tag actions and storage locations" width="380"></a><br>
+      <sub><b>Inventory</b> — active spools, remaining filament, tag actions and storage locations</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/network.png"><img src="docs/screenshots/network.png" alt="Network page with WiFi status, credentials and hotspot information" width="380"></a><br>
+      <sub><b>Netzwerk</b> — WiFi status, credentials and hotspot / captive-portal info</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/system.png"><img src="docs/screenshots/system.png" alt="System page with device and firmware info, memory usage, active tag-write status and reboot" width="380"></a><br>
+      <sub><b>System</b> — device/firmware info, memory usage, tag-write status and reboot</sub>
+    </td>
+  </tr>
+</table>
 
 Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded web UI.
 
@@ -240,3 +266,9 @@ sorting spools, consider [starring the repo](https://github.com/VID-PRO/BambuTag
 it helps others find it — or supporting ongoing development via
 [Ko-fi](https://ko-fi.com/bambutagger). Any of these is appreciated, none is
 expected.
+
+---
+
+<p align="center">
+  <sub>Built with ♥ for the 3D-printing community · <a href="https://www.bambutagger.de">bambutagger.de</a> · <a href="https://ko-fi.com/bambutagger">Support on Ko-fi</a></sub>
+</p>
