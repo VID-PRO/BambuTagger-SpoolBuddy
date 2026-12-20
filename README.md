@@ -84,6 +84,19 @@ BambuTagger-Knomi/Status) served on port 80 at `http://<esphome name>.local`
 (default `http://bambutagger-spoolbuddy.local`) or the device's IP – in hotspot
 mode alongside the captive portal.
 
+<p align="center">
+  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" alt="BambuTagger SpoolBuddy web UI overview in demo mode: backend, printer, NFC and scale health, live weight, current spool and quick actions" width="720"></a><br>
+  <sub><b>Web UI overview</b> (demo mode) — live backend/printer/NFC/scale status, scale weight and current spool. <a href="docs/web-ui.md">More screens and details.</a></sub>
+</p>
+
+| Drucker & AMS | Inventory |
+| --- | --- |
+| [![Printer page with selected printer telemetry, AMS trays and smart plug toggles](docs/screenshots/printer.png)](docs/screenshots/printer.png) | [![Inventory page with active spools, remaining filament, tag actions and storage locations](docs/screenshots/inventory.png)](docs/screenshots/inventory.png) |
+| **Netzwerk** | **System** |
+| [![Network page with WiFi status, credentials and hotspot information](docs/screenshots/network.png)](docs/screenshots/network.png) | [![System page with device and firmware info, memory usage, active tag-write status and reboot](docs/screenshots/system.png)](docs/screenshots/system.png) |
+
+Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded web UI.
+
 | Page | Description |
 |---|---|
 | **Übersicht** | Backend/printer/NFC/scale health, live weight with tare & calibration, current NFC tag/spool with link/create/write/unlink actions, plate-clear & archive prompts |
@@ -151,6 +164,7 @@ LEDs mean.
 
 ## More documentation
 
+- **[Web UI](docs/web-ui.md)** — page-by-page screenshots and details for the embedded web interface
 - **[BambuTagger - SpoolBuddy vs. SpoolBuddy](docs/comparison.md)** — how this compares
   to the official Raspberry Pi client, feature by feature and on cost
 - **[Setup & flashing](docs/setup.md)** — install ESPHome, secrets, first
