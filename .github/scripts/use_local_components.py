@@ -41,14 +41,40 @@ GIT_BLOCK = """external_components:
       url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
       ref: ${espoolbuddy_ref}
       path: components
-    components: [bambuddy_api, bambuddy_nfc]
+    components: [bambuddy_api, bambuddy_nfc, spoolbuddy_web]
     refresh: always"""
 
 LOCAL_BLOCK = """external_components:
   - source:
       type: local
       path: ./components
+    components: [bambuddy_api, bambuddy_nfc, spoolbuddy_web]"""
+
+# Frozen legacy configs predate the embedded web UI and only list the two
+# original components.
+GIT_BLOCK_LEGACY = """external_components:
+  - source:
+      type: git
+      url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
+      ref: ${espoolbuddy_ref}
+      path: components
+    components: [bambuddy_api, bambuddy_nfc]
+    refresh: always"""
+
+LOCAL_BLOCK_LEGACY = """external_components:
+  - source:
+      type: local
+      path: ./components
     components: [bambuddy_api, bambuddy_nfc]"""
+
+WEB_UI_GIT = """  web_ui:
+    url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
+    ref: ${espoolbuddy_ref}
+    path: espoolbuddy
+    files: [web_ui.yaml]
+    refresh: always"""
+
+WEB_UI_LOCAL = "  web_ui: !include espoolbuddy/web_ui.yaml"
 
 def _packages_git(files: str) -> str:
     return f"""packages:
@@ -217,13 +243,17 @@ def rewrite_assets(path: pathlib.Path) -> None:
 def rewrite(path: pathlib.Path, label_printer: str | None = None) -> None:
     text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
 
-    if GIT_BLOCK not in text:
+    if GIT_BLOCK in text:
+        text = text.replace(GIT_BLOCK, LOCAL_BLOCK)
+    elif GIT_BLOCK_LEGACY in text:
+        text = text.replace(GIT_BLOCK_LEGACY, LOCAL_BLOCK_LEGACY)
+    else:
         sys.exit(
             f"::error file={path}::expected external_components git block not "
             f"found. If the configs' external_components block changed, update "
             f"GIT_BLOCK in .github/scripts/use_local_components.py to match."
         )
-    text = text.replace(GIT_BLOCK, LOCAL_BLOCK)
+    text = text.replace(WEB_UI_GIT, WEB_UI_LOCAL)
 
     console = next(((g, l) for g, l in CONSOLE_PACKAGES if g in text), None)
     is_console = console is not None

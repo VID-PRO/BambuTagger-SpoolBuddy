@@ -1,0 +1,5 @@
+# Embedded web UI (React/Vite SPA + JSON API) served on port 80 through the
+# shared ESPHome web server. Included by the device entry points only (not by
+# the host simulator configs).
+spoolbuddy_web:
+  bambuddy_api_id: bambuddy

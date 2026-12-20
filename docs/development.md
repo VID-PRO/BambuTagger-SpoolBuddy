@@ -44,6 +44,7 @@ espoolbuddy/
 │   ├── label_printer_phomemo/         #   Phomemo M series protocol (a label printer driver)
 │   ├── label_printer_clabel_ct221b/   #   Clabel CT221B TSPL protocol (a label printer driver)
 │   ├── label_printer_brother_ql/      #   Brother QL raster protocol (a label printer driver)
+│   ├── spoolbuddy_web/                #   Embedded web UI: AsyncWebHandler, JSON API, gzip assets
 │   └── bambuddy_nfc/                  #   PN532 driver + Bambu MIFARE key derivation (C++)
 │       ├── bambuddy_nfc.*             #     Bus-independent reader logic (abstract base class)
 │       ├── bambuddy_nfc_spi.*         #     SPI transport (`interface: spi`, default)

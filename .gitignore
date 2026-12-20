@@ -24,3 +24,7 @@ label.pbm
 
 # Local-only entry configs (machine-specific local checkout paths)
 local_build_*.yaml
+
+# Web UI build artefacts
+web/node_modules/
+web/dist/

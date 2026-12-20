@@ -77,6 +77,35 @@ own NFC reader too, and it can feed several consoles at once.
 
 ---
 
+## Web interface
+
+Every device configuration also embeds a modern web UI (same design as
+BambuTagger-Knomi/Status) served on port 80 at `http://<esphome name>.local`
+(default `http://bambutagger-spoolbuddy.local`) or the device's IP – in hotspot
+mode alongside the captive portal.
+
+| Page | Description |
+|---|---|
+| **Übersicht** | Backend/printer/NFC/scale health, live weight with tare & calibration, current NFC tag/spool with link/create/write/unlink actions, plate-clear & archive prompts |
+| **Drucker** | Selected printer telemetry, AMS units/trays with assign/remove spool, smart plug toggles |
+| **Inventar** | Active spools with remaining filament, tag write / weigh / untag / archive, new-spool form, storage locations with tag linking |
+| **Netzwerk** | WiFi status and credentials, hotspot/captive-portal info |
+| **System** | Device/firmware info, memory, active tag-write status, reboot |
+
+The UI sources live in `web/` (React + Vite) and are embedded as gzip-compressed
+assets by `scripts/embed_web_spoolbuddy.py` into
+`components/spoolbuddy_web/web_assets.*`. The component registers an
+`AsyncWebHandler` on ESPHome's shared web server and executes all API requests
+on the ESPHome main loop, so it never touches `bambuddy_api` state from the
+HTTP task. The JSON API lives under `/api/*` (e.g. `/api/status`,
+`/api/inventory`, `/api/actions/tare`, `/api/actions/tag-write`).
+
+The web UI is included by the real device entry points via
+`espoolbuddy/web_ui.yaml`; the host simulator configs do not include it. When no
+device answers, the hosted UI starts in demo mode (`?demo=1` forces it).
+
+---
+
 ## Using it day to day
 
 Scan a tag, load the spool, watch it get assigned in Bambuddy — most of it
