@@ -137,6 +137,7 @@ esp32:
     type: esp-idf
     version: recommended
     sdkconfig_options:
+      CONFIG_LWIP_MAX_SOCKETS: "24"
       # Run the CPU at the full 240 MHz for smooth LVGL rendering and fast HTTP/JSON.
       CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240: "y"
       # Larger 64 KB data cache with 64-byte lines — improves PSRAM throughput,

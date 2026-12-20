@@ -50,6 +50,7 @@ esp32:
     type: esp-idf
     version: recommended
     sdkconfig_options:
+      CONFIG_LWIP_MAX_SOCKETS: "24"
       # Same tuning as the WT32-SC01 Plus console (see espoolbuddy_console.yaml).
       CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240: "y"
       CONFIG_ESP32S3_DATA_CACHE_64KB: "y"

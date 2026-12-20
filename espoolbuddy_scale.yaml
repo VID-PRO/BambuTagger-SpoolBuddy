@@ -42,6 +42,7 @@ esp32:
     type: esp-idf
     version: recommended
     sdkconfig_options:
+      CONFIG_LWIP_MAX_SOCKETS: "24"
       # Extend the task watchdog — HTTP server callbacks can take a few hundred ms.
       CONFIG_ESP_TASK_WDT_TIMEOUT_S: "30"
 

@@ -4089,6 +4089,9 @@ void BambuddyAPIComponent::api_scale_push_write_result(int spool_id,
 void BambuddyAPIComponent::start_console_server() {
   httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
   cfg.server_port      = CONSOLE_PUSH_PORT;
+  // Use a dedicated control port: ESPHome's shared web server (web_server_base)
+  // uses the IDF default 32768, and two httpd instances cannot share a ctrl_port.
+  cfg.ctrl_port        = CONSOLE_PUSH_PORT + 1;
   cfg.stack_size       = 6144;
   cfg.max_uri_handlers = 8;
   // Its stack in PSRAM, like the HTTP task's: the handlers only parse a push

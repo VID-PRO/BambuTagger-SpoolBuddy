@@ -126,6 +126,7 @@ esp32:
     type: esp-idf
     version: recommended
     sdkconfig_options:
+      CONFIG_LWIP_MAX_SOCKETS: "24"
       CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240: "y"
       CONFIG_ESP32S3_DATA_CACHE_64KB: "y"
       CONFIG_ESP32S3_DATA_CACHE_LINE_64B: "y"

@@ -279,23 +279,6 @@ void SpoolBuddyWeb::setup() {
 void SpoolBuddyWeb::dump_config() { ESP_LOGCONFIG(TAG, "SpoolBuddy Web UI: build %s", WEB_BUILD_ID); }
 
 void SpoolBuddyWeb::loop() {
-  static uint32_t diag_ms = 0;
-  if (this->base_ != nullptr && millis() - diag_ms > 5000) {
-    diag_ms = millis();
-    auto *srv = this->base_->get_server();
-    if (srv != nullptr && srv->get_server() == nullptr) {
-      srv->begin();
-      if (srv->get_server() == nullptr) {
-        httpd_handle_t h = nullptr;
-        httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
-        esp_err_t err = httpd_start(&h, &cfg);
-        ESP_LOGW(TAG, "raw httpd_start err=%d (%s) h=%p", (int)err, esp_err_to_name(err), h);
-        if (h != nullptr) httpd_stop(h);
-      } else {
-        ESP_LOGW(TAG, "HTTP server retry in loop (httpd=%p)", srv->get_server());
-      }
-    }
-  }
   this->process_pending_();
   if (this->reboot_pending_ && static_cast<int32_t>(millis() - this->reboot_at_ms_) >= 0) {
     this->reboot_pending_ = false;
