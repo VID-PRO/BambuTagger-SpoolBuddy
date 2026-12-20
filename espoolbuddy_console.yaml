@@ -159,7 +159,7 @@ wifi:
   # without this the portal is compiled in but unreachable.
   ap:
     ssid: "ESPoolBuddy Console"
-    password: !secret ap_fallback_password
+    password: "987654321"
   on_connect:
     - logger.log: "WiFi connected"
   on_disconnect:

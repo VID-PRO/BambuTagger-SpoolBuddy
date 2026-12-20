@@ -129,7 +129,7 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 | **Drucker** | Selected printer telemetry, AMS units/trays with assign/remove spool, smart plug toggles |
 | **Inventar** | Active spools with remaining filament, tag write / weigh / untag / archive, new-spool form, storage locations with tag linking |
 | **Netzwerk** | WiFi status and credentials, hotspot/captive-portal info |
-| **System** | Device/firmware info, memory, active tag-write status, reboot |
+| **System** | Device/firmware info, memory, active tag-write status, GitHub-release & local OTA update, reboot |
 
 The UI sources live in `web/` (React + Vite) and are embedded as gzip-compressed
 assets by `scripts/embed_web_spoolbuddy.py` into

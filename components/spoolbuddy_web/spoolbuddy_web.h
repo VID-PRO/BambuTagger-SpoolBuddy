@@ -28,6 +28,8 @@ class SpoolBuddyWeb : public Component, public AsyncWebHandler {
   void send_json_(AsyncWebServerRequest *request, int code, const std::string &body);
   void handle_api_(AsyncWebServerRequest *request, const std::string &path, const std::string &query);
   void serve_asset_(AsyncWebServerRequest *request, const std::string &path);
+  void handle_ota_check_(AsyncWebServerRequest *request);
+  void handle_ota_github_(AsyncWebServerRequest *request);
 
   // Runs on the main loop.
   void process_pending_();
@@ -46,8 +48,8 @@ class SpoolBuddyWeb : public Component, public AsyncWebHandler {
   std::string pending_query_;
   int response_code_{200};
   std::string response_body_;
-  bool reboot_pending_{false};
-  uint32_t reboot_at_ms_{0};
+  volatile bool reboot_pending_{false};
+  volatile uint32_t reboot_at_ms_{0};
 };
 
 }  // namespace spoolbuddy_web

@@ -192,14 +192,18 @@ jobs:
       - name: Stage firmware
         run: |
           mkdir -p firmware-out
-          cp .esphome/build/*/build/firmware.factory.bin "firmware-out/${{ steps.firmware-name.outputs.bin }}"
+          bin="${{ steps.firmware-name.outputs.bin }}"
+          cp .esphome/build/*/build/firmware.factory.bin "firmware-out/$bin"
+          cp .esphome/build/*/build/firmware.ota.bin "firmware-out/${bin%.bin}.ota.bin"
           ls -lh firmware-out
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.firmware-name.outputs.artifact }}
-          path: firmware-out/${{ steps.firmware-name.outputs.bin }}
+          path: |
+            firmware-out/${{ steps.firmware-name.outputs.bin }}
+            firmware-out/${{ steps.firmware-name.outputs.artifact }}.ota.bin
           if-no-files-found: error
 
   # The desktop simulators (host/) build the same UI against

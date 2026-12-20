@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Cpu, Database, FileUp, HardDrive, RefreshCw, RotateCcw, Server, Tag } from 'lucide-react';
+import { CloudDownload, Cpu, Database, FileUp, HardDrive, RefreshCw, RotateCcw, Server, Tag } from 'lucide-react';
 import { PageHeader, PageLoading } from '../components/PageHeader';
 import { Badge, Button, Callout, Card, MetaRow, Modal, ProgressBar } from '../components/ui';
 import { formatBytes, formatUptime } from '../lib/format';
@@ -9,6 +9,13 @@ export function SystemPage() {
   const k = useSpoolBuddy();
   const s = k.status;
   const [rebootOpen, setRebootOpen] = useState(false);
+  const [gh, setGh] = useState<{ current?: string; latest?: string; update?: boolean; size?: number } | null>(null);
+  const [ghPhase, setGhPhase] = useState<'idle' | 'checking' | 'installing' | 'done' | 'error'>('idle');
+  const [ghError, setGhError] = useState<string | null>(null);
+  const [upFile, setUpFile] = useState<File | null>(null);
+  const [upPhase, setUpPhase] = useState<'idle' | 'uploading' | 'done' | 'error'>('idle');
+  const [upPct, setUpPct] = useState(0);
+  const [upError, setUpError] = useState<string | null>(null);
 
   if (!s) return <PageLoading />;
   const m = s.meta;
@@ -16,6 +23,111 @@ export function SystemPage() {
   const psramUsed = Math.max(0, m.psram_total - m.psram_free);
   const tw = s.tag_write;
   const twActive = tw.stage !== 'none';
+
+  const apiBase = k.backend?.baseUrl ?? '';
+  const currentVer = m.project_version ? `v${m.project_version}` : m.firmware || '';
+  const ghBusy = ghPhase === 'installing';
+  const upBusy = upPhase === 'uploading';
+
+  const checkGh = async () => {
+    setGhError(null);
+    setGhPhase('checking');
+    try {
+      if (k.mode === 'demo') {
+        await new Promise((r) => setTimeout(r, 400));
+        setGh({ current: currentVer, latest: currentVer, update: false, size: 0 });
+        setGhPhase('idle');
+        return;
+      }
+      const r = await fetch(`${apiBase}/api/ota/check`, { cache: 'no-store' });
+      const j = await r.json().catch(() => null);
+      if (!r.ok || !j || j.ok === false) throw new Error((j && j.error) || `HTTP ${r.status}`);
+      setGh(j);
+      setGhPhase('idle');
+    } catch (e) {
+      setGhError(e instanceof Error ? e.message : String(e));
+      setGhPhase('error');
+    }
+  };
+
+  const installGh = async () => {
+    if (!gh || !gh.update || ghBusy) return;
+    if (!confirm(`Firmware ${gh.latest} von GitHub installieren? Das Gerät startet danach neu.`)) return;
+    setGhError(null);
+    setGhPhase('installing');
+    try {
+      if (k.mode === 'demo') {
+        await new Promise((r) => setTimeout(r, 1200));
+        setGhPhase('done');
+        k.toast('Demo: Update abgeschlossen', 'ok');
+        return;
+      }
+      const r = await fetch(`${apiBase}/api/ota/github`, { method: 'POST' });
+      const j = await r.json().catch(() => null);
+      if (!r.ok || !j || j.ok === false) throw new Error((j && j.error) || `HTTP ${r.status}`);
+      setGhPhase('done');
+      k.toast('Firmware-Update von GitHub erfolgreich abgeschlossen', 'ok');
+    } catch (e) {
+      setGhError(e instanceof Error ? e.message : String(e));
+      setGhPhase('error');
+    }
+  };
+
+  const uploadLocal = () => {
+    if (!upFile || upBusy) return;
+    if (!/\.bin$/i.test(upFile.name)) {
+      setUpError('Bitte eine Firmware-Datei mit der Endung .bin auswählen.');
+      setUpPhase('error');
+      return;
+    }
+    setUpError(null);
+    setUpPct(0);
+    setUpPhase('uploading');
+    if (k.mode === 'demo') {
+      let p = 0;
+      const t = window.setInterval(() => {
+        p += 10;
+        setUpPct(Math.min(100, p));
+        if (p >= 100) {
+          window.clearInterval(t);
+          setUpPhase('done');
+        }
+      }, 90);
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${apiBase}/api/ota/upload`);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.timeout = 180000;
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) setUpPct(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      let j: { ok?: boolean; error?: string } | null = null;
+      try {
+        j = JSON.parse(xhr.responseText || 'null');
+      } catch {
+        /* ignore */
+      }
+      if (xhr.status === 200 && j && j.ok) {
+        setUpPct(100);
+        setUpPhase('done');
+        k.toast('Firmware-Update erfolgreich – Gerät startet neu', 'ok');
+      } else {
+        setUpError((j && j.error) || `HTTP ${xhr.status}`);
+        setUpPhase('error');
+      }
+    };
+    xhr.onerror = () => {
+      setUpError('Netzwerkfehler beim Firmware-Upload.');
+      setUpPhase('error');
+    };
+    xhr.ontimeout = () => {
+      setUpError('Zeitüberschreitung beim Firmware-Upload.');
+      setUpPhase('error');
+    };
+    xhr.send(upFile);
+  };
 
   return (
     <>
@@ -146,8 +258,76 @@ export function SystemPage() {
           <p className="field-hint">Nach dem Neustart ist das Gerät für einige Sekunden nicht erreichbar und verbindet sich danach automatisch wieder.</p>
         </Card>
 
-        <Card eyebrow="FIRMWARE-UPDATES" title="Aktualisierung über ESPHome" subtitle="Das SpoolBuddy wird als ESPHome-Gerät gebaut und aktualisiert.">
-          <div className="help-grid">
+        <Card eyebrow="FIRMWARE-UPDATES" title="GitHub-Release & lokales OTA" subtitle="Update direkt aus dem GitHub-Release oder per lokaler .bin-Datei – ohne USB-Kabel.">
+          <div className="rel-row">
+            <div className="rel-versions">
+              <div className="rel-version">
+                <span className="field-label">Installiert</span>
+                <strong>{currentVer || '—'}</strong>
+              </div>
+              <div className="rel-version">
+                <span className="field-label">Neuestes Release</span>
+                <strong className="tone-text-accent">{gh ? gh.latest : ghPhase === 'checking' ? 'Prüfe …' : '—'}</strong>
+              </div>
+              {gh && ghPhase !== 'checking' && (
+                <Badge tone={gh.update ? 'warning' : 'accent'} dot>
+                  {gh.update ? 'Update verfügbar' : 'Aktuell'}
+                </Badge>
+              )}
+            </div>
+            {ghError && <Callout tone="danger" title="GitHub-Update nicht möglich">{ghError}</Callout>}
+            {ghPhase === 'done' && (
+              <Callout tone="success" title="Update abgeschlossen">
+                Die Firmware wurde geschrieben und das Gerät startet neu. Einstellungen, Kalibrierung und Zugangsdaten bleiben erhalten.
+              </Callout>
+            )}
+          </div>
+          <div className="hero-actions">
+            <Button variant="outline" size="sm" icon={<RefreshCw size={14} />} onClick={() => void checkGh()} loading={ghPhase === 'checking'} disabled={ghBusy || upBusy}>
+              Release prüfen
+            </Button>
+            <Button icon={<CloudDownload size={16} />} onClick={() => void installGh()} loading={ghBusy} disabled={ghBusy || upBusy || !gh || !gh.update}>
+              {ghBusy ? 'Update läuft …' : gh?.update ? `Version ${gh.latest} installieren` : 'Kein Update verfügbar'}
+            </Button>
+          </div>
+          <div style={{ marginTop: 18 }}>
+            <div className="field-label" style={{ marginBottom: 8 }}>Lokale Firmware (.ota.bin oder .bin)</div>
+            <div className="ota-file-row">
+              <input
+                className="ota-file-input"
+                type="file"
+                accept=".bin,application/octet-stream"
+                disabled={ghBusy || upBusy}
+                onChange={(e) => {
+                  setUpFile(e.target.files?.[0] ?? null);
+                  setUpError(null);
+                  if (upPhase === 'done' || upPhase === 'error') {
+                    setUpPhase('idle');
+                    setUpPct(0);
+                  }
+                }}
+              />
+              <Button icon={<FileUp size={16} />} onClick={uploadLocal} loading={upBusy} disabled={ghBusy || upBusy || !upFile}>
+                {upBusy ? `Upload läuft … ${upPct}%` : 'Firmware hochladen'}
+              </Button>
+            </div>
+            {upBusy && (
+              <div className="ota-progress">
+                <div className="slider-head">
+                  <span className="field-label">Firmware wird übertragen … {upPct}%</span>
+                  <span className="slider-value">{upPct}%</span>
+                </div>
+                <ProgressBar value={upPct} tone="accent" />
+              </div>
+            )}
+            {upError && <Callout tone="danger" title="Update fehlgeschlagen">{upError}</Callout>}
+            {upPhase === 'done' && (
+              <Callout tone="success" title="Update abgeschlossen">
+                Die Firmware wurde geschrieben und das Gerät startet neu. Einstellungen, Kalibrierung und Zugangsdaten bleiben erhalten.
+              </Callout>
+            )}
+          </div>
+          <div className="help-grid" style={{ marginTop: 18 }}>
             <div className="help-item">
               <span className="help-icon"><Database size={16} /></span>
               <div>
@@ -163,8 +343,8 @@ export function SystemPage() {
               </div>
             </div>
           </div>
-          <Callout tone="info" title="Hinweis">
-            Ein manuelles Firmware-Upload ist in dieser Web-Oberfläche nicht enthalten; nutze dafür ESPHome oder Home Assistant. Einstellungen, Kalibrierung und Zugangsdaten bleiben bei einem OTA-Update erhalten.
+          <Callout tone="info" title="ESPHome-OTA bleibt verfügbar">
+            Zusätzlich zu GitHub-Release und lokalem Upload kannst du das SpoolBuddy weiterhin über ESPHome-Dashboard, ESPHome-CLI oder Home Assistant aktualisieren. Einstellungen, Kalibrierung und Zugangsdaten bleiben bei jedem OTA-Update erhalten.
           </Callout>
         </Card>
       </div>

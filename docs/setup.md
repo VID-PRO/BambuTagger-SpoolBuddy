@@ -61,7 +61,7 @@ Then create `secrets.yaml` next to it:
 ```yaml
 wifi_ssid: "YourWiFiSSID"
 wifi_password: "YourWiFiPassword"
-ap_fallback_password: "your-fallback-ap-password"   # fallback hotspot, 8+ characters
+# Fallback hotspot password is fixed to "987654321" in the entry YAMLs.
 
 bambuddy_backend_url: "http://192.168.1.100:5000"   # your Bambuddy server
 bambuddy_api_key: "your-api-key-from-bambuddy-settings"
@@ -138,6 +138,14 @@ keep in `secrets.yaml`.
 > password?** That firmware still asks for a password the uploader no longer
 > sends, so its next upload has to go over USB. Every OTA after that one works
 > as above.
+
+The embedded web UI (page **System**) also supports OTA directly: **GitHub-Release**
+checks `VID-PRO/BambuTagger-SpoolBuddy` and installs the matching
+`BambuTagger-SpoolBuddy_<Variant>.ota.bin` asset, and a local **.ota.bin / .bin**
+upload writes the image straight into the inactive OTA partition
+(`POST /api/ota/upload`, raw `application/octet-stream`). Both reboot
+automatically and keep settings, calibration and credentials. The setup hotspot
+uses the WPA2 password **`987654321`**.
 
 ---
 

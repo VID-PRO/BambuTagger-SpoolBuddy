@@ -213,7 +213,7 @@ wifi:
   power_save_mode: light
   ap:
     ssid: "ESPoolBuddy 8048S043"
-    password: !secret ap_fallback_password
+    password: "987654321"
   on_connect:
     - logger.log: "WiFi connected"
   on_disconnect:

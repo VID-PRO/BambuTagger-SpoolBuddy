@@ -3779,3 +3779,11 @@ select.input {
     grid-template-columns: 1fr;
   }
 }
+
+.rel-row { width: 100%; display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
+.rel-versions { display: flex; flex-wrap: wrap; align-items: center; gap: 22px; }
+.rel-version { display: flex; flex-direction: column; gap: 2px; }
+.rel-version strong { font-size: 20px; }
+.ota-file-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 14px; }
+.ota-file-input { flex: 1; min-width: 220px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font-size: 13px; }
+.ota-file-input::file-selector-button { margin-right: 12px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--panel-3); color: var(--text); cursor: pointer; font: inherit; font-size: 12.5px; }

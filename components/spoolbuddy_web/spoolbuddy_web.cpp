@@ -8,8 +8,11 @@
 #include <vector>
 
 #include <esp_chip_info.h>
+#include <esp_crt_bundle.h>
 #include <esp_heap_caps.h>
+#include <esp_http_client.h>
 #include <esp_netif.h>
+#include <esp_ota_ops.h>
 #include <esp_system.h>
 
 #include "esphome/core/alloc_helpers.h"
@@ -248,6 +251,274 @@ static std::string action_error(const std::string &message) {
 
 // ── lifecycle ───────────────────────────────────────────────────────────────
 
+// OTA: local raw upload (POST /api/ota/upload) + GitHub release
+
+static esp_ota_handle_t s_up_handle = 0;
+static const esp_partition_t *s_up_part = nullptr;
+static bool s_up_active = false;
+static bool s_up_ok = false;
+static bool s_up_failed = false;
+static char s_up_error[96] = "";
+static size_t s_up_written = 0;
+static size_t s_up_total = 0;
+
+static void ota_upload_fail(const char *msg) {
+  s_up_failed = true;
+  s_up_ok = false;
+  s_up_active = false;
+  snprintf(s_up_error, sizeof(s_up_error), "%s", msg ? msg : "Update fehlgeschlagen");
+}
+
+static std::string ota_current_version() {
+#ifdef ESPHOME_PROJECT_VERSION
+  return std::string(ESPHOME_PROJECT_VERSION);
+#else
+  return std::string();
+#endif
+}
+
+// Release asset for this board variant (see .github/workflows/esphome-compile.yml):
+// BambuTagger-SpoolBuddy_<Variant>.ota.bin
+static std::string ota_asset_name() {
+  std::string proj;
+#ifdef ESPHOME_PROJECT_NAME
+  proj = ESPHOME_PROJECT_NAME;
+#endif
+  std::string friendly = App.get_friendly_name().str();
+  std::string name = "WT32-SC01-Plus";
+  if (proj == "espoolbuddy.scale") {
+    name = "Scale";
+  } else if (proj == "espoolbuddy.console_lite") {
+    name = "Lite";
+  } else if (proj == "espoolbuddy.console_scale") {
+    name = "WT32-SC01-Plus-Scale";
+  } else if (proj == "spoolbuddy.console" || friendly.find("Panda Touch") != std::string::npos) {
+    name = "PandaTouch";
+  } else if (friendly.find("8048S043") != std::string::npos) {
+    name = "Sunton-ESP32-8048S043";
+  }
+  return "BambuTagger-SpoolBuddy_" + name + ".ota.bin";
+}
+
+static bool ota_ver_newer(const std::string &aIn, const std::string &bIn) {
+  auto strip = [](std::string s) {
+    while (!s.empty() && (s[0] == 'v' || s[0] == 'V')) s.erase(s.begin());
+    return s;
+  };
+  std::string a = strip(aIn), b = strip(bIn);
+  int va[3] = {0, 0, 0}, vb[3] = {0, 0, 0};
+  auto parse = [](const std::string &s, int out[3]) {
+    int comp = 0;
+    for (char c : s) {
+      if (c == '.') { if (++comp >= 3) break; }
+      else if (c >= '0' && c <= '9') out[comp] = out[comp] * 10 + (c - '0');
+    }
+  };
+  parse(a, va);
+  parse(b, vb);
+  for (int i = 0; i < 3; i++) {
+    if (va[i] != vb[i]) return va[i] > vb[i];
+  }
+  return false;
+}
+
+static bool ota_json_string(const std::string &s, const char *key, std::string &out) {
+  std::string needle = std::string("\"") + key + "\":\"";
+  size_t p = s.find(needle);
+  if (p == std::string::npos) return false;
+  p += needle.size();
+  size_t e = s.find('"', p);
+  if (e == std::string::npos) return false;
+  out = s.substr(p, e - p);
+  return true;
+}
+
+static bool ota_find_asset(const std::string &body, const std::string &assetName,
+                           std::string &urlOut, int &sizeOut) {
+  std::string needle = "\"name\":\"" + assetName + "\"";
+  size_t p = body.find(needle);
+  if (p == std::string::npos) return false;
+  const char *uk = "\"browser_download_url\":\"";
+  size_t u = body.find(uk, p);
+  if (u == std::string::npos) return false;
+  u += strlen(uk);
+  size_t ue = body.find('"', u);
+  if (ue == std::string::npos) return false;
+  urlOut = body.substr(u, ue - u);
+  sizeOut = 0;
+  size_t sp = body.find("\"size\":", p);
+  if (sp != std::string::npos && sp < ue + 512) sizeOut = atoi(body.c_str() + sp + 7);
+  return true;
+}
+
+static bool ota_http_get_text(const char *url, std::string &out) {
+  esp_http_client_config_t cfg = {};
+  cfg.url = url;
+  cfg.timeout_ms = 20000;
+  cfg.buffer_size = 2048;
+  cfg.max_redirection_count = 5;
+  cfg.crt_bundle_attach = esp_crt_bundle_attach;
+  cfg.skip_cert_common_name_check = true;
+  esp_http_client_handle_t c = esp_http_client_init(&cfg);
+  if (c == nullptr) return false;
+  esp_http_client_set_header(c, "User-Agent", "BambuTagger-SpoolBuddy");
+  esp_http_client_set_header(c, "Accept", "application/vnd.github+json");
+  bool ok = false;
+  if (esp_http_client_open(c, 0) == ESP_OK) {
+    esp_http_client_fetch_headers(c);
+    if (esp_http_client_get_status_code(c) == 200) {
+      char buf[1024];
+      int r = 0;
+      ok = true;
+      while ((r = esp_http_client_read(c, buf, sizeof(buf))) > 0) {
+        out.append(buf, static_cast<size_t>(r));
+        if (out.size() > 200000) break;
+      }
+      if (r < 0) ok = false;
+    }
+    esp_http_client_close(c);
+  }
+  esp_http_client_cleanup(c);
+  return ok;
+}
+
+static bool ota_http_download(const std::string &url, std::string &errOut, size_t &writtenOut) {
+  esp_http_client_config_t cfg = {};
+  cfg.url = url.c_str();
+  cfg.timeout_ms = 30000;
+  cfg.buffer_size = 2048;
+  cfg.max_redirection_count = 5;
+  cfg.crt_bundle_attach = esp_crt_bundle_attach;
+  cfg.skip_cert_common_name_check = true;
+  esp_http_client_handle_t c = esp_http_client_init(&cfg);
+  if (c == nullptr) { errOut = "HTTP-Client konnte nicht erstellt werden"; return false; }
+  esp_http_client_set_header(c, "User-Agent", "BambuTagger-SpoolBuddy");
+  if (esp_http_client_open(c, 0) != ESP_OK) {
+    esp_http_client_cleanup(c);
+    errOut = "Download-Verbindung fehlgeschlagen";
+    return false;
+  }
+  esp_http_client_fetch_headers(c);
+  int status = esp_http_client_get_status_code(c);
+  if (status != 200) {
+    esp_http_client_close(c);
+    esp_http_client_cleanup(c);
+    errOut = "Download-Fehler (HTTP " + std::to_string(status) + ")";
+    return false;
+  }
+  const esp_partition_t *part = esp_ota_get_next_update_partition(nullptr);
+  if (part == nullptr) {
+    esp_http_client_close(c);
+    esp_http_client_cleanup(c);
+    errOut = "Keine OTA-Partition gefunden";
+    return false;
+  }
+  esp_ota_handle_t h = 0;
+  esp_err_t e = esp_ota_begin(part, OTA_SIZE_UNKNOWN, &h);
+  if (e != ESP_OK) {
+    esp_http_client_close(c);
+    esp_http_client_cleanup(c);
+    errOut = esp_err_to_name(e);
+    return false;
+  }
+  char buf[4096];
+  size_t written = 0;
+  bool ok = true;
+  int r = 0;
+  while ((r = esp_http_client_read(c, buf, sizeof(buf))) > 0) {
+    e = esp_ota_write(h, buf, static_cast<size_t>(r));
+    if (e != ESP_OK) {
+      errOut = esp_err_to_name(e);
+      ok = false;
+      break;
+    }
+    written += static_cast<size_t>(r);
+  }
+  if (r < 0) { errOut = "Download-Lesefehler"; ok = false; }
+  if (ok && written == 0) { errOut = "Leere Firmware-Datei"; ok = false; }
+  esp_http_client_close(c);
+  esp_http_client_cleanup(c);
+  if (ok) {
+    e = esp_ota_end(h);
+    if (e != ESP_OK) { errOut = esp_err_to_name(e); ok = false; }
+  } else {
+    esp_ota_abort(h);
+  }
+  if (ok) {
+    e = esp_ota_set_boot_partition(part);
+    if (e != ESP_OK) { errOut = esp_err_to_name(e); ok = false; }
+  }
+  writtenOut = written;
+  ESP_LOGI(TAG, "OTA download %s: %u bytes (%s)", ok ? "OK" : "FAILED", (unsigned)written,
+           ok ? "" : errOut.c_str());
+  return ok;
+}
+
+void SpoolBuddyWeb::handle_ota_check_(AsyncWebServerRequest *request) {
+  ESP_LOGI(TAG, "OTA check requested (asset %s)", ota_asset_name().c_str());
+  std::string cur = ota_current_version();
+  std::string body;
+  if (!ota_http_get_text("https://api.github.com/repos/VID-PRO/BambuTagger-SpoolBuddy/releases/latest", body)) {
+    this->send_json_(request, 502, action_error("GitHub-Release konnte nicht abgefragt werden."));
+    return;
+  }
+  std::string tag, url;
+  int size = 0;
+  if (!ota_json_string(body, "tag_name", tag) || tag.empty()) {
+    this->send_json_(request, 502, action_error("Kein Release-Tag gefunden."));
+    return;
+  }
+  if (!ota_find_asset(body, ota_asset_name(), url, size)) {
+    this->send_json_(request, 404, action_error("Release enthält keine passende OTA-Firmware (" + ota_asset_name() + ")."));
+    return;
+  }
+  Obj o;
+  o.boolean("ok", true);
+  o.cstr("current", ("v" + cur).c_str());
+  o.cstr("latest", tag.c_str());
+  o.boolean("update", ota_ver_newer(tag, cur));
+  o.num("size", size);
+  this->send_json_(request, 200, o.done());
+}
+
+void SpoolBuddyWeb::handle_ota_github_(AsyncWebServerRequest *request) {
+  std::string cur = ota_current_version();
+  std::string body;
+  if (!ota_http_get_text("https://api.github.com/repos/VID-PRO/BambuTagger-SpoolBuddy/releases/latest", body)) {
+    this->send_json_(request, 502, action_error("GitHub-Release konnte nicht abgefragt werden."));
+    return;
+  }
+  std::string tag, url;
+  int size = 0;
+  if (!ota_json_string(body, "tag_name", tag) || tag.empty()) {
+    this->send_json_(request, 502, action_error("Kein Release-Tag gefunden."));
+    return;
+  }
+  if (!ota_ver_newer(tag, cur)) {
+    this->send_json_(request, 409, action_error("Bereits aktuell."));
+    return;
+  }
+  if (!ota_find_asset(body, ota_asset_name(), url, size)) {
+    this->send_json_(request, 404, action_error("Release enthält keine passende OTA-Firmware (" + ota_asset_name() + ")."));
+    return;
+  }
+  ESP_LOGI(TAG, "OTA GitHub update start: %s -> %s", cur.c_str(), tag.c_str());
+  std::string err;
+  size_t written = 0;
+  if (!ota_http_download(url, err, written)) {
+    this->send_json_(request, 500, action_error(err.empty() ? "Update fehlgeschlagen" : err));
+    return;
+  }
+  Obj o;
+  o.boolean("ok", true);
+  o.boolean("reboot", true);
+  o.cstr("tag", tag.c_str());
+  o.num("size", static_cast<long long>(written));
+  this->send_json_(request, 200, o.done());
+  this->reboot_pending_ = true;
+  this->reboot_at_ms_ = millis() + 1500;
+}
+
 void SpoolBuddyWeb::setup() {
   this->base_ = web_server_base::global_web_server_base;
   if (this->base_ == nullptr) {
@@ -303,6 +574,57 @@ bool SpoolBuddyWeb::canHandle(AsyncWebServerRequest *request) const {
 }
 
 void SpoolBuddyWeb::handleBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
+  {
+    char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
+    auto url = request->url_to(url_buf);
+    if (std::string(url.c_str(), url.size()) == "/api/ota/upload") {
+      // Raw firmware stream (Content-Type: application/octet-stream) written
+      // directly into the inactive OTA partition.
+      if (index == 0) {
+        s_up_ok = false;
+        s_up_failed = false;
+        s_up_error[0] = '\0';
+        s_up_written = 0;
+        s_up_total = total;
+        s_up_part = esp_ota_get_next_update_partition(nullptr);
+        if (s_up_part == nullptr) {
+          ota_upload_fail("Keine OTA-Partition gefunden");
+          return;
+        }
+        esp_err_t e = esp_ota_begin(s_up_part, OTA_SIZE_UNKNOWN, &s_up_handle);
+        if (e != ESP_OK) {
+          ota_upload_fail(esp_err_to_name(e));
+          return;
+        }
+        s_up_active = true;
+        ESP_LOGI(TAG, "OTA upload start (%u bytes)", (unsigned)total);
+      }
+      if (!s_up_active) return;
+      esp_err_t e = esp_ota_write(s_up_handle, data, len);
+      if (e != ESP_OK) {
+        esp_ota_abort(s_up_handle);
+        ota_upload_fail(esp_err_to_name(e));
+        return;
+      }
+      s_up_written += len;
+      if (index + len >= total) {
+        s_up_active = false;
+        e = esp_ota_end(s_up_handle);
+        if (e == ESP_OK) {
+          e = esp_ota_set_boot_partition(s_up_part);
+          if (e == ESP_OK) {
+            s_up_ok = true;
+            ESP_LOGI(TAG, "OTA upload OK (%u bytes)", (unsigned)s_up_written);
+          } else {
+            ota_upload_fail(esp_err_to_name(e));
+          }
+        } else {
+          ota_upload_fail(esp_err_to_name(e));
+        }
+      }
+      return;
+    }
+  }
   if (index == 0) this->pending_body_.clear();
   if (this->pending_body_.size() + len > 8192) return;  // ignore oversized bodies
   this->pending_body_.append(reinterpret_cast<const char *>(data), len);
@@ -372,6 +694,29 @@ void SpoolBuddyWeb::handleRequest(AsyncWebServerRequest *request) {
       res->addHeader("Access-Control-Allow-Headers", "Content-Type");
       request->send(res);
     }
+    return;
+  }
+  if (path == "/api/ota/upload") {
+    if (s_up_ok) {
+      Obj o;
+      o.boolean("ok", true);
+      o.boolean("reboot", true);
+      o.num("size", static_cast<long long>(s_up_written));
+      this->send_json_(request, 200, o.done());
+      this->reboot_pending_ = true;
+      this->reboot_at_ms_ = millis() + 1500;
+    } else {
+      this->send_json_(request, 400,
+                       action_error(s_up_error[0] ? s_up_error : "Keine Firmware-Datei empfangen."));
+    }
+    return;
+  }
+  if (path == "/api/ota/check" && request->method() == HTTP_GET) {
+    this->handle_ota_check_(request);
+    return;
+  }
+  if (path == "/api/ota/github" && request->method() == HTTP_POST) {
+    this->handle_ota_github_(request);
     return;
   }
   if (path.rfind("/api/", 0) == 0) {

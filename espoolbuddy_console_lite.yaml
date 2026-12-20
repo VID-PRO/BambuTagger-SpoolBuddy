@@ -133,7 +133,7 @@ wifi:
   # Fallback hotspot for the captive-portal WiFi setup page.
   ap:
     ssid: "ESPoolBuddy Lite"
-    password: !secret ap_fallback_password
+    password: "987654321"
 
 captive_portal:
 
