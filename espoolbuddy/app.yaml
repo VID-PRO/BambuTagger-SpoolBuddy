@@ -214,20 +214,48 @@ esphome:
         float grams; bool stable, ok;
         bambuddy->get_weight(grams, stable, ok);
 
+        // Only touch LVGL when a text/visibility actually changes. This runs
+        // on every loop iteration; calling lv_label_set_text() with the same
+        // string still invalidates the widget, which keeps the RGB panel busy
+        // redrawing the PSRAM framebuffer (visible as flicker on the 8048S043)
+        // even while the scale is idle or disconnected.
+        static char shown_weight[24] = "###";
+        static char shown_stable[24] = "###";
+        static char shown_keypad_weight[40] = "";
+        static int shown_scale_state = -1;
         if (ok) {
           float w = grams;
           if (w > -0.3f && w < 0.3f) w = 0.0f;  // treat ±0.3 g noise as zero
           char buf[20];
           snprintf(buf, sizeof(buf), "%.1f g", w);
-          lv_label_set_text(id(lbl_weight), buf);
-          lv_label_set_text(id(lbl_weight_stable), stable ? "Stable" : "Settling");
-          lv_obj_set_hidden(id(btn_tare), false);
-          lv_obj_set_hidden(id(btn_calibrate), false);
+          const char *stab = stable ? "Stable" : "Settling";
+          if (strcmp(shown_weight, buf) != 0) {
+            strcpy(shown_weight, buf);
+            lv_label_set_text(id(lbl_weight), buf);
+          }
+          if (strcmp(shown_stable, stab) != 0) {
+            strcpy(shown_stable, stab);
+            lv_label_set_text(id(lbl_weight_stable), stab);
+          }
+          if (shown_scale_state != 1) {
+            shown_scale_state = 1;
+            lv_obj_set_hidden(id(btn_tare), false);
+            lv_obj_set_hidden(id(btn_calibrate), false);
+          }
         } else {
-          lv_label_set_text(id(lbl_weight), "");
-          lv_label_set_text(id(lbl_weight_stable), "No scale connected");
-          lv_obj_set_hidden(id(btn_tare), true);
-          lv_obj_set_hidden(id(btn_calibrate), true);
+          if (shown_scale_state != 0) {
+            shown_scale_state = 0;
+            lv_obj_set_hidden(id(btn_tare), true);
+            lv_obj_set_hidden(id(btn_calibrate), true);
+          }
+          if (shown_weight[0] != '\0') {
+            shown_weight[0] = '\0';
+            lv_label_set_text(id(lbl_weight), "");
+          }
+          if (strcmp(shown_stable, "No scale connected") != 0) {
+            strcpy(shown_stable, "No scale connected");
+            lv_label_set_text(id(lbl_weight_stable), "No scale connected");
+          }
         }
 
         // Calibration keypad: show what the scale currently reads, so you can
@@ -242,7 +270,12 @@ esphome:
           } else {
             snprintf(cb, sizeof(cb), "Scale: no reading");
           }
-          lv_label_set_text(id(keypad_current_weight), cb);
+          if (strcmp(shown_keypad_weight, cb) != 0) {
+            strcpy(shown_keypad_weight, cb);
+            lv_label_set_text(id(keypad_current_weight), cb);
+          }
+        } else {
+          shown_keypad_weight[0] = '\0';
         }
 
         // Rising-edge chime, unchanged from the old interval block. Edge-detected

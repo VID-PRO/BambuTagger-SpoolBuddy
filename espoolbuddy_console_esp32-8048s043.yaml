@@ -323,7 +323,8 @@ output:
   - platform: ledc
     pin: GPIO2
     id: backlight_pwm
-    frequency: 44100Hz
+    # 1 kHz: 44.1 kHz PWM made the backlight LED driver flicker/roll.
+    frequency: 1000Hz
 
 light:
   - platform: monochromatic
