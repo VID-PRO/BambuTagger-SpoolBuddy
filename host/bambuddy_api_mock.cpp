@@ -12,6 +12,7 @@
 #ifdef USE_HOST
 #include "esphome/core/hal.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
@@ -217,6 +218,9 @@ void BambuddyAPIComponent::setup() {
   start_ms_ = millis();
   auto &ds = display_state_;
   ds.backend_state = BackendState::REGISTERED;
+  ds.printer_admin_configured = true;
+  ds.printer_admin_authenticated = true;
+  ds.printer_admin_username = "admin";
   ds.ip_address = "127.0.0.1";
   ds.nfc_ok = has_nfc();
   ds.scale_ok = true;
@@ -309,6 +313,11 @@ void BambuddyAPIComponent::save_calibration_nvs() {}
 // ---- Printer / AMS ----
 void BambuddyAPIComponent::set_selected_printer(int idx) {
   auto &ds = display_state_;
+  if (ds.printers.empty()) {
+    ds.selected_printer_idx = 0;
+    ds.selected_printer_id.clear();
+    return;
+  }
   if (idx < 0 || idx >= (int)ds.printers.size()) idx = 0;
   if (idx == ds.selected_printer_idx && !ds.selected_printer_id.empty()) return;
   ds.selected_printer_idx = idx;
@@ -317,6 +326,122 @@ void BambuddyAPIComponent::set_selected_printer(int idx) {
   fill_demo_ams(idx, ds);
   fill_demo_plugs(idx, ds);
   ESP_LOGI(TAG, "Mock: selected printer %s", ds.printers[idx].name.c_str());
+}
+
+void BambuddyAPIComponent::select_printer_by_id(const std::string &id) {
+  if (id.empty()) return;
+  auto &ds = display_state_;
+  for (int i = 0; i < (int) ds.printers.size(); i++) {
+    if (ds.printers[i].id == id) { set_selected_printer(i); return; }
+  }
+}
+
+void BambuddyAPIComponent::request_admin_login(const std::string &username,
+                                              const std::string &password) {
+  auto &ds = display_state_;
+  if (username.empty() || password.empty()) {
+    ds.printer_admin_required = true;
+    ds.printer_admin_authenticated = false;
+    ds.printer_admin_message = "Bambuddy-Benutzername und Passwort angeben";
+    ds.printer_admin_generation++;
+    set_status(ds.printer_admin_message);
+    return;
+  }
+  ds.printer_admin_configured = true;
+  ds.printer_admin_required = false;
+  ds.printer_admin_authenticated = true;
+  ds.printer_admin_username = username;
+  ds.printer_admin_message = "Admin bei Bambuddy angemeldet";
+  ds.printer_admin_generation++;
+  set_status(ds.printer_admin_message);
+}
+
+void BambuddyAPIComponent::request_printer_discovery() {
+  auto &ds = display_state_;
+  ds.discovered_printers = {
+    {"00M00A123456001", "X1C Werkstatt", "192.168.1.52", "X1 Carbon"},
+    {"01P00A123456002", "P1S Buero", "192.168.1.53", "P1S"},
+    {"02A00A123456003", "A1 Mini", "192.168.1.54", "A1 mini"},
+  };
+  ds.printer_discovery_running = false;
+  ds.printer_discovery_done = true;
+  ds.printer_discovery_message = "3 Drucker gefunden";
+  ds.printer_discovery_generation++;
+  set_status(ds.printer_discovery_message);
+}
+
+void BambuddyAPIComponent::request_add_printer(const std::string &name, const std::string &ip_address,
+                                                const std::string &serial_number,
+                                                const std::string &access_code, const std::string &model) {
+  (void) access_code;
+  auto &ds = display_state_;
+  if (name.empty() || ip_address.empty() || serial_number.empty()) {
+    ds.printer_manage_ok = false;
+    ds.printer_manage_message = "Name, IP und Seriennummer angeben";
+    ds.printer_manage_generation++;
+    set_status(ds.printer_manage_message);
+    return;
+  }
+  for (const auto &p : ds.printers) {
+    if (!p.serial_number.empty() && p.serial_number == serial_number) {
+      ds.printer_manage_ok = false;
+      ds.printer_manage_message = "Drucker mit dieser Seriennummer existiert bereits";
+      ds.printer_manage_generation++;
+      set_status(ds.printer_manage_message);
+      return;
+    }
+  }
+  int max_id = 0;
+  for (const auto &p : ds.printers) max_id = std::max(max_id, atoi(p.id.c_str()));
+  PrinterInfo p;
+  p.id = std::to_string(max_id + 1);
+  p.name = name;
+  p.online = true;
+  p.serial_number = serial_number;
+  p.ip_address = ip_address;
+  p.model = model;
+  ds.printers.push_back(p);
+  int new_idx = (int) ds.printers.size() - 1;
+  ds.selected_printer_idx = new_idx;
+  ds.selected_printer_id = p.id;
+  ds.printer_connected = true;
+  fill_demo_ams(new_idx, ds);
+  fill_demo_plugs(new_idx, ds);
+  ds.printer_manage_ok = true;
+  ds.printer_manage_message = "Drucker hinzugefuegt";
+  ds.printer_manage_generation++;
+  set_status(ds.printer_manage_message);
+}
+
+void BambuddyAPIComponent::request_delete_printer(const std::string &id, bool delete_archives) {
+  (void) delete_archives;
+  auto &ds = display_state_;
+  for (size_t i = 0; i < ds.printers.size(); i++) {
+    if (ds.printers[i].id != id) continue;
+    ds.printers.erase(ds.printers.begin() + i);
+    if (ds.printers.empty()) {
+      ds.selected_printer_idx = 0;
+      ds.selected_printer_id.clear();
+      ds.printer_connected = false;
+      ds.ams_units.clear();
+    } else {
+      int idx = (int) std::min(i, ds.printers.size() - 1);
+      ds.selected_printer_idx = idx;
+      ds.selected_printer_id = ds.printers[idx].id;
+      ds.printer_connected = ds.printers[idx].online;
+      fill_demo_ams(idx, ds);
+      fill_demo_plugs(idx, ds);
+    }
+    ds.printer_manage_ok = true;
+    ds.printer_manage_message = "Drucker geloescht";
+    ds.printer_manage_generation++;
+    set_status(ds.printer_manage_message);
+    return;
+  }
+  ds.printer_manage_ok = false;
+  ds.printer_manage_message = "Drucker nicht gefunden";
+  ds.printer_manage_generation++;
+  set_status(ds.printer_manage_message);
 }
 
 void BambuddyAPIComponent::clear_slot_assignment(int ams_id, int tray_slot) {

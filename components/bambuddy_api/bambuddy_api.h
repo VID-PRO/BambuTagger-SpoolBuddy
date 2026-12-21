@@ -352,6 +352,21 @@ struct PrinterInfo {
   std::string id;
   std::string name;
   bool online{false};
+  std::string serial_number;
+  std::string ip_address;
+  std::string model;
+};
+
+/** A printer found by Bambuddy's network discovery (SSDP / subnet scan). */
+struct DiscoveredPrinter {
+  std::string serial;
+  std::string name;
+  std::string ip_address;
+  std::string model;
+  bool operator==(const DiscoveredPrinter &o) const {
+    return serial == o.serial && name == o.name && ip_address == o.ip_address && model == o.model;
+  }
+  bool operator!=(const DiscoveredPrinter &o) const { return !(*this == o); }
 };
 
 /** Lightweight summary of a spool for the picker grid (9 most-recent) */
@@ -511,6 +526,23 @@ struct DisplayState {
   std::vector<PrinterInfo> printers;
   int selected_printer_idx{0};
   std::string selected_printer_id;
+  // Printer management (Add/Search/Delete) state for the web UI and display.
+  std::vector<DiscoveredPrinter> discovered_printers;
+  bool printer_discovery_running{false};
+  bool printer_discovery_done{false};
+  std::string printer_discovery_message;
+  uint32_t printer_discovery_generation{0};
+  std::string printer_manage_message;
+  bool printer_manage_ok{false};
+  uint32_t printer_manage_generation{0};
+  // Bambuddy admin login used for discovery/create/delete (Bambuddy denies
+  // those administrative actions to API keys).
+  bool printer_admin_configured{false};
+  bool printer_admin_required{false};
+  bool printer_admin_authenticated{false};
+  std::string printer_admin_message;
+  std::string printer_admin_username;
+  uint32_t printer_admin_generation{0};
   bool printer_connected{false};
   // True when the backend reports the printer is waiting for the user to
   // physically clear the build plate (awaiting_plate_clear on GET
@@ -762,6 +794,20 @@ class BambuddyAPIComponent : public Component {
 
   // Called by UI to persist printer selection across reboots
   void set_selected_printer(int idx);
+  // Select a printer by its Bambuddy id (no-op when unknown).
+  void select_printer_by_id(const std::string &id);
+  // Printer management via Bambuddy:
+  // - start network discovery (SSDP, or subnet scan when Bambuddy runs in Docker)
+  // - create a printer (POST /api/v1/printers/)
+  // - delete a printer (DELETE /api/v1/printers/{id})
+  void request_printer_discovery();
+  void request_add_printer(const std::string &name, const std::string &ip_address,
+                           const std::string &serial_number, const std::string &access_code,
+                           const std::string &model);
+  void request_delete_printer(const std::string &id, bool delete_archives = false);
+  // Store Bambuddy admin credentials (persisted in NVS) and log in. Needed
+  // because Bambuddy rejects discovery/create/delete for API keys.
+  void request_admin_login(const std::string &username, const std::string &password);
 
   // Called by the AMS slot detail modal to remove an inventory assignment for
   // a given slot.  Immediately zeroes the local spool_id for visual feedback
@@ -1260,6 +1306,10 @@ class BambuddyAPIComponent : public Component {
       // (weight is NOT a job kind — see weight_push_dirty_ — because pushing
       // it as a queued one-shot job could silently drop readings that arrive
       // while an earlier push, possibly to several consoles, is in flight)
+      PRINTER_DISCOVERY,       // GET /discovery/info + start SSDP or subnet scan
+      ADD_PRINTER,             // POST /printers/
+      DELETE_PRINTER,          // DELETE /printers/{id}?delete_archives=...
+      ADMIN_LOGIN,             // POST /auth/login (admin credentials for printer management)
       SCALE_PUSH_NFC_SCANNED,  // POST {console_url}/scale/nfc/tag-scanned
       SCALE_PUSH_NFC_REMOVED,  // POST {console_url}/scale/nfc/tag-removed
     } kind;
@@ -1328,7 +1378,7 @@ class BambuddyAPIComponent : public Component {
   bool http_request(esp_http_client_method_t method, const std::string &url,
                     const std::string &json_body, std::string &response_body,
                     int timeout_ms, bool with_api_key, bool quiet,
-                    int *status = nullptr);
+                    int *status = nullptr, const std::string &bearer_token = "");
   // Build <backend_url><prefix><path>, trimming a trailing '/' from backend_url.
   std::string backend_url_for(const char *prefix, const std::string &path) const;
   // status, if given, receives the HTTP status, or 0 when nothing answered.
@@ -1370,12 +1420,38 @@ class BambuddyAPIComponent : public Component {
   bool api_system_command_result(const std::string &command, bool success,
                                  const std::string &message);
   void api_get_printers();
+  void api_start_printer_discovery();
+  void service_printer_discovery(uint32_t now);
+  void api_add_printer(const std::string &name, const std::string &ip_address,
+                       const std::string &serial_number, const std::string &access_code,
+                       const std::string &model);
+  void api_delete_printer(const std::string &id, bool delete_archives);
+  void update_discovered_printers(const std::string &json);
+  void finish_printer_discovery(bool ok, const std::string &message);
+  void set_printer_manage_result(bool ok, const std::string &message);
+  void api_admin_login(const std::string &username, const std::string &password);
+  bool admin_has_credentials() const;
+  bool admin_login_internal(const std::string &username, const std::string &password,
+                            std::string &token, std::string &error, int *status);
+  bool http_admin_request(esp_http_client_method_t method, const std::string &path,
+                          const std::string &json_body, std::string &response_body,
+                          int timeout_ms, int *status = nullptr);
+  void mark_admin_required(bool required, const std::string &message, bool authenticated);
+  static std::string parse_error_detail(const std::string &resp);
+  void load_admin_credentials_nvs();
+  void save_admin_credentials_nvs();
   void api_get_settings();
   void api_get_ams();
   void api_get_printer_status(const std::string &printer_id);
 
   // Tare/calibration persistence (scale: type: local only)
   void load_calibration_nvs();
+  // Bambuddy admin credentials/token for printer management
+  std::string admin_username_;
+  std::string admin_password_;
+  std::string admin_token_;
+  uint32_t admin_token_ms_{0};
+  std::atomic<bool> admin_nvs_dirty_{false};
   // Whether Bambuddy sends OpenTag3D v2 with its writes (ndef_v2_hex, since
   // maziggy/bambuddy#3500), learned from each write_tag and kept in NVS. Only
   // then does a v1 tag's chip say it could take the newer format
@@ -1624,6 +1700,8 @@ class BambuddyAPIComponent : public Component {
   static std::vector<std::string> json_array_objects(const std::string &json);
   static void parse_printer_list(const std::string &json,
                                  std::vector<PrinterInfo> &out);
+  static void parse_discovered_printers(const std::string &json,
+                                        std::vector<DiscoveredPrinter> &out);
   static void parse_ams_data(const std::string &json,
                              std::vector<AMSUnit> &out);
 
@@ -1735,6 +1813,12 @@ class BambuddyAPIComponent : public Component {
   uint32_t last_printer_poll_ms_{0};
   uint32_t last_ams_fast_poll_ms_{0};  // tracks the fast AMS-only poll while assign is pending
   bool printers_fetched_{false};
+  // Printer discovery state machine (HTTP task only)
+  enum class PrinterDiscoveryMode : uint8_t { NONE, SSDP, SUBNET };
+  PrinterDiscoveryMode printer_discovery_mode_{PrinterDiscoveryMode::NONE};
+  uint32_t printer_discovery_started_ms_{0};
+  uint32_t printer_discovery_last_poll_ms_{0};
+  std::string printer_discovery_subnet_;
 
   // Optional hardware — nullptr when not configured for this device. nfc_/
   // speaker_ point at the *_owned_ adapter (see set_nfc_component() /

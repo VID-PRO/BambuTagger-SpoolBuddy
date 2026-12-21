@@ -139,6 +139,24 @@ export interface PrinterInfo {
   id: string;
   name: string;
   online: boolean;
+  serial_number?: string;
+  ip_address?: string;
+  model?: string;
+}
+
+export interface DiscoveredPrinter {
+  serial: string;
+  name: string;
+  ip_address: string;
+  model: string;
+}
+
+export interface PrinterDiscovery {
+  running: boolean;
+  done: boolean;
+  message: string;
+  generation: number;
+  printers: DiscoveredPrinter[];
 }
 
 export interface PrinterTelemetry {
@@ -232,6 +250,16 @@ export interface StatusResponse {
   selected_printer_id: string;
   printer_connected: boolean;
   printers: PrinterInfo[];
+  printer_discovery: PrinterDiscovery;
+  printer_manage_message: string;
+  printer_manage_ok: boolean;
+  printer_manage_generation: number;
+  printer_admin_configured: boolean;
+  printer_admin_required: boolean;
+  printer_admin_authenticated: boolean;
+  printer_admin_message: string;
+  printer_admin_username: string;
+  printer_admin_generation: number;
   printer: PrinterTelemetry;
   ams_units: AmsUnit[];
   storage_locations: StorageLocation[];

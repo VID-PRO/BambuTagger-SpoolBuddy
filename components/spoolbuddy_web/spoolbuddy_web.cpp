@@ -953,8 +953,29 @@ void SpoolBuddyWeb::build_status_json_(std::string &out) {
     po.str("id", p.id);
     po.str("name", p.name);
     po.boolean("online", p.online);
+    po.str("serial_number", p.serial_number);
+    po.str("ip_address", p.ip_address);
+    po.str("model", p.model);
     printers.push_back(po.done());
   }
+
+  // printers discovered by Bambuddy's network search
+  std::vector<std::string> discovered;
+  discovered.reserve(s.discovered_printers.size());
+  for (const auto &p : s.discovered_printers) {
+    Obj po;
+    po.str("serial", p.serial);
+    po.str("name", p.name);
+    po.str("ip_address", p.ip_address);
+    po.str("model", p.model);
+    discovered.push_back(po.done());
+  }
+  Obj printer_discovery;
+  printer_discovery.boolean("running", s.printer_discovery_running);
+  printer_discovery.boolean("done", s.printer_discovery_done);
+  printer_discovery.str("message", s.printer_discovery_message);
+  printer_discovery.num("generation", s.printer_discovery_generation);
+  printer_discovery.raw("printers", arr(discovered));
 
   // AMS units
   std::vector<std::string> units;
@@ -1066,6 +1087,16 @@ void SpoolBuddyWeb::build_status_json_(std::string &out) {
   root.str("selected_printer_id", s.selected_printer_id);
   root.boolean("printer_connected", s.printer_connected);
   root.raw("printers", arr(printers));
+  root.raw("printer_discovery", printer_discovery.done());
+  root.str("printer_manage_message", s.printer_manage_message);
+  root.boolean("printer_manage_ok", s.printer_manage_ok);
+  root.num("printer_manage_generation", s.printer_manage_generation);
+  root.boolean("printer_admin_configured", s.printer_admin_configured);
+  root.boolean("printer_admin_required", s.printer_admin_required);
+  root.boolean("printer_admin_authenticated", s.printer_admin_authenticated);
+  root.str("printer_admin_message", s.printer_admin_message);
+  root.str("printer_admin_username", s.printer_admin_username);
+  root.num("printer_admin_generation", s.printer_admin_generation);
   root.raw("printer", printer.done());
   root.raw("ams_units", arr(units));
   root.raw("storage_locations", arr(locations));
@@ -1131,6 +1162,81 @@ bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &b
     this->api_->request_recent_spools();
     this->api_->request_storage_locations();
     this->api_->request_power_plug();
+    return true;
+  }
+  if (path == "/api/actions/select-printer") {
+    std::string id;
+    if (json_get_string(body, "printer_id", id) && !id.empty()) {
+      this->api_->select_printer_by_id(id);
+      return true;
+    }
+    double idx = 0;
+    if (json_get_number(body, "index", idx) && idx >= 0) {
+      this->api_->set_selected_printer(static_cast<int>(idx));
+      return true;
+    }
+    error = "printer_id fehlt";
+    return false;
+  }
+  if (path == "/api/actions/bambuddy-login") {
+    std::string username, password;
+    json_get_string(body, "username", username);
+    json_get_string(body, "password", password);
+    auto trim = [](std::string &v) {
+      size_t a = 0, b = v.size();
+      while (a < b && (v[a] == ' ' || v[a] == '\t' || v[a] == '\r' || v[a] == '\n')) a++;
+      while (b > a && (v[b - 1] == ' ' || v[b - 1] == '\t' || v[b - 1] == '\r' || v[b - 1] == '\n')) b--;
+      v = v.substr(a, b - a);
+    };
+    trim(username);
+    if (username.empty() || password.empty()) {
+      error = "Bitte Bambuddy-Benutzername und Passwort angeben.";
+      return false;
+    }
+    this->api_->request_admin_login(username, password);
+    return true;
+  }
+  if (path == "/api/actions/discover-printers") {
+    this->api_->request_printer_discovery();
+    return true;
+  }
+  if (path == "/api/actions/add-printer") {
+    std::string name, ip_address, serial_number, access_code, model;
+    json_get_string(body, "name", name);
+    json_get_string(body, "ip_address", ip_address);
+    json_get_string(body, "serial_number", serial_number);
+    json_get_string(body, "access_code", access_code);
+    json_get_string(body, "model", model);
+    auto trim = [](std::string &v) {
+      size_t a = 0, b = v.size();
+      while (a < b && (v[a] == ' ' || v[a] == '\t' || v[a] == '\r' || v[a] == '\n')) a++;
+      while (b > a && (v[b - 1] == ' ' || v[b - 1] == '\t' || v[b - 1] == '\r' || v[b - 1] == '\n')) b--;
+      v = v.substr(a, b - a);
+    };
+    trim(name); trim(ip_address); trim(serial_number); trim(access_code); trim(model);
+    for (char &c : serial_number) if (c >= 'a' && c <= 'z') c = (char) (c - 'a' + 'A');
+    if (ip_address.empty() || serial_number.empty() || access_code.empty()) {
+      error = "Bitte IP-Adresse, Seriennummer und Zugangscode angeben.";
+      return false;
+    }
+    if (name.empty()) name = !model.empty() ? model : "Printer " + serial_number;
+    this->api_->request_add_printer(name, ip_address, serial_number, access_code, model);
+    return true;
+  }
+  if (path == "/api/actions/delete-printer") {
+    std::string id;
+    if (!json_get_string(body, "printer_id", id) || id.empty()) {
+      double num_id = 0;
+      if (json_get_number(body, "printer_id", num_id) && num_id > 0)
+        id = std::to_string(static_cast<int>(num_id));
+    }
+    if (id.empty()) {
+      error = "printer_id fehlt";
+      return false;
+    }
+    bool delete_archives = false;
+    json_get_bool(body, "delete_archives", delete_archives);
+    this->api_->request_delete_printer(id, delete_archives);
     return true;
   }
   if (path == "/api/actions/dismiss-spool") {
