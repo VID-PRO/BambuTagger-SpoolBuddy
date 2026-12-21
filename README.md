@@ -36,15 +36,29 @@ look at features and cost.
 
 ![Architecture: this repo builds firmware for both the Scale and the Console, which talk to an external Bambuddy backend and printer](docs/images/architecture-overview.svg)
 
-A full setup is two devices, and you only need the first one to get started:
+A setup is built around a **Console**; weighing is optional and can be either
+built into the console or provided by a separate **Scale** device:
 
 - **Console** — a touchscreen that shows AMS/filament status, lets you scan,
   assign, and browse spools, and optionally shows live scale weight. It's
   the only device that talks to Bambuddy directly.
-- **Scale** *(optional)* — a load cell + NFC reader that weighs a spool and
-  pushes the reading straight to the console, which relays it to
-  Bambuddy. It never talks to Bambuddy itself, so it just needs to know
-  where the console is on your network.
+  - **Scale on the Panda Touch:** the Panda Touch can read a load cell
+    directly — add a **NAU7802** load-cell ADC and load cell to its rear I²C
+    port, shared with the PN532 (**0x2A** and **0x24**). No separate Scale
+    device is needed: the console weighs locally and reports the weight to
+    Bambuddy. Tare and calibration are stored on the device and in Bambuddy.
+    The default `espoolbuddy_console_pandatouch.yaml` already uses this
+    `scale: type: local` setup. See
+    [Built-in load cell](docs/console-builtin-scale.md) for wiring and notes.
+  - The WT32-SC01 Plus can also use a built-in
+    [SpoolmanScale NAU7802](docs/console-builtin-scale.md#spoolmanscale-hardware-nau7802)
+    (or hand-wired HX711), and the Sunton ESP32-8048S043 uses the same
+    external NAU7802 as the Panda Touch.
+- **Scale** *(optional, separate device)* — a load cell + NFC reader that
+  weighs a spool and pushes the reading straight to the console, which
+  relays it to Bambuddy. It never talks to Bambuddy itself, so it just
+  needs to know where the console is on your network. Use it when you want
+  a dedicated weighing station or one scale feeding several consoles.
 
 Bambuddy and your Bambu Lab printer are separate, existing projects this
 firmware talks to over the network — you'll need a
@@ -54,7 +68,7 @@ firmware talks to over the network — you'll need a
 
 ## Pick your console
 
-| | [WT32-SC01 Plus](docs/console-wt32sc01.md) ⭐ recommended | [Panda Touch](docs/console-pandatouch.md) | [Sunton ESP32-8048S043](docs/console-esp32-8048s043.md) | [Lite](docs/console-lite.md) |
+| | [WT32-SC01 Plus](docs/console-wt32sc01.md) | [Panda Touch](docs/console-pandatouch.md) ⭐ recommended | [Sunton ESP32-8048S043](docs/console-esp32-8048s043.md) | [Lite](docs/console-lite.md) |
 |---|---|---|---|---|
 | Screen | 3.5″, 480×320 | 5″, 800×480 | 4.3″, 800×480 | 1.47″, 172×320 (Waveshare ESP32-S3-Touch-LCD-1.47) |
 | NFC built in | ✅ | ✅ via an external PN532 on I²C | ✅ via an external PN532 on I²C | ✅ via an external PN532 on I²C |
