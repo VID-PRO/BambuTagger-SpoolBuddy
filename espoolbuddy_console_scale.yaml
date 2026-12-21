@@ -349,13 +349,13 @@ sensor:
     entity_category: diagnostic
     disabled_by_default: true
     i2c_id: ext_i2c
-    gain: 128
+    gain: 64
     ldo_voltage: "3.0V"
-    samples_per_second: 10
-    # Just slower than the 100 ms conversion time, so it uses nearly every
+    samples_per_second: 20
+    # Just slower than the 50 ms conversion time, so it uses nearly every
     # conversion without update() logging "No measurements ready!" by polling
     # ahead of the ADC.
-    update_interval: 120ms
+    update_interval: 60ms
     on_raw_value:
       - lambda: id(nau_last_raw_ms) = millis();
     filters:
@@ -364,11 +364,14 @@ sensor:
           return x;
       # Also rejects a lone bad sample: the driver ignores I2C read errors.
       - median:
-          window_size: 5
+          window_size: 9
           send_every: 1
       - sliding_window_moving_average:
-          window_size: 8
+          window_size: 16
           send_every: 1
+      # Gain 64 halves the raw counts; double them again so the existing
+      # tare offset and calibration factor stay valid.
+      - multiply: 2
       # If readings fall under load, swap A+/A- or add `multiply: -1` here.
       # Tare and calibrate use the last value that passed this filter, so it
       # stays small: about 0.09 g, just above the settled noise.
