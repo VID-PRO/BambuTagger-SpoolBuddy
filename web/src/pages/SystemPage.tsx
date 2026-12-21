@@ -25,7 +25,8 @@ export function SystemPage() {
   const twActive = tw.stage !== 'none';
 
   const apiBase = k.backend?.baseUrl ?? '';
-  const currentVer = m.project_version ? `v${m.project_version}` : m.firmware || '';
+  const rawVer = m.project_version || m.firmware || '';
+  const currentVer = rawVer ? (/^v/i.test(rawVer) ? rawVer : `v${rawVer}`) : '';
   const ghBusy = ghPhase === 'installing';
   const upBusy = upPhase === 'uploading';
 

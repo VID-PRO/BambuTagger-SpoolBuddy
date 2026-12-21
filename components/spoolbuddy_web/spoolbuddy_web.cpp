@@ -1,5 +1,6 @@
 #include "spoolbuddy_web.h"
 
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -23,6 +24,9 @@
 #include "esphome/components/wifi/wifi_component.h"
 #include "esphome/components/web_server_base/web_server_base.h"
 #include "../bambuddy_api/bambuddy_api.h"
+#ifdef USE_LABEL_PRINTER
+#include "../label_printer/label_printer.h"
+#endif
 #include "web_assets.h"
 
 namespace esphome {
@@ -270,16 +274,19 @@ static void ota_upload_fail(const char *msg) {
 }
 
 static std::string ota_current_version() {
+  std::string v;
 #ifdef ESPHOME_PROJECT_VERSION
-  return std::string(ESPHOME_PROJECT_VERSION);
-#else
-  return std::string();
+  v = ESPHOME_PROJECT_VERSION;
 #endif
+  // GitHub release tags use a leading "v" (e.g. v3.0.4); keep the internal
+  // display/comparison form without it so "v" is never doubled.
+  while (!v.empty() && (v[0] == 'v' || v[0] == 'V')) v.erase(v.begin());
+  return v;
 }
 
 // Release asset for this board variant (see .github/workflows/esphome-compile.yml):
-// BambuTagger-SpoolBuddy_<Variant>.ota.bin
-static std::string ota_asset_name() {
+// BambuTagger-SpoolBuddy_<Variant>[_<LabelPrinter>].ota.bin
+static std::string ota_variant_asset_base() {
   std::string proj;
 #ifdef ESPHOME_PROJECT_NAME
   proj = ESPHOME_PROJECT_NAME;
@@ -297,7 +304,38 @@ static std::string ota_asset_name() {
   } else if (friendly.find("8048S043") != std::string::npos) {
     name = "Sunton-ESP32-8048S043";
   }
-  return "BambuTagger-SpoolBuddy_" + name + ".ota.bin";
+  return "BambuTagger-SpoolBuddy_" + name;
+}
+
+static std::vector<std::string> ota_asset_candidates() {
+  const std::string base = ota_variant_asset_base();
+  std::vector<std::string> out;
+#ifdef USE_LABEL_PRINTER
+  if (label_printer::global_label_printer != nullptr) {
+    const int count = label_printer::global_label_printer->printer_count();
+    if (count > 1) {
+      out.push_back(base + "_LabelPrinter.ota.bin");
+    } else if (count == 1) {
+      const char *nm = label_printer::global_label_printer->printer_name(0);
+      std::string name = nm ? nm : "";
+      for (char &c : name) c = (char) tolower((unsigned char) c);
+      if (name.find("m220") != std::string::npos)
+        out.push_back(base + "_M220.ota.bin");
+      else if (name.find("ct221") != std::string::npos)
+        out.push_back(base + "_CT221B.ota.bin");
+      else if (name.find("brother") != std::string::npos || name.find("ql") != std::string::npos)
+        out.push_back(base + "_BrotherQL.ota.bin");
+    }
+  }
+#endif
+  // Fallback to the plain variant when a release carries no label-printer asset.
+  out.push_back(base + ".ota.bin");
+  return out;
+}
+
+static std::string ota_asset_name() {
+  auto names = ota_asset_candidates();
+  return names.empty() ? std::string("BambuTagger-SpoolBuddy.ota.bin") : names.front();
 }
 
 static bool ota_ver_newer(const std::string &aIn, const std::string &bIn) {
@@ -349,6 +387,13 @@ static bool ota_find_asset(const std::string &body, const std::string &assetName
   size_t sp = body.find("\"size\":", p);
   if (sp != std::string::npos && sp < ue + 512) sizeOut = atoi(body.c_str() + sp + 7);
   return true;
+}
+
+static bool ota_find_release_asset(const std::string &body, std::string &urlOut, int &sizeOut) {
+  for (const auto &name : ota_asset_candidates()) {
+    if (ota_find_asset(body, name, urlOut, sizeOut)) return true;
+  }
+  return false;
 }
 
 static bool ota_http_get_text(const char *url, std::string &out) {
@@ -470,7 +515,7 @@ void SpoolBuddyWeb::handle_ota_check_() {
     this->response_body_ = action_error("Kein Release-Tag gefunden.");
     return;
   }
-  if (!ota_find_asset(body, ota_asset_name(), url, size)) {
+  if (!ota_find_release_asset(body, url, size)) {
     this->response_code_ = 404;
     this->response_body_ = action_error("Release enthält keine passende OTA-Firmware (" + ota_asset_name() + ").");
     return;
@@ -505,7 +550,7 @@ void SpoolBuddyWeb::handle_ota_github_() {
     this->response_body_ = action_error("Bereits aktuell.");
     return;
   }
-  if (!ota_find_asset(body, ota_asset_name(), url, size)) {
+  if (!ota_find_release_asset(body, url, size)) {
     this->response_code_ = 404;
     this->response_body_ = action_error("Release enthält keine passende OTA-Firmware (" + ota_asset_name() + ").");
     return;

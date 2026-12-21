@@ -5,4 +5,4 @@
 # entry-point YAML so there is exactly one number to update.
 esphome:
   project:
-    version: "3.0.1"
+    version: "3.0.4"
