@@ -179,6 +179,10 @@ static constexpr float CALIBRATE_MIN_NET_BANDS = 10.0f;
 // An empty pad still jitters a few units around zero. Snap net weights this
 // small to 0 so the display doesn't flicker between -4 and +11 g.
 static constexpr float LOCAL_ZERO_DEADBAND_G = 12.0f;
+// While the pad is settled this close to zero, absorb slow zero drift into a
+// runtime offset. Without it, a drift of a few grams on an empty pad walks
+// across the deadband edge and the shown weight flips between 0 g and ~12 g.
+static constexpr float LOCAL_ZERO_TRACK_RANGE_G = 20.0f;
 
 // Where a device gets its weight from (bambuddy_api `scale:` block).
 //   NONE   — no scale (a satellite that only forwards NFC events).
@@ -1844,6 +1848,7 @@ class BambuddyAPIComponent : public Component {
   uint32_t local_timeout_ms_{5000};
   volatile uint32_t last_local_raw_ms_{0};  // last raw (pre-filter) reading — liveness
   float local_gross_{0.0f};                 // last filtered gross reading
+  float local_zero_offset_{0.0f};           // runtime empty-pad auto-zero drift (counts)
   float local_anchor_{0.0f};                // reading the stable timer was last restarted at
   uint32_t local_change_ms_{0};             // when the reading last moved by >= stable_band
   bool local_have_value_{false};

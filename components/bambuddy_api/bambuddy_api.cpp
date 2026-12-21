@@ -1159,7 +1159,14 @@ void BambuddyAPIComponent::on_scale_reading(float gross, bool stable) {
     return;
   }
   lock_state();
-  float net = (gross - tare_offset_) * calibration_factor_;
+  float net = (gross - tare_offset_ - local_zero_offset_) * calibration_factor_;
+  if (stable && fabsf(net) < LOCAL_ZERO_TRACK_RANGE_G) {
+    // Empty-pad auto-zero: follow slow zero drift while settled, keeping the
+    // reading centred at 0 instead of letting it cross the deadband edge and
+    // flip between 0 g and the deadband limit.
+    local_zero_offset_ = gross - tare_offset_;
+    net = 0.0f;
+  }
   unlock_state();
   // Empty-pad jitter is noise, not a spool: keep the display/report at 0.
   if (fabsf(net) < LOCAL_ZERO_DEADBAND_G) net = 0.0f;
@@ -1712,6 +1719,7 @@ void BambuddyAPIComponent::apply_local_tare() {
   // Use the settled reading when we have one; on a noisy pad, the median of
   // the last samples is a far better zero point than one swinging sample.
   tare_offset_ = local_stable_ ? local_gross_ : local_recent_median();
+  local_zero_offset_ = 0.0f;
   unlock_state();
   save_calibration_nvs();
   post_capture_result(true, CAPTURE_ERROR_NONE);
@@ -1818,6 +1826,7 @@ bool BambuddyAPIComponent::api_register_device() {
     lock_state();
     if (cal > 0.0f) calibration_factor_ = cal;
     tare_offset_ = tare;
+    local_zero_offset_ = 0.0f;
     display_state_.calibration_factor = calibration_factor_;
     unlock_state();
     save_calibration_nvs();
@@ -1986,6 +1995,7 @@ void BambuddyAPIComponent::api_heartbeat() {
     if (apply) {
       if (cal > 0.0f) calibration_factor_ = cal;
       tare_offset_ = tare;
+      local_zero_offset_ = 0.0f;
       display_state_.calibration_factor = calibration_factor_;
     }
     unlock_state();
@@ -2413,7 +2423,7 @@ bool BambuddyAPIComponent::local_calibrate(float reference_weight_g) {
 void BambuddyAPIComponent::apply_local_calibration(float reference_weight_g) {
   lock_state();
   const float gross = local_stable_ ? local_gross_ : local_recent_median();
-  float raw_net = gross - tare_offset_;
+  float raw_net = gross - tare_offset_ - local_zero_offset_;
   unlock_state();
   // A net this small is drift or noise on an empty pad, and dividing by it
   // would save a wildly wrong factor. Units match stable_band on any sensor.
@@ -4551,6 +4561,7 @@ void BambuddyAPIComponent::handle_scale_command(const std::string &resp) {
     lock_state();
     if (t != kAbsent) tare_offset_ = t;
     if (f > 0.0f)     calibration_factor_ = f;
+    if (t != kAbsent) local_zero_offset_ = 0.0f;
     unlock_state();
     save_calibration_nvs();
     ESP_LOGI(TAG, "Scale received set_calibration via heartbeat: tare=%.2f factor=%.6f",
