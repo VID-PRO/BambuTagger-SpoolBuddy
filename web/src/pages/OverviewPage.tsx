@@ -74,6 +74,8 @@ export function OverviewPage() {
   const remaining = cf.label_weight_g > 0 ? Math.max(0, cf.label_weight_g - cf.weight_used_g) : 0;
   const printer = s.printers.find((p) => p.id === s.selected_printer_id) || s.printers[s.selected_printer_idx];
   const trayCount = s.ams_units.reduce((n, u) => n + u.trays.filter((t) => t.spool_id > 0).length, 0);
+  const amsUnitCount = s.ams_units.filter((u) => !u.is_vt && u.trays.length > 0).length;
+  const extUnitCount = s.ams_units.filter((u) => u.is_vt).length;
   const tw = s.tag_write;
   const twActive = tw.stage !== 'none';
 
@@ -209,7 +211,7 @@ export function OverviewPage() {
           sub={s.nfc_state_present ? s.last_tag_uid || 'UID unbekannt' : 'Tag auflegen'}
           tone={s.nfc_state_present ? 'accent' : undefined}
         />
-        <StatTile label="AMS-Fächer" value={String(s.ams_units.filter((u) => u.trays.length > 0).length)} sub={`${trayCount} Spulen zugewiesen`} />
+        <StatTile label="AMS-Einheiten" value={`${amsUnitCount}${extUnitCount > 0 ? ` + ${extUnitCount} Ext` : ''}`} sub={`${trayCount} Spulen zugewiesen`} />
         <StatTile label="Inventar" value={String(s.inventory_count)} sub={`${s.storage_locations.length} Lagerorte`} />
         <StatTile label="Druckauftrag" value={s.printer_connected ? `${Math.round(s.printer.print_progress)} %` : '—'} sub={s.printer_connected ? (s.printer.print_job || stateLabelDe(s.printer.print_state)) : 'Drucker offline'} />
         <StatTile label="Steckdosen" value={`${s.plugs.filter((p) => p.on).length} / ${s.plugs.length}`} sub="Eingeschaltet" />
@@ -408,7 +410,7 @@ export function OverviewPage() {
       <Card
         eyebrow="DRUCKER & AMS"
         title={printer ? `${printer.name}${s.printer_connected ? '' : ' · offline'}` : 'Kein Drucker ausgewählt'}
-        subtitle="Live-Telemetrie des ausgewählten Druckers und die belegten AMS-Fächer."
+        subtitle="Live-Telemetrie des ausgewählten Druckers und seiner AMS-/Ext-Fächer."
         action={
           <a className="inline-link" href="#/printer">
             AMS &amp; Drucker <ArrowRight size={14} />
@@ -460,7 +462,8 @@ export function OverviewPage() {
                       })}
                     </div>
                     <span className="muted small">
-                      {u.trays.filter((t) => t.spool_id > 0).length} / {u.trays.length || 0} belegt
+                      {u.trays.filter((t) => t.present || t.spool_id > 0 || Boolean(t.material_type)).length} /{' '}
+                      {u.trays.length || 0} belegt · {u.trays.filter((t) => t.spool_id > 0).length} zugewiesen
                     </span>
                   </div>
                 ))}

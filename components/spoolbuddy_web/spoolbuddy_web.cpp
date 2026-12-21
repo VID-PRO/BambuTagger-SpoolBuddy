@@ -367,7 +367,7 @@ static bool ota_http_get_text(const char *url, std::string &out) {
   if (esp_http_client_open(c, 0) == ESP_OK) {
     esp_http_client_fetch_headers(c);
     if (esp_http_client_get_status_code(c) == 200) {
-      char buf[1024];
+      char buf[512];
       int r = 0;
       ok = true;
       while ((r = esp_http_client_read(c, buf, sizeof(buf))) > 0) {
@@ -421,7 +421,7 @@ static bool ota_http_download(const std::string &url, std::string &errOut, size_
     errOut = esp_err_to_name(e);
     return false;
   }
-  char buf[4096];
+  char buf[2048];
   size_t written = 0;
   bool ok = true;
   int r = 0;
@@ -454,22 +454,25 @@ static bool ota_http_download(const std::string &url, std::string &errOut, size_
   return ok;
 }
 
-void SpoolBuddyWeb::handle_ota_check_(AsyncWebServerRequest *request) {
+void SpoolBuddyWeb::handle_ota_check_() {
   ESP_LOGI(TAG, "OTA check requested (asset %s)", ota_asset_name().c_str());
   std::string cur = ota_current_version();
   std::string body;
   if (!ota_http_get_text("https://api.github.com/repos/VID-PRO/BambuTagger-SpoolBuddy/releases/latest", body)) {
-    this->send_json_(request, 502, action_error("GitHub-Release konnte nicht abgefragt werden."));
+    this->response_code_ = 502;
+    this->response_body_ = action_error("GitHub-Release konnte nicht abgefragt werden.");
     return;
   }
   std::string tag, url;
   int size = 0;
   if (!ota_json_string(body, "tag_name", tag) || tag.empty()) {
-    this->send_json_(request, 502, action_error("Kein Release-Tag gefunden."));
+    this->response_code_ = 502;
+    this->response_body_ = action_error("Kein Release-Tag gefunden.");
     return;
   }
   if (!ota_find_asset(body, ota_asset_name(), url, size)) {
-    this->send_json_(request, 404, action_error("Release enthält keine passende OTA-Firmware (" + ota_asset_name() + ")."));
+    this->response_code_ = 404;
+    this->response_body_ = action_error("Release enthält keine passende OTA-Firmware (" + ota_asset_name() + ").");
     return;
   }
   Obj o;
@@ -478,35 +481,41 @@ void SpoolBuddyWeb::handle_ota_check_(AsyncWebServerRequest *request) {
   o.cstr("latest", tag.c_str());
   o.boolean("update", ota_ver_newer(tag, cur));
   o.num("size", size);
-  this->send_json_(request, 200, o.done());
+  this->response_code_ = 200;
+  this->response_body_ = o.done();
 }
 
-void SpoolBuddyWeb::handle_ota_github_(AsyncWebServerRequest *request) {
+void SpoolBuddyWeb::handle_ota_github_() {
   std::string cur = ota_current_version();
   std::string body;
   if (!ota_http_get_text("https://api.github.com/repos/VID-PRO/BambuTagger-SpoolBuddy/releases/latest", body)) {
-    this->send_json_(request, 502, action_error("GitHub-Release konnte nicht abgefragt werden."));
+    this->response_code_ = 502;
+    this->response_body_ = action_error("GitHub-Release konnte nicht abgefragt werden.");
     return;
   }
   std::string tag, url;
   int size = 0;
   if (!ota_json_string(body, "tag_name", tag) || tag.empty()) {
-    this->send_json_(request, 502, action_error("Kein Release-Tag gefunden."));
+    this->response_code_ = 502;
+    this->response_body_ = action_error("Kein Release-Tag gefunden.");
     return;
   }
   if (!ota_ver_newer(tag, cur)) {
-    this->send_json_(request, 409, action_error("Bereits aktuell."));
+    this->response_code_ = 409;
+    this->response_body_ = action_error("Bereits aktuell.");
     return;
   }
   if (!ota_find_asset(body, ota_asset_name(), url, size)) {
-    this->send_json_(request, 404, action_error("Release enthält keine passende OTA-Firmware (" + ota_asset_name() + ")."));
+    this->response_code_ = 404;
+    this->response_body_ = action_error("Release enthält keine passende OTA-Firmware (" + ota_asset_name() + ").");
     return;
   }
   ESP_LOGI(TAG, "OTA GitHub update start: %s -> %s", cur.c_str(), tag.c_str());
   std::string err;
   size_t written = 0;
   if (!ota_http_download(url, err, written)) {
-    this->send_json_(request, 500, action_error(err.empty() ? "Update fehlgeschlagen" : err));
+    this->response_code_ = 500;
+    this->response_body_ = action_error(err.empty() ? "Update fehlgeschlagen" : err);
     return;
   }
   Obj o;
@@ -514,7 +523,8 @@ void SpoolBuddyWeb::handle_ota_github_(AsyncWebServerRequest *request) {
   o.boolean("reboot", true);
   o.cstr("tag", tag.c_str());
   o.num("size", static_cast<long long>(written));
-  this->send_json_(request, 200, o.done());
+  this->response_code_ = 200;
+  this->response_body_ = o.done();
   this->reboot_pending_ = true;
   this->reboot_at_ms_ = millis() + 1500;
 }
@@ -658,7 +668,8 @@ void SpoolBuddyWeb::serve_asset_(AsyncWebServerRequest *request, const std::stri
   }
 }
 
-void SpoolBuddyWeb::handle_api_(AsyncWebServerRequest *request, const std::string &path, const std::string &query) {
+void SpoolBuddyWeb::handle_api_(AsyncWebServerRequest *request, const std::string &path,
+                                const std::string &query, uint32_t timeout_ms) {
   if (this->request_sem_ == nullptr || this->response_sem_ == nullptr) {
     this->send_json_(request, 503, action_error("Web UI nicht bereit"));
     return;
@@ -668,7 +679,7 @@ void SpoolBuddyWeb::handle_api_(AsyncWebServerRequest *request, const std::strin
   // clear any stale response semaphore, then hand the request to the main loop
   xSemaphoreTake(this->response_sem_, 0);
   xSemaphoreGive(this->request_sem_);
-  if (xSemaphoreTake(this->response_sem_, pdMS_TO_TICKS(8000)) != pdTRUE) {
+  if (xSemaphoreTake(this->response_sem_, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
     this->pending_path_.clear();
     this->pending_body_.clear();
     this->send_json_(request, 504, action_error("Zeitüberschreitung – Hauptschleife antwortet nicht"));
@@ -711,12 +722,16 @@ void SpoolBuddyWeb::handleRequest(AsyncWebServerRequest *request) {
     }
     return;
   }
-  if (path == "/api/ota/check" && request->method() == HTTP_GET) {
-    this->handle_ota_check_(request);
-    return;
-  }
-  if (path == "/api/ota/github" && request->method() == HTTP_POST) {
-    this->handle_ota_github_(request);
+  if (path == "/api/ota/check" || path == "/api/ota/github") {
+    const bool valid = (path == "/api/ota/check" && request->method() == HTTP_GET) ||
+                       (path == "/api/ota/github" && request->method() == HTTP_POST);
+    if (!valid) {
+      this->send_json_(request, 404, action_error("Unbekannter API-Endpunkt"));
+      return;
+    }
+    // DNS/TLS needs the main loop's 16 KB stack; the httpd task has only
+    // ~4.5 KB and overflowed/crashed on the GitHub release check.
+    this->handle_api_(request, path, "", path == "/api/ota/check" ? 30000 : 180000);
     return;
   }
   if (path.rfind("/api/", 0) == 0) {
@@ -745,6 +760,10 @@ void SpoolBuddyWeb::process_pending_() {
     this->build_status_json_(this->response_body_);
   } else if (path == "/api/inventory") {
     this->build_inventory_json_(this->response_body_);
+  } else if (path == "/api/ota/check") {
+    this->handle_ota_check_();
+  } else if (path == "/api/ota/github") {
+    this->handle_ota_github_();
   } else if (strncmp(uri, "/api/actions/", 13) == 0) {
     std::string error;
     if (this->handle_action_(path, body, error)) {

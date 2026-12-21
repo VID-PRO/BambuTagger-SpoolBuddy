@@ -26,10 +26,13 @@ class SpoolBuddyWeb : public Component, public AsyncWebHandler {
  protected:
   void finish_request_(int code, std::string content_type, std::string body);
   void send_json_(AsyncWebServerRequest *request, int code, const std::string &body);
-  void handle_api_(AsyncWebServerRequest *request, const std::string &path, const std::string &query);
+  void handle_api_(AsyncWebServerRequest *request, const std::string &path, const std::string &query,
+                   uint32_t timeout_ms = 8000);
   void serve_asset_(AsyncWebServerRequest *request, const std::string &path);
-  void handle_ota_check_(AsyncWebServerRequest *request);
-  void handle_ota_github_(AsyncWebServerRequest *request);
+  // Run on the main loop (the httpd task's 4.5 KB stack is too small for
+  // DNS/TLS and crashed the device on the GitHub release check).
+  void handle_ota_check_();
+  void handle_ota_github_();
 
   // Runs on the main loop.
   void process_pending_();

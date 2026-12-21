@@ -30,6 +30,10 @@ export function SpoolBuddyRail({ compact = false }: { compact?: boolean }) {
   const printer = s.printers.find((p) => p.id === s.selected_printer_id) || s.printers[s.selected_printer_idx];
   const printerTone = s.printer_connected ? 'accent' : s.printer ? 'warning' : 'danger';
   const trayCount = s.ams_units.reduce((n, u) => n + u.trays.filter((t) => t.spool_id > 0).length, 0);
+  const amsUnitList = s.ams_units.filter((u) => !u.is_vt);
+  const extUnitCount = s.ams_units.filter((u) => u.is_vt).length;
+  const amsAssigned = amsUnitList.reduce((n, u) => n + u.trays.filter((t) => t.spool_id > 0).length, 0);
+  const extAssigned = s.ams_units.reduce((n, u) => n + (u.is_vt ? u.trays.filter((t) => t.spool_id > 0).length : 0), 0);
   const addr = m.ip || m.ap_ip || '—';
 
   return (
@@ -96,9 +100,9 @@ export function SpoolBuddyRail({ compact = false }: { compact?: boolean }) {
           <span className="gw-service-icon"><Database size={15} /></span>
           <span className="gw-service-copy">
             <strong>Inventar &amp; AMS</strong>
-            <span>{s.inventory_count} Spulen · {trayCount} in AMS</span>
+            <span>{s.inventory_count} Spulen · {amsAssigned} in AMS{extUnitCount > 0 ? ` · ${extAssigned} Ext` : ''}</span>
           </span>
-          <Badge tone="neutral">{s.ams_units.filter((u) => u.trays.length > 0).length} AMS</Badge>
+          <Badge tone="neutral">{amsUnitList.filter((u) => u.trays.length > 0).length} AMS{extUnitCount > 0 ? ` + ${extUnitCount} Ext` : ''}</Badge>
         </div>
         <div className="gw-service-row">
           <span className="gw-service-icon"><Plug size={15} /></span>
