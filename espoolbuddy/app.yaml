@@ -80,14 +80,6 @@ esphome:
                 id(write_new_subtype) = txt;
               } else if (mode == 7) {
                 id(write_new_color_hex) = txt;
-              } else if (mode == 8) {
-                id(printer_add_access) = txt;
-              } else if (mode == 9) {
-                id(printer_add_serial) = txt;
-              } else if (mode == 10) {
-                id(printer_admin_user) = txt;
-              } else if (mode == 11) {
-                id(printer_admin_pass) = txt;
               }
             }, LV_EVENT_VALUE_CHANGED, nullptr);
             // ---- On-screen keyboard (plain buttons, shared UI fonts) ----
@@ -422,59 +414,6 @@ globals:
     type: int                       # loaded into an AMS slot, 0 = leave it as-is
     restore_value: yes              # (Bambuddy itself does not clear it automatically)
     initial_value: '1'
-  # ---- Printer management (network search / add / delete) ----
-  - id: printer_add_sel        # chosen entry from discovered_printers (-1 = none)
-    type: int
-    restore_value: no
-    initial_value: '-1'
-  - id: printer_add_name
-    type: std::string
-    restore_value: no
-    initial_value: '""'
-  - id: printer_add_ip
-    type: std::string
-    restore_value: no
-    initial_value: '""'
-  - id: printer_add_serial
-    type: std::string
-    restore_value: no
-    initial_value: '""'
-  - id: printer_add_model
-    type: std::string
-    restore_value: no
-    initial_value: '""'
-  - id: printer_add_access
-    type: std::string
-    restore_value: no
-    initial_value: '""'
-  - id: printer_add_note       # inline error/status shown in printer_add_modal
-    type: std::string
-    restore_value: no
-    initial_value: '""'
-  - id: printer_add_pending    # display started an add request, awaiting result
-    type: bool
-    restore_value: no
-    initial_value: 'false'
-  - id: printer_delete_pending # display started a delete request, awaiting result
-    type: bool
-    restore_value: no
-    initial_value: 'false'
-  - id: printer_admin_user    # typed Bambuddy admin username (display login prompt)
-    type: std::string
-    restore_value: no
-    initial_value: '""'
-  - id: printer_admin_pass    # typed Bambuddy admin password (cleared after submit)
-    type: std::string
-    restore_value: no
-    initial_value: '""'
-  - id: printer_admin_pending # display started an admin login request
-    type: bool
-    restore_value: no
-    initial_value: 'false'
-  - id: printer_admin_after   # action to resume after successful admin login: 1=add 2=delete
-    type: int
-    restore_value: no
-    initial_value: '0'
   # ---- Pi-style Inventory / Write page state ----
   - id: inv_search             # Inventory search query (lower-ranked live filter)
     type: std::string
@@ -644,7 +583,6 @@ script:
           // Always close modals when switching tabs
           lv_obj_set_hidden(id(ams_modal_card), true);
           lv_obj_set_hidden(id(printer_modal), true);
-          lv_obj_set_hidden(id(printer_add_modal), true);
           lv_obj_set_hidden(id(label_printer_modal), true);
           lv_obj_set_hidden(id(confirm_modal), true);
           lv_obj_set_hidden(id(keypad_modal), true);
@@ -655,7 +593,6 @@ script:
           id(qs_close).execute();
           id(inv_close).execute();
           id(confirm_action) = 0;
-          id(printer_admin_after) = 0;
           // Settings tab shows the printer list directly (no sub-tabs).
           // App version (bottom-right of Settings). ESPHOME_PROJECT_VERSION is a
           // compile-time string from esphome.project.version, so the label and
@@ -1644,10 +1581,6 @@ script:
           else if (mode == 5) initial = id(write_new_weight);
           else if (mode == 6) initial = id(write_new_subtype);
           else if (mode == 7) initial = id(write_new_color_hex);
-          else if (mode == 8) initial = id(printer_add_access);
-          else if (mode == 9) initial = id(printer_add_serial);
-          else if (mode == 10) initial = id(printer_admin_user);
-          else if (mode == 11) initial = id(printer_admin_pass);
           const char *ph = "";
           if (mode == 0) ph = "Search spools...";
           else if (mode == 1) ph = "Search by material, color, brand...";
@@ -1656,12 +1589,7 @@ script:
           else if (mode == 5) ph = "1000";
           else if (mode == 6) ph = "Basic";
           else if (mode == 7) ph = "RRGGBB";
-          else if (mode == 8) ph = "Access code";
-          else if (mode == 9) ph = "Serial number";
-          else if (mode == 10) ph = "Bambuddy admin user";
-          else if (mode == 11) ph = "Password";
           lv_textarea_set_placeholder_text(id(text_modal_input), ph);
-          lv_textarea_set_password_mode(id(text_modal_input), mode == 11);
           lv_textarea_set_text(id(text_modal_input), initial.c_str());
           lv_textarea_set_cursor_pos(id(text_modal_input), LV_TEXTAREA_CURSOR_LAST);
           lv_obj_set_hidden(id(text_modal), false);
@@ -1673,74 +1601,7 @@ script:
       - lambda: |-
           lv_obj_set_hidden(id(text_modal), true);
           int m = id(text_modal_mode);
-          if (m == 8) {
-            // Access code entered: submit the chosen network printer.
-            auto trim = [](std::string v) {
-              size_t a = 0, b = v.size();
-              while (a < b && (v[a] == ' ' || v[a] == '\t' || v[a] == '\r' || v[a] == '\n')) a++;
-              while (b > a && (v[b - 1] == ' ' || v[b - 1] == '\t' || v[b - 1] == '\r' || v[b - 1] == '\n')) b--;
-              return v.substr(a, b - a);
-            };
-            std::string access = trim(id(printer_add_access));
-            std::string serial = trim(id(printer_add_serial));
-            std::string ip = trim(id(printer_add_ip));
-            for (char &c : serial)
-              if (c >= 'a' && c <= 'z') c = (char) (c - 'a' + 'A');
-            id(printer_add_access) = access;
-            id(printer_add_serial) = serial;
-            id(printer_add_ip) = ip;
-            if (access.empty()) {
-              // Empty code = back to the search list (cancels the add).
-              lv_obj_set_hidden(id(printer_add_modal), false);
-              id(render_printer_add).execute();
-              return;
-            }
-            if (ip.empty() || serial.empty()) {
-              id(printer_add_note) = ip.empty() ? "IP address is required" : "Serial number is required";
-              lv_obj_set_hidden(id(printer_add_modal), false);
-              id(render_printer_add).execute();
-              return;
-            }
-            std::string model = trim(id(printer_add_model));
-            std::string name = trim(id(printer_add_name));
-            if (name.empty()) name = !model.empty() ? model : "Printer " + serial;
-            id(printer_add_note) = "";
-            id(printer_add_pending) = true;
-            lv_obj_set_hidden(id(printer_add_modal), true);
-            bambuddy->request_add_printer(name, ip, serial, access, model);
-          } else if (m == 9) {
-            // Serial number entered for a discovered printer that had none.
-            std::string serial = id(printer_add_serial);
-            size_t a = 0, b = serial.size();
-            while (a < b && (serial[a] == ' ' || serial[a] == '\t' || serial[a] == '\r' || serial[a] == '\n')) a++;
-            while (b > a && (serial[b - 1] == ' ' || serial[b - 1] == '\t' || serial[b - 1] == '\r' || serial[b - 1] == '\n')) b--;
-            serial = serial.substr(a, b - a);
-            for (char &c : serial)
-              if (c >= 'a' && c <= 'z') c = (char) (c - 'a' + 'A');
-            id(printer_add_serial) = serial;
-            if (serial.empty()) {
-              // Empty serial = back to the search list (cancels the add).
-              lv_obj_set_hidden(id(printer_add_modal), false);
-              id(render_printer_add).execute();
-              return;
-            }
-            id(text_modal_open).execute(std::string("Access code"), 8);
-          } else if (m == 10) {
-            std::string user = id(printer_admin_user);
-            size_t a = 0, b = user.size();
-            while (a < b && (user[a] == ' ' || user[a] == '\t' || user[a] == '\r' || user[a] == '\n')) a++;
-            while (b > a && (user[b - 1] == ' ' || user[b - 1] == '\t' || user[b - 1] == '\r' || user[b - 1] == '\n')) b--;
-            user = user.substr(a, b - a);
-            id(printer_admin_user) = user;
-            if (user.empty()) { id(printer_admin_after) = 0; return; }
-            id(text_modal_open).execute(std::string("Bambuddy admin password"), 11);
-          } else if (m == 11) {
-            std::string pass = id(printer_admin_pass);
-            id(printer_admin_pass) = "";
-            if (pass.empty()) { id(printer_admin_after) = 0; return; }
-            id(printer_admin_pending) = true;
-            bambuddy->request_admin_login(id(printer_admin_user), pass);
-          } else if (m >= 2) {
+          if (m >= 2) {
             id(render_write).execute();
           } else if (m == 0) {
             id(render_inventory).execute();
@@ -2449,7 +2310,7 @@ script:
           // Anything already claiming the screen wins: a swipe over an open
           // dialog must not pull the drawer over it, and the wake guard has to
           // absorb the wake touch before gestures do anything.
-          lv_obj_t *blockers[] = {id(ams_modal_card), id(printer_modal), id(printer_add_modal),
+          lv_obj_t *blockers[] = {id(ams_modal_card), id(printer_modal),
                                   id(confirm_modal), id(keypad_modal), id(plate_clear_popup),
                                   id(tag_write_modal), id(location_link_modal), id(plug_list_modal),
                                   id(wake_guard), id(nfc_weight_popup),
@@ -3063,149 +2924,6 @@ script:
           else
             lv_obj_set_hidden(id(confirm_erase_btn), true);
           lv_obj_set_hidden(id(confirm_modal), false);
-
-  # ---- Printer management on the display (network search / add / delete) ----
-  - id: printer_add_open
-    then:
-      - lambda: |-
-          auto s = bambuddy->snapshot();
-          if (s.printer_admin_required) {
-            id(printer_admin_after) = 1;
-            id(text_modal_open).execute(std::string("Bambuddy admin user"), 10);
-            return;
-          }
-          id(printer_add_sel) = -1;
-          id(printer_add_name) = "";
-          id(printer_add_ip) = "";
-          id(printer_add_serial) = "";
-          id(printer_add_model) = "";
-          id(printer_add_access) = "";
-          id(printer_add_note) = "";
-          lv_obj_set_hidden(id(printer_add_modal), false);
-          // Start a fresh scan on first open (or after an empty result);
-          // otherwise show the printers cached from the previous search.
-          if (s.discovered_printers.empty() && !s.printer_discovery_running)
-            bambuddy->request_printer_discovery();
-          id(render_printer_add).execute();
-
-  - id: printer_add_search
-    then:
-      - lambda: |-
-          auto s = bambuddy->snapshot();
-          if (s.printer_admin_required) {
-            id(printer_admin_after) = 1;
-            id(text_modal_open).execute(std::string("Bambuddy admin user"), 10);
-            return;
-          }
-          id(printer_add_sel) = -1;
-          id(printer_add_name) = "";
-          id(printer_add_ip) = "";
-          id(printer_add_serial) = "";
-          id(printer_add_model) = "";
-          id(printer_add_access) = "";
-          id(printer_add_note) = "";
-          bambuddy->request_printer_discovery();
-          lv_obj_set_hidden(id(printer_add_modal), false);
-          id(render_printer_add).execute();
-
-  - id: printer_add_choose
-    parameters:
-      idx: int
-    then:
-      - lambda: |-
-          auto s = bambuddy->snapshot();
-          if (idx < 0 || idx >= (int) s.discovered_printers.size()) return;
-          const auto &p = s.discovered_printers[idx];
-          id(printer_add_sel) = idx;
-          id(printer_add_name) = p.name;
-          id(printer_add_ip) = p.ip_address;
-          std::string serial = p.serial;
-          for (char &c : serial)
-            if (c >= 'a' && c <= 'z') c = (char) (c - 'a' + 'A');
-          id(printer_add_serial) = serial;
-          id(printer_add_model) = p.model;
-          id(printer_add_access) = "";
-          id(printer_add_note) = "";
-          if (p.ip_address.empty()) {
-            id(printer_add_note) = "No IP address found for this printer";
-            lv_obj_set_hidden(id(printer_add_modal), false);
-            id(render_printer_add).execute();
-            return;
-          }
-          if (serial.empty())
-            id(text_modal_open).execute(std::string("Serial number"), 9);
-          else
-            id(text_modal_open).execute(std::string("Access code"), 8);
-
-  - id: render_printer_add
-    then:
-      - lambda: |-
-          auto s = bambuddy->snapshot();
-          lv_obj_t *pbtn[8] = {id(padd_0), id(padd_1), id(padd_2), id(padd_3),
-                               id(padd_4), id(padd_5), id(padd_6), id(padd_7)};
-          lv_obj_t *plbl[8] = {id(padd_0_l), id(padd_1_l), id(padd_2_l), id(padd_3_l),
-                               id(padd_4_l), id(padd_5_l), id(padd_6_l), id(padd_7_l)};
-          const int np = (int) s.discovered_printers.size();
-          for (int i = 0; i < 8; i++) {
-            if (i >= np) { lv_obj_set_hidden(pbtn[i], true); continue; }
-            lv_obj_set_hidden(pbtn[i], false);
-            const auto &p = s.discovered_printers[i];
-            std::string txt;
-            if (!p.name.empty()) txt = p.name;
-            else if (!p.model.empty()) txt = p.model;
-            else if (!p.serial.empty()) txt = p.serial;
-            else txt = p.ip_address;
-            std::string sub = !p.ip_address.empty() ? p.ip_address
-                              : (!p.serial.empty() ? p.serial : p.model);
-            if (!sub.empty() && sub != txt) txt += "  (" + sub + ")";
-            lv_label_set_text(plbl[i], txt.c_str());
-          }
-          std::string st;
-          uint32_t col = 0xA0A0A0;
-          if (id(printer_add_pending)) {
-            st = "Adding printer...";
-            col = 0x00C64D;
-          } else if (!id(printer_add_note).empty()) {
-            st = id(printer_add_note);
-            col = 0xF44336;
-          } else if (s.printer_discovery_running) {
-            st = "Searching network...";
-            col = 0xE0A030;
-          } else if (np > 0) {
-            st = std::to_string(np) + (np == 1 ? " printer found - tap to add"
-                                                : " printers found - tap to add");
-            col = 0xA0A0A0;
-          } else if (s.printer_admin_required) {
-            st = "Bambuddy admin login required - tap SEARCH";
-            col = 0xF44336;
-          } else if (s.printer_discovery_done) {
-            st = "No printers found";
-            col = 0xE0A030;
-          } else {
-            st = "Tap SEARCH to scan the network";
-            col = 0xA0A0A0;
-          }
-          lv_label_set_text(id(printer_add_status), st.c_str());
-          lv_obj_set_style_text_color(id(printer_add_status), lv_color_hex(col), LV_PART_MAIN);
-
-  - id: printer_delete_confirm
-    then:
-      - lambda: |-
-          auto s = bambuddy->snapshot();
-          if (s.selected_printer_id.empty()) return;
-          if (s.printer_admin_required) {
-            id(printer_admin_after) = 2;
-            id(text_modal_open).execute(std::string("Bambuddy admin user"), 10);
-            return;
-          }
-          std::string name = "this printer";
-          if (s.selected_printer_idx >= 0 &&
-              s.selected_printer_idx < (int) s.printers.size())
-            name = "\"" + s.printers[s.selected_printer_idx].name + "\"";
-          id(confirm_open).execute(
-              6,
-              std::string("Delete printer ") + name + " from Bambuddy? Print archives are kept.",
-              std::string("Delete"));
 
   # Open the spool-ID keypad to assign a spool to the empty slot in
   # modal_ams_id/modal_tray_slot.
@@ -4946,69 +4664,13 @@ script:
             }
           }
 
-          // ---- Printer management: network search + add/delete results ----
+          // ---- Printer selection sync ----
           {
             // Keep the NVS-restored selection global in sync with the backend
-            // (web UI selection, add/delete fallback) once the list has loaded.
+            // (e.g. when the printer is changed from the web UI).
             if (!s.selected_printer_id.empty() &&
                 id(selected_printer_idx) != s.selected_printer_idx)
               id(selected_printer_idx) = s.selected_printer_idx;
-
-            static uint32_t prev_disc_gen = 0xFFFFFFFF;
-            static uint32_t prev_disc_flags = 0xFFFFFFFF;
-            static size_t prev_disc_count = 0xFFFFFFFF;
-            uint32_t disc_flags = ((uint32_t) s.printer_discovery_running << 1) |
-                                  (uint32_t) s.printer_discovery_done |
-                                  ((uint32_t) id(printer_add_pending) << 2);
-            if (s.printer_discovery_generation != prev_disc_gen ||
-                disc_flags != prev_disc_flags ||
-                s.discovered_printers.size() != prev_disc_count) {
-              prev_disc_gen = s.printer_discovery_generation;
-              prev_disc_flags = disc_flags;
-              prev_disc_count = s.discovered_printers.size();
-              if (!lv_obj_is_hidden(id(printer_add_modal)))
-                id(render_printer_add).execute();
-            }
-
-            static uint32_t prev_admin_gen = 0;
-            if (s.printer_admin_generation != prev_admin_gen) {
-              prev_admin_gen = s.printer_admin_generation;
-              if (id(printer_admin_pending)) {
-                id(printer_admin_pending) = false;
-                int after = id(printer_admin_after);
-                id(printer_admin_after) = 0;
-                if (s.printer_admin_authenticated && !s.printer_admin_required) {
-                  if (after == 1) id(printer_add_open).execute();
-                  else if (after == 2) id(printer_delete_confirm).execute();
-                } else if (after == 1) {
-                  if (!s.printer_admin_message.empty())
-                    id(printer_add_note) = s.printer_admin_message;
-                  lv_obj_set_hidden(id(printer_add_modal), false);
-                  id(render_printer_add).execute();
-                }
-              }
-            }
-
-            static uint32_t prev_manage_gen = 0;
-            if (s.printer_manage_generation != prev_manage_gen) {
-              prev_manage_gen = s.printer_manage_generation;
-              if (id(printer_add_pending)) {
-                id(printer_add_pending) = false;
-                if (s.printer_manage_ok) {
-                  id(printer_add_note) = "";
-                  lv_obj_set_hidden(id(printer_add_modal), true);
-                  lv_obj_set_hidden(id(printer_modal), true);
-                } else {
-                  id(printer_add_note) = s.printer_manage_message;
-                  lv_obj_set_hidden(id(printer_add_modal), false);
-                  id(render_printer_add).execute();
-                }
-              }
-              if (id(printer_delete_pending)) {
-                id(printer_delete_pending) = false;
-                if (s.printer_manage_ok) lv_obj_set_hidden(id(printer_modal), true);
-              }
-            }
           }
 
           // ---- Settings tab: printer list ----

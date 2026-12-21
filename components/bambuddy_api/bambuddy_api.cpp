@@ -36,6 +36,12 @@ static bool valid_raw_blocks(const std::string &obj);
 // malloc() above this size prefers PSRAM, see setup().
 static constexpr size_t MALLOC_EXTMEM_LIMIT = 4096;
 
+// secrets.yaml.example placeholders: a release binary built in CI carries
+// these instead of the user's Bambuddy credentials. The real values are kept
+// in NVS on the device and restored on boot so GitHub OTA updates keep working.
+static const char *const PLACEHOLDER_BACKEND_URL = "http://192.168.1.100:5000";
+static const char *const PLACEHOLDER_API_KEY = "your-api-key-from-bambuddy-settings";
+
 // ---------------------------------------------------------------------------
 // External spool slots
 // ---------------------------------------------------------------------------
@@ -194,7 +200,6 @@ void BambuddyAPIComponent::setup() {
   // Tare and calibration factor live in NVS on the device that owns the load
   // cell, so they survive reboots without a backend round trip.
   if (!satellite()) load_ot3d_v2_nvs();
-  if (!satellite()) load_admin_credentials_nvs();
   if (scale_source_ == ScaleSource::LOCAL) {
     load_calibration_nvs();
     display_state_.calibration_factor = calibration_factor_;
@@ -258,6 +263,15 @@ void BambuddyAPIComponent::setup() {
   }
 
   // ---- Console / standard mode ------------------------------------------
+  // GitHub release binaries are compiled with secrets.yaml.example, so their
+  // compiled Bambuddy URL/API key are placeholders. Prefer the real compiled
+  // values of a local build (and seed NVS with them); otherwise restore the
+  // values previously saved on the device so OTA updates keep working.
+  if (backend_url_ == PLACEHOLDER_BACKEND_URL || api_key_ == PLACEHOLDER_API_KEY) {
+    load_backend_config_nvs();
+  } else if (!backend_url_.empty()) {
+    backend_nvs_dirty_ = true;
+  }
   display_state_.status_message = "Registering with Bambuddy...";
   ESP_LOGI(TAG, "BambuddyAPI setup: device_id=%s backend=%s",
            device_id_.c_str(), backend_url_.c_str());
@@ -317,7 +331,7 @@ void BambuddyAPIComponent::setup() {
 void BambuddyAPIComponent::loop() {
   check_pending_write_timeout();
   save_ot3d_v2_nvs();
-  save_admin_credentials_nvs();
+  save_backend_config_nvs();
   write_calibration_nvs();
   if (scale_source_ != ScaleSource::LOCAL) return;
   if (local_have_value_ && !local_stable_ &&
@@ -348,6 +362,35 @@ void BambuddyAPIComponent::http_task_loop() {
   }
   for (;;) {
     uint32_t now = millis();
+
+    // Web UI changed Bambuddy URL/API key: apply it here (this is the task
+    // that owns backend_url_/api_key_ and the persistent HTTP client), persist
+    // via loop(), and force an immediate re-registration.
+    if (!satellite() && backend_reconfig_pending_.exchange(false)) {
+      const std::string new_url = pending_backend_url_;
+      const std::string new_key = pending_backend_api_key_;
+      pending_backend_api_key_.clear();
+      if (http_client_ != nullptr) {
+        esp_http_client_cleanup(http_client_);
+        http_client_ = nullptr;
+      }
+      lock_state();
+      backend_url_ = new_url;
+      if (!new_key.empty()) api_key_ = new_key;
+      registered_ = false;
+      last_register_ms_ = now - 5000;
+      inventory_mode_known_ = false;
+      last_inventory_mode_ms_ = 0;
+      last_heartbeat_ms_ = 0;
+      last_printer_poll_ms_ = 0;
+      display_state_.backend_state = BackendState::CONNECTING;
+      display_state_.status_message = "Connecting to Bambuddy...";
+      unlock_state();
+      backend_nvs_dirty_ = true;
+      ESP_LOGI(TAG, "Bambuddy connection updated via web UI: %s", new_url.c_str());
+      vTaskDelay(pdMS_TO_TICKS(50));
+      continue;
+    }
 
     // Feed the task watchdog every iteration. We subscribe this task to the TWDT
     // above but only do network work intermittently; without an unconditional
@@ -652,18 +695,6 @@ void BambuddyAPIComponent::http_task_loop() {
         case HttpJob::CONTROL_POWER_PLUG:
           api_control_power_plug(job.i1, job.i2 != 0);
           break;
-        case HttpJob::PRINTER_DISCOVERY:
-          api_start_printer_discovery();
-          break;
-        case HttpJob::ADD_PRINTER:
-          api_add_printer(job.s1, job.s2, job.s3, job.s4, job.s5);
-          break;
-        case HttpJob::DELETE_PRINTER:
-          api_delete_printer(job.s1, job.b1);
-          break;
-        case HttpJob::ADMIN_LOGIN:
-          api_admin_login(job.s1, job.s2);
-          break;
         case HttpJob::SCALE_PUSH_NFC_SCANNED:
         case HttpJob::SCALE_PUSH_NFC_REMOVED:
           // Satellite-only job kinds — never enqueued here since the
@@ -818,9 +849,6 @@ void BambuddyAPIComponent::http_task_loop() {
 
     // Idle delay — short so events are picked up quickly, long enough to
     // yield generously to other tasks when nothing is happening.
-    // Advance an in-flight printer network search (non-blocking state machine:
-    // each tick does at most one discovery poll) before the idle delay.
-    service_printer_discovery(millis());
 
     vTaskDelay(pdMS_TO_TICKS(did_work ? 10 : 50));
 
@@ -2569,10 +2597,10 @@ void BambuddyAPIComponent::handle_command(const std::string &cmd,
       }
       backend_url_ = new_url;
       if (!new_key.empty()) api_key_ = new_key;
-      // Note: changes are in-memory only; persisting requires NVS writes
+      backend_nvs_dirty_ = true;  // loop() persists the new values to NVS
       api_system_command_result(
           "apply_system_config", true,
-          "Config updated in-memory (reboot to persist)");
+          "Config updated and queued for NVS persistence");
     } else {
       api_system_command_result("apply_system_config", false,
                                 "Missing backend_url payload");
@@ -2902,453 +2930,6 @@ void BambuddyAPIComponent::select_printer_by_id(const std::string &id) {
   }
   unlock_state();
   if (idx >= 0) set_selected_printer(idx);
-}
-
-void BambuddyAPIComponent::set_printer_manage_result(bool ok, const std::string &message) {
-  lock_state();
-  display_state_.printer_manage_ok = ok;
-  display_state_.printer_manage_message = message;
-  display_state_.printer_manage_generation++;
-  unlock_state();
-  set_status(message);
-}
-
-void BambuddyAPIComponent::request_printer_discovery() {
-  lock_state();
-  display_state_.printer_discovery_running = true;
-  display_state_.printer_discovery_done = false;
-  display_state_.printer_discovery_message = "Suche im Netzwerk...";
-  display_state_.discovered_printers.clear();
-  display_state_.printer_discovery_generation++;
-  unlock_state();
-  HttpJob job;
-  job.kind = HttpJob::PRINTER_DISCOVERY;
-  if (!enqueue_job(job))
-    finish_printer_discovery(false, "Druckersuche konnte nicht gestartet werden");
-}
-
-void BambuddyAPIComponent::finish_printer_discovery(bool ok, const std::string &message) {
-  (void) ok;
-  lock_state();
-  display_state_.printer_discovery_running = false;
-  display_state_.printer_discovery_done = true;
-  display_state_.printer_discovery_message = message;
-  display_state_.printer_discovery_generation++;
-  unlock_state();
-  set_status(message);
-}
-
-void BambuddyAPIComponent::update_discovered_printers(const std::string &json) {
-  std::vector<DiscoveredPrinter> out;
-  parse_discovered_printers(json, out);
-  lock_state();
-  if (out != display_state_.discovered_printers) {
-    display_state_.discovered_printers = std::move(out);
-    display_state_.printer_discovery_generation++;
-  }
-  unlock_state();
-}
-
-void BambuddyAPIComponent::mark_admin_required(bool required, const std::string &message,
-                                               bool authenticated) {
-  lock_state();
-  display_state_.printer_admin_required = required;
-  display_state_.printer_admin_authenticated = authenticated;
-  display_state_.printer_admin_message = message;
-  unlock_state();
-}
-
-std::string BambuddyAPIComponent::parse_error_detail(const std::string &resp) {
-  std::string detail = parse_json_string(resp, "message");
-  if (detail.empty()) detail = parse_json_string(resp, "detail");
-  if (detail.empty()) detail = parse_json_string(resp, "error");
-  if (!detail.empty() && (detail[0] == '[' || detail[0] == '{')) detail.clear();
-  return detail;
-}
-
-bool BambuddyAPIComponent::admin_has_credentials() const {
-  return !admin_username_.empty() && !admin_password_.empty();
-}
-
-bool BambuddyAPIComponent::admin_login_internal(const std::string &username,
-                                                const std::string &password,
-                                                std::string &token, std::string &error,
-                                                int *status) {
-  std::string body = "{\"username\":" + json_string(username) +
-                     ",\"password\":" + json_string(password) + "}";
-  std::string resp;
-  int st = 0;
-  bool ok = http_request(HTTP_METHOD_POST, backend_url_for("/api/v1", "/auth/login"), body, resp,
-                         10000, false, false, &st);
-  if (status != nullptr) *status = st;
-  if (!ok) {
-    error = parse_error_detail(resp);
-    if (error.empty()) {
-      if (st == 401) error = "Benutzername oder Passwort falsch";
-      else error = st > 0 ? "HTTP " + std::to_string(st) : "keine Verbindung";
-    }
-    return false;
-  }
-  if (parse_json_bool(resp, "requires_2fa", false)) {
-    error = "2FA wird auf dem SpoolBuddy nicht unterstützt";
-    return false;
-  }
-  token = parse_json_string(resp, "access_token");
-  if (token.empty()) {
-    error = "Keine Zugangsdaten erhalten";
-    return false;
-  }
-  return true;
-}
-
-void BambuddyAPIComponent::api_admin_login(const std::string &username, const std::string &password) {
-  std::string token, err;
-  int st = 0;
-  bool ok = admin_login_internal(username, password, token, err, &st);
-  if (ok) {
-    lock_state();
-    admin_username_ = username;
-    admin_password_ = password;
-    admin_token_ = token;
-    admin_token_ms_ = millis();
-    admin_nvs_dirty_.store(true);
-    display_state_.printer_admin_configured = true;
-    display_state_.printer_admin_required = false;
-    display_state_.printer_admin_authenticated = true;
-    display_state_.printer_admin_username = username;
-    display_state_.printer_admin_message = "Admin bei Bambuddy angemeldet";
-    display_state_.printer_admin_generation++;
-    unlock_state();
-    set_status("Admin bei Bambuddy angemeldet");
-    ESP_LOGI(TAG, "Bambuddy admin login succeeded (user=%s)", username.c_str());
-    return;
-  }
-  std::string msg = "Anmeldung fehlgeschlagen: " + err;
-  lock_state();
-  display_state_.printer_admin_required = true;
-  display_state_.printer_admin_authenticated = false;
-  display_state_.printer_admin_configured = admin_has_credentials();
-  display_state_.printer_admin_username = admin_username_;
-  display_state_.printer_admin_message = msg;
-  display_state_.printer_admin_generation++;
-  unlock_state();
-  set_status(msg);
-  ESP_LOGW(TAG, "Bambuddy admin login failed (%d): %s", st, err.c_str());
-}
-
-// Admin endpoints (discovery, printer create/delete). Bambuddy denies these
-// to API keys; with stored admin credentials we log in and use a Bearer token.
-// If no credentials are stored yet, try the API key first (works when Bambuddy
-// auth is disabled) and flag printer_admin_required on 401/403 so the UI can
-// prompt for the admin login.
-bool BambuddyAPIComponent::http_admin_request(esp_http_client_method_t method,
-                                              const std::string &path,
-                                              const std::string &json_body,
-                                              std::string &response_body,
-                                              int timeout_ms, int *status_out) {
-  if (status_out != nullptr) *status_out = 0;
-  if (!admin_has_credentials()) {
-    int st = 0;
-    bool ok = http_request(method, backend_url_for("/api/v1", path), json_body, response_body,
-                           timeout_ms, true, false, &st);
-    if (status_out != nullptr) *status_out = st;
-    if (ok) {
-      mark_admin_required(false, "", false);
-      return true;
-    }
-    if (st == 401 || st == 403) {
-      std::string detail = parse_error_detail(response_body);
-      if (detail.empty()) {
-        detail = "Bambuddy admin login required";
-        response_body = "{\"detail\":" + json_string(detail) + "}";
-      }
-      mark_admin_required(true, detail, false);
-    }
-    return false;
-  }
-
-  for (int attempt = 0; attempt < 2; attempt++) {
-    if (admin_token_.empty()) {
-      std::string token, err;
-      int lst = 0;
-      if (!admin_login_internal(admin_username_, admin_password_, token, err, &lst)) {
-        if (status_out != nullptr) *status_out = lst > 0 ? lst : 401;
-        response_body = "{\"detail\":" + json_string(err) + "}";
-        mark_admin_required(true, err, false);
-        return false;
-      }
-      admin_token_ = token;
-      admin_token_ms_ = millis();
-      mark_admin_required(false, "", true);
-    }
-    int st = 0;
-    bool ok = http_request(method, backend_url_for("/api/v1", path), json_body, response_body,
-                           timeout_ms, false, false, &st, admin_token_);
-    if (status_out != nullptr) *status_out = st;
-    if (ok) {
-      mark_admin_required(false, "", true);
-      return true;
-    }
-    if (st == 401 && attempt == 0) {
-      admin_token_.clear();
-      continue;  // token expired: log in again once
-    }
-    if (st == 401 || st == 403) {
-      mark_admin_required(true, parse_error_detail(response_body), !admin_token_.empty());
-    }
-    return false;
-  }
-  return false;
-}
-
-void BambuddyAPIComponent::api_start_printer_discovery() {
-  printer_discovery_mode_ = PrinterDiscoveryMode::NONE;
-  printer_discovery_started_ms_ = 0;
-  printer_discovery_last_poll_ms_ = 0;
-  printer_discovery_subnet_.clear();
-
-  std::string resp;
-  int status = 0;
-  bool is_docker = false;
-  std::string subnet;
-  if (http_admin_request(HTTP_METHOD_GET, "/discovery/info", "", resp, 8000, &status)) {
-    is_docker = parse_json_bool(resp, "is_docker", false);
-    // First subnet string from {"subnets":["192.168.1.0/24", ...], ...}
-    size_t k = resp.find("\"subnets\"");
-    if (k != std::string::npos) {
-      size_t b = resp.find('[', k);
-      if (b != std::string::npos) {
-        size_t q = resp.find('"', b);
-        if (q != std::string::npos) {
-          size_t e = resp.find('"', q + 1);
-          if (e != std::string::npos && e > q + 1) subnet = resp.substr(q + 1, e - q - 1);
-        }
-      }
-    }
-  } else if (status == 401 || status == 403) {
-    std::string detail = parse_error_detail(resp);
-    finish_printer_discovery(false, "Druckersuche konnte nicht gestartet werden" +
-                                     (detail.empty() ? "" : ": " + detail));
-    return;
-  }
-
-  uint32_t now = millis();
-  if (is_docker && !subnet.empty()) {
-    std::string body = "{\"subnet\":" + json_string(subnet) + ",\"timeout\":1.0}";
-    if (http_admin_request(HTTP_METHOD_POST, "/discovery/scan", body, resp, 10000, &status)) {
-      printer_discovery_mode_ = PrinterDiscoveryMode::SUBNET;
-      printer_discovery_subnet_ = subnet;
-      printer_discovery_started_ms_ = now;
-      lock_state();
-      display_state_.printer_discovery_running = true;
-      display_state_.printer_discovery_done = false;
-      display_state_.printer_discovery_message = "Suche im Subnetz " + subnet + "...";
-      display_state_.printer_discovery_generation++;
-      unlock_state();
-      return;
-    }
-    if (status == 401 || status == 403) {
-      std::string detail = parse_error_detail(resp);
-      finish_printer_discovery(false, "Druckersuche konnte nicht gestartet werden" +
-                                       (detail.empty() ? "" : ": " + detail));
-      return;
-    }
-  }
-  if (http_admin_request(HTTP_METHOD_POST, "/discovery/start?duration=10", "", resp, 10000, &status)) {
-    printer_discovery_mode_ = PrinterDiscoveryMode::SSDP;
-    printer_discovery_started_ms_ = now;
-    lock_state();
-    display_state_.printer_discovery_running = true;
-    display_state_.printer_discovery_done = false;
-    display_state_.printer_discovery_message = "Suche per SSDP...";
-    display_state_.printer_discovery_generation++;
-    unlock_state();
-    return;
-  }
-  std::string detail = parse_error_detail(resp);
-  finish_printer_discovery(false, "Druckersuche konnte nicht gestartet werden" +
-                                   (detail.empty() ? "" : ": " + detail));
-}
-
-void BambuddyAPIComponent::service_printer_discovery(uint32_t now) {
-  if (printer_discovery_mode_ == PrinterDiscoveryMode::NONE) return;
-  uint32_t elapsed = now - printer_discovery_started_ms_;
-  if (elapsed > 45000) {
-    std::string resp;
-    if (printer_discovery_mode_ == PrinterDiscoveryMode::SSDP)
-      http_admin_request(HTTP_METHOD_POST, "/discovery/stop", "", resp, 5000);
-    else
-      http_admin_request(HTTP_METHOD_POST, "/discovery/scan/stop", "", resp, 5000);
-    printer_discovery_mode_ = PrinterDiscoveryMode::NONE;
-    finish_printer_discovery(false, "Zeitüberschreitung bei der Druckersuche");
-    return;
-  }
-  if (now - printer_discovery_last_poll_ms_ < 800) return;
-  printer_discovery_last_poll_ms_ = now;
-
-  std::string resp, printers_resp;
-  int st = 0;
-  bool done = false;
-  if (printer_discovery_mode_ == PrinterDiscoveryMode::SSDP) {
-    if (http_admin_request(HTTP_METHOD_GET, "/discovery/printers", "", printers_resp, 8000, &st)) {
-      update_discovered_printers(printers_resp);
-    } else if (st == 401 || st == 403) {
-      std::string detail = parse_error_detail(printers_resp);
-      printer_discovery_mode_ = PrinterDiscoveryMode::NONE;
-      finish_printer_discovery(false, "Druckersuche fehlgeschlagen" +
-                                       (detail.empty() ? "" : ": " + detail));
-      return;
-    }
-    if (elapsed >= 10000) {
-      http_admin_request(HTTP_METHOD_POST, "/discovery/stop", "", resp, 5000);
-      done = true;
-    }
-  } else {
-    if (http_admin_request(HTTP_METHOD_GET, "/discovery/scan/status", "", resp, 8000, &st)) {
-      bool running = parse_json_bool(resp, "running", false);
-      if (http_admin_request(HTTP_METHOD_GET, "/discovery/printers", "", printers_resp, 8000, &st))
-        update_discovered_printers(printers_resp);
-      else if (st == 401 || st == 403) {
-        std::string detail = parse_error_detail(printers_resp);
-        printer_discovery_mode_ = PrinterDiscoveryMode::NONE;
-        finish_printer_discovery(false, "Druckersuche fehlgeschlagen" +
-                                         (detail.empty() ? "" : ": " + detail));
-        return;
-      }
-      if (!running && elapsed >= 1200) done = true;
-    } else if (st == 401 || st == 403) {
-      std::string detail = parse_error_detail(resp);
-      printer_discovery_mode_ = PrinterDiscoveryMode::NONE;
-      finish_printer_discovery(false, "Druckersuche fehlgeschlagen" +
-                                       (detail.empty() ? "" : ": " + detail));
-      return;
-    } else if (elapsed > 15000) {
-      done = true;
-    }
-  }
-  if (!done) return;
-  if (http_admin_request(HTTP_METHOD_GET, "/discovery/printers", "", printers_resp, 8000, &st))
-    update_discovered_printers(printers_resp);
-  size_t count = 0;
-  lock_state();
-  count = display_state_.discovered_printers.size();
-  unlock_state();
-  printer_discovery_mode_ = PrinterDiscoveryMode::NONE;
-  if (count > 0)
-    finish_printer_discovery(true, std::to_string(count) + " Drucker gefunden");
-  else
-    finish_printer_discovery(true, "Keine Drucker gefunden");
-}
-
-void BambuddyAPIComponent::request_admin_login(const std::string &username,
-                                               const std::string &password) {
-  if (username.empty() || password.empty()) {
-    lock_state();
-    display_state_.printer_admin_required = true;
-    display_state_.printer_admin_authenticated = false;
-    display_state_.printer_admin_message = "Bambuddy-Benutzername und Passwort angeben";
-    display_state_.printer_admin_generation++;
-    unlock_state();
-    set_status("Bambuddy-Benutzername und Passwort angeben");
-    return;
-  }
-  set_status("Bambuddy-Anmeldung...");
-  HttpJob job;
-  job.kind = HttpJob::ADMIN_LOGIN;
-  job.s1 = username;
-  job.s2 = password;
-  if (!enqueue_job(job)) {
-    lock_state();
-    display_state_.printer_admin_required = true;
-    display_state_.printer_admin_authenticated = false;
-    display_state_.printer_admin_message = "Auftragsspeicher voll";
-    display_state_.printer_admin_generation++;
-    unlock_state();
-    set_status("Auftragsspeicher voll");
-  }
-}
-
-void BambuddyAPIComponent::request_add_printer(const std::string &name, const std::string &ip_address,
-                                                const std::string &serial_number, const std::string &access_code,
-                                                const std::string &model) {
-  if (name.empty() || ip_address.empty() || serial_number.empty() || access_code.empty()) {
-    set_printer_manage_result(false, "Name, IP, Seriennummer und Zugangscode angeben");
-    return;
-  }
-  set_status("Drucker wird angelegt...");
-  HttpJob job;
-  job.kind = HttpJob::ADD_PRINTER;
-  job.s1 = name;
-  job.s2 = ip_address;
-  job.s3 = serial_number;
-  job.s4 = access_code;
-  job.s5 = model;
-  if (!enqueue_job(job))
-    set_printer_manage_result(false, "Auftragsspeicher voll");
-}
-
-void BambuddyAPIComponent::request_delete_printer(const std::string &id, bool delete_archives) {
-  if (id.empty()) {
-    set_printer_manage_result(false, "Kein Drucker ausgewählt");
-    return;
-  }
-  set_status("Drucker wird gelöscht...");
-  HttpJob job;
-  job.kind = HttpJob::DELETE_PRINTER;
-  job.s1 = id;
-  job.b1 = delete_archives;
-  if (!enqueue_job(job))
-    set_printer_manage_result(false, "Auftragsspeicher voll");
-}
-
-void BambuddyAPIComponent::api_add_printer(const std::string &name, const std::string &ip_address,
-                                           const std::string &serial_number, const std::string &access_code,
-                                           const std::string &model) {
-  std::string body = "{\"name\":" + json_string(name) +
-                     ",\"serial_number\":" + json_string(serial_number) +
-                     ",\"ip_address\":" + json_string(ip_address) +
-                     ",\"access_code\":" + json_string(access_code);
-  if (!model.empty()) body += ",\"model\":" + json_string(model);
-  body += "}";
-  std::string resp;
-  int status = 0;
-  bool ok = http_admin_request(HTTP_METHOD_POST, "/printers/", body, resp, 20000, &status);
-  if (!ok) {
-    std::string msg = "Drucker konnte nicht angelegt werden";
-    std::string detail = parse_error_detail(resp);
-    if (!detail.empty()) msg += ": " + detail;
-    else if (status > 0) msg += " (HTTP " + std::to_string(status) + ")";
-    else msg += " (keine Verbindung)";
-    ESP_LOGW(TAG, "api_add_printer failed: %s", msg.c_str());
-    set_printer_manage_result(false, msg);
-    return;
-  }
-  int id_int = parse_json_int(resp, "id", 0);
-  std::string new_id = id_int > 0 ? std::to_string(id_int) : "";
-  ESP_LOGI(TAG, "Printer added (id=%s)", new_id.c_str());
-  api_get_printers();
-  if (!new_id.empty()) select_printer_by_id(new_id);
-  set_printer_manage_result(true, "Drucker hinzugefügt");
-}
-
-void BambuddyAPIComponent::api_delete_printer(const std::string &id, bool delete_archives) {
-  std::string path = "/printers/" + id + "?delete_archives=" + (delete_archives ? "true" : "false");
-  std::string resp;
-  int status = 0;
-  bool ok = http_admin_request(HTTP_METHOD_DELETE, path, "", resp, 15000, &status);
-  if (!ok) {
-    std::string msg = "Drucker konnte nicht gelöscht werden";
-    std::string detail = parse_error_detail(resp);
-    if (!detail.empty()) msg += ": " + detail;
-    else if (status > 0) msg += " (HTTP " + std::to_string(status) + ")";
-    else msg += " (keine Verbindung)";
-    ESP_LOGW(TAG, "api_delete_printer failed: %s", msg.c_str());
-    set_printer_manage_result(false, msg);
-    return;
-  }
-  ESP_LOGI(TAG, "Printer %s deleted", id.c_str());
-  api_get_printers();
-  set_printer_manage_result(true, "Drucker gelöscht");
 }
 
 void BambuddyAPIComponent::api_get_printers() {
@@ -4300,21 +3881,6 @@ void BambuddyAPIComponent::parse_printer_list(const std::string &json,
   }
 }
 
-void BambuddyAPIComponent::parse_discovered_printers(
-    const std::string &json, std::vector<DiscoveredPrinter> &out) {
-  out.clear();
-  for (const auto &obj : json_array_objects(json)) {
-    DiscoveredPrinter p;
-    p.serial = parse_json_string(obj, "serial");
-    p.name = parse_json_string(obj, "name");
-    p.ip_address = parse_json_string(obj, "ip_address");
-    p.model = parse_json_string(obj, "model");
-    if (p.ip_address.empty() && p.serial.empty() && p.name.empty()) continue;
-    if (p.name.empty()) p.name = !p.model.empty() ? p.model : (!p.serial.empty() ? p.serial : p.ip_address);
-    out.push_back(p);
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Satellite push — satellite → console
 // ---------------------------------------------------------------------------
@@ -5005,8 +4571,8 @@ static const char *NVS_NS      = "spoolbuddy";
 static const char *NVS_TARE    = "tare_f";      // float bits (u32); old "tare_offset" (i32) abandoned
 static const char *NVS_CAL     = "cal_factor";
 static const char *NVS_OT3D_V2 = "ot3d_v2";     // u8: 1 = Bambuddy sends OpenTag3D v2
-static const char *NVS_ADM_USER = "adm_user";   // Bambuddy admin username (printer management)
-static const char *NVS_ADM_PASS = "adm_pass";   // Bambuddy admin password
+static const char *NVS_BACKEND_URL = "backend_url";  // persists across OTA
+static const char *NVS_API_KEY     = "api_key";      // persists across OTA
 
 void BambuddyAPIComponent::load_ot3d_v2_nvs() {
   nvs_handle_t h;
@@ -5034,7 +4600,33 @@ void BambuddyAPIComponent::save_ot3d_v2_nvs() {
   nvs_close(h);
 }
 
-void BambuddyAPIComponent::load_admin_credentials_nvs() {
+bool BambuddyAPIComponent::configure_backend(const std::string &url, const std::string &api_key,
+                                             std::string &error) {
+  if (url.empty()) {
+    error = "Bitte eine Bambuddy-URL angeben.";
+    return false;
+  }
+  if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {
+    error = "Die Bambuddy-URL muss mit http:// oder https:// beginnen.";
+    return false;
+  }
+  if (url.size() > 240) {
+    error = "Die Bambuddy-URL ist zu lang.";
+    return false;
+  }
+  if (api_key.size() > 240) {
+    error = "Der API-Key ist zu lang.";
+    return false;
+  }
+  std::string clean_url = url;
+  while (clean_url.size() > 1 && clean_url.back() == '/') clean_url.pop_back();
+  pending_backend_url_ = clean_url;
+  pending_backend_api_key_ = api_key;
+  backend_reconfig_pending_ = true;
+  return true;
+}
+
+void BambuddyAPIComponent::load_backend_config_nvs() {
   nvs_handle_t h;
   if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) return;
   auto read_str = [&](const char *key) -> std::string {
@@ -5045,35 +4637,50 @@ void BambuddyAPIComponent::load_admin_credentials_nvs() {
     if (!v.empty() && v.back() == '\0') v.pop_back();
     return v;
   };
-  admin_username_ = read_str(NVS_ADM_USER);
-  admin_password_ = read_str(NVS_ADM_PASS);
+  std::string url = read_str(NVS_BACKEND_URL);
+  std::string key = read_str(NVS_API_KEY);
   nvs_close(h);
-  if (admin_has_credentials()) {
-    display_state_.printer_admin_configured = true;
-    display_state_.printer_admin_username = admin_username_;
-    ESP_LOGI(TAG, "Bambuddy admin credentials loaded from NVS");
+  if (!url.empty() && url != PLACEHOLDER_BACKEND_URL) {
+    backend_url_ = url;
+    ESP_LOGI(TAG, "Bambuddy backend URL restored from NVS");
+  }
+  if (!key.empty() && key != PLACEHOLDER_API_KEY) {
+    api_key_ = key;
+    ESP_LOGI(TAG, "Bambuddy API key restored from NVS");
   }
 }
 
-void BambuddyAPIComponent::save_admin_credentials_nvs() {
-  if (!admin_nvs_dirty_.exchange(false)) return;
-  std::string user, pass;
+void BambuddyAPIComponent::save_backend_config_nvs() {
+  if (!backend_nvs_dirty_.exchange(false)) return;
+  std::string url, key;
   lock_state();
-  user = admin_username_;
-  pass = admin_password_;
+  url = backend_url_;
+  key = api_key_;
   unlock_state();
-  if (user.empty() || pass.empty()) return;
-  nvs_handle_t h;
-  esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
-  if (err != ESP_OK) {
-    ESP_LOGW(TAG, "NVS open failed saving admin credentials: %s", esp_err_to_name(err));
+  if (url.empty() || url == PLACEHOLDER_BACKEND_URL || key == PLACEHOLDER_API_KEY) {
     return;
   }
-  nvs_set_str(h, NVS_ADM_USER, user.c_str());
-  nvs_set_str(h, NVS_ADM_PASS, pass.c_str());
+  nvs_handle_t h;
+  if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
+  auto read_str = [&](const char *key_name) -> std::string {
+    size_t len = 0;
+    if (nvs_get_str(h, key_name, nullptr, &len) != ESP_OK || len <= 1) return "";
+    std::string v(len, '\0');
+    if (nvs_get_str(h, key_name, &v[0], &len) != ESP_OK) return "";
+    if (!v.empty() && v.back() == '\0') v.pop_back();
+    return v;
+  };
+  const bool changed = read_str(NVS_BACKEND_URL) != url ||
+                       (!key.empty() && read_str(NVS_API_KEY) != key);
+  if (!changed) {
+    nvs_close(h);
+    return;
+  }
+  nvs_set_str(h, NVS_BACKEND_URL, url.c_str());
+  if (!key.empty()) nvs_set_str(h, NVS_API_KEY, key.c_str());
   nvs_commit(h);
   nvs_close(h);
-  ESP_LOGI(TAG, "Bambuddy admin credentials saved to NVS");
+  ESP_LOGI(TAG, "Bambuddy connection settings saved to NVS");
 }
 
 void BambuddyAPIComponent::load_calibration_nvs() {

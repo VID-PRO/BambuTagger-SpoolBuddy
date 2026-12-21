@@ -139,20 +139,8 @@ export class MockBackend implements Backend {
     { id: 'p1', name: 'X1 Carbon', online: true, serial_number: '00M09A000000001', ip_address: '192.168.1.50', model: 'X1 Carbon' },
   ];
   private selectedPrinterId = 'p1';
-  private discoveredPrinters: StatusResponse['printer_discovery']['printers'] = [];
-  private discoveryRunning = false;
-  private discoveryDone = false;
-  private discoveryMessage = '';
-  private discoveryGeneration = 0;
-  private manageMessage = '';
-  private manageOk = false;
-  private manageGeneration = 0;
-  private adminConfigured = true;
-  private adminRequired = false;
-  private adminAuthenticated = true;
-  private adminMessage = '';
-  private adminUsername = 'admin';
-  private adminGeneration = 0;
+  private backendUrl = 'http://192.168.1.100:8000';
+  private apiKeySet = true;
   private printer = {
     connected: true,
     nozzle_temp: 219.4,
@@ -304,22 +292,8 @@ export class MockBackend implements Backend {
       selected_printer_id: this.selectedPrinterId,
       printer_connected: this.printer.connected && Boolean(this.printers.find((p) => p.id === this.selectedPrinterId)),
       printers: this.printers.map((p) => ({ ...p })),
-      printer_discovery: {
-        running: this.discoveryRunning,
-        done: this.discoveryDone,
-        message: this.discoveryMessage,
-        generation: this.discoveryGeneration,
-        printers: this.discoveredPrinters.map((p) => ({ ...p })),
-      },
-      printer_manage_message: this.manageMessage,
-      printer_manage_ok: this.manageOk,
-      printer_manage_generation: this.manageGeneration,
-      printer_admin_configured: this.adminConfigured,
-      printer_admin_required: this.adminRequired,
-      printer_admin_authenticated: this.adminAuthenticated,
-      printer_admin_message: this.adminMessage,
-      printer_admin_username: this.adminUsername,
-      printer_admin_generation: this.adminGeneration,
+      backend_url: this.backendUrl,
+      backend_api_key_set: this.apiKeySet,
       printer: { ...this.printer },
       ams_units: this.amsUnits.map((u) => ({ ...u, trays: u.trays.map((t) => ({ ...t })) })),
       storage_locations: this.locations.map((l) => ({ ...l })),
@@ -377,66 +351,15 @@ export class MockBackend implements Backend {
         }
         break;
       }
-      case '/api/actions/bambuddy-login': {
-        const username = str('username').trim();
-        const password = str('password');
-        if (!username || !password) return { ok: false, error: 'Bitte Bambuddy-Benutzername und Passwort angeben.' };
-        this.adminConfigured = true;
-        this.adminRequired = false;
-        this.adminAuthenticated = true;
-        this.adminUsername = username;
-        this.adminMessage = 'Admin bei Bambuddy angemeldet';
-        this.adminGeneration++;
-        this.statusMessage = this.adminMessage;
-        break;
-      }
-      case '/api/actions/discover-printers':
-        this.discoveredPrinters = [
-          { serial: '00M09A000000002', name: 'X1C Werkstatt', ip_address: '192.168.1.51', model: 'X1 Carbon' },
-          { serial: '01P09A000000003', name: 'P1S Büro', ip_address: '192.168.1.52', model: 'P1S' },
-          { serial: '', name: 'A1 mini', ip_address: '192.168.1.53', model: 'A1 mini' },
-        ];
-        this.discoveryRunning = false;
-        this.discoveryDone = true;
-        this.discoveryMessage = '3 Drucker gefunden';
-        this.discoveryGeneration++;
-        break;
-      case '/api/actions/add-printer': {
-        const name = str('name') || str('model') || `Printer ${str('serial_number')}`;
-        const ip = str('ip_address');
-        const serial = str('serial_number').toUpperCase();
-        const code = str('access_code');
-        if (!ip || !serial || !code) return { ok: false, error: 'Bitte IP-Adresse, Seriennummer und Zugangscode angeben.' };
-        if (this.printers.some((p) => (p.serial_number || '').toUpperCase() === serial)) {
-          this.manageOk = false;
-          this.manageMessage = 'Drucker mit dieser Seriennummer existiert bereits';
-          this.manageGeneration++;
-          return { ok: false, error: this.manageMessage };
+      case '/api/actions/backend-config': {
+        const url = str('backend_url').trim();
+        if (!/^https?:\/\//i.test(url)) {
+          return { ok: false, error: 'Die Bambuddy-URL muss mit http:// oder https:// beginnen.' };
         }
-        const id = `p${Math.max(0, ...this.printers.map((p) => Number(p.id.replace(/\D/g, '')) || 0)) + 1}`;
-        this.printers.push({ id, name, online: true, serial_number: serial, ip_address: ip, model: str('model') });
-        this.selectedPrinterId = id;
-        this.manageOk = true;
-        this.manageMessage = 'Drucker hinzugefügt';
-        this.manageGeneration++;
-        this.statusMessage = this.manageMessage;
-        break;
-      }
-      case '/api/actions/delete-printer': {
-        const id = str('printer_id');
-        const before = this.printers.length;
-        this.printers = this.printers.filter((p) => p.id !== id);
-        if (this.printers.length === before) {
-          this.manageOk = false;
-          this.manageMessage = 'Drucker nicht gefunden';
-          this.manageGeneration++;
-          return { ok: false, error: this.manageMessage };
-        }
-        if (this.selectedPrinterId === id) this.selectedPrinterId = this.printers[0]?.id || '';
-        this.manageOk = true;
-        this.manageMessage = 'Drucker gelöscht';
-        this.manageGeneration++;
-        this.statusMessage = this.manageMessage;
+        this.backendUrl = url.replace(/\/+$/, '');
+        if (str('api_key').trim()) this.apiKeySet = true;
+        this.backendState = 'registered';
+        this.statusMessage = 'Bambuddy-Verbindung gespeichert';
         break;
       }
       case '/api/actions/dismiss-spool':

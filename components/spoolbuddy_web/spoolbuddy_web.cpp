@@ -15,6 +15,7 @@
 #include <esp_netif.h>
 #include <esp_ota_ops.h>
 #include <esp_system.h>
+#include <nvs.h>
 
 #include "esphome/core/alloc_helpers.h"
 #include "esphome/core/application.h"
@@ -28,11 +29,83 @@
 #include "../label_printer/label_printer.h"
 #endif
 #include "web_assets.h"
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 namespace esphome {
 namespace spoolbuddy_web {
 
 static const char *const TAG = "spoolbuddy_web";
+
+// WiFi credentials persisted independently of ESPHome's config-hash-keyed
+// preferences. A GitHub release binary is built with secrets.yaml.example
+// (placeholder SSID/password) and a different ESPHome version, so its WiFi
+// preferences are not found. Keeping a copy in our stable NVS namespace lets
+// the release build restore the device's real WiFi after an OTA reboot.
+static const char *const NVS_WIFI_NS = "spoolbuddy";
+static const char *const NVS_WIFI_SSID = "wifi_ssid";
+static const char *const NVS_WIFI_PASS = "wifi_pass";
+static const char *const WIFI_PLACEHOLDER_SSID = "YourWiFiSSID";
+
+static bool nvs_read_string_(nvs_handle_t h, const char *key, std::string &out) {
+  out.clear();
+  size_t len = 0;
+  if (nvs_get_str(h, key, nullptr, &len) != ESP_OK || len <= 1) return false;
+  std::string v(len, '\0');
+  if (nvs_get_str(h, key, &v[0], &len) != ESP_OK) return false;
+  if (!v.empty() && v.back() == '\0') v.pop_back();
+  out = std::move(v);
+  return true;
+}
+
+static void wifi_credentials_save_nvs_(const std::string &ssid, const std::string &password) {
+  if (ssid.empty() || ssid == WIFI_PLACEHOLDER_SSID) return;
+  nvs_handle_t h;
+  if (nvs_open(NVS_WIFI_NS, NVS_READWRITE, &h) != ESP_OK) return;
+  std::string old_ssid, old_pass;
+  const bool same = nvs_read_string_(h, NVS_WIFI_SSID, old_ssid) &&
+                    nvs_read_string_(h, NVS_WIFI_PASS, old_pass) &&
+                    old_ssid == ssid && old_pass == password;
+  if (!same) {
+    nvs_set_str(h, NVS_WIFI_SSID, ssid.c_str());
+    nvs_set_str(h, NVS_WIFI_PASS, password.c_str());
+    nvs_commit(h);
+    ESP_LOGI(TAG, "WiFi credentials saved to NVS for OTA fallback");
+  }
+  nvs_close(h);
+}
+
+static void sync_wifi_credentials_nvs_() {
+  if (wifi::global_wifi_component == nullptr) return;
+  const wifi::WiFiAP current = wifi::global_wifi_component->get_sta();
+  const std::string cur_ssid(current.get_ssid().c_str(), current.get_ssid().size());
+  const std::string cur_pass(current.get_password().c_str(), current.get_password().size());
+
+  std::string stored_ssid, stored_pass;
+  bool have_stored = false;
+  nvs_handle_t h;
+  if (nvs_open(NVS_WIFI_NS, NVS_READONLY, &h) == ESP_OK) {
+    std::string s, p;
+    if (nvs_read_string_(h, NVS_WIFI_SSID, s) && !s.empty() && s != WIFI_PLACEHOLDER_SSID) {
+      stored_ssid = s;
+      nvs_read_string_(h, NVS_WIFI_PASS, stored_pass);
+      have_stored = true;
+    }
+    nvs_close(h);
+  }
+
+  if (cur_ssid.empty() || cur_ssid == WIFI_PLACEHOLDER_SSID) {
+    if (have_stored) {
+      ESP_LOGI(TAG, "Restoring WiFi credentials from NVS (%s)", stored_ssid.c_str());
+      wifi::global_wifi_component->save_wifi_sta(stored_ssid.c_str(), stored_pass.c_str());
+    }
+    return;
+  }
+  // This build has real compiled/saved credentials; keep the OTA copy in sync.
+  if (!have_stored || stored_ssid != cur_ssid || stored_pass != cur_pass) {
+    wifi_credentials_save_nvs_(cur_ssid, cur_pass);
+  }
+}
 
 // ── tiny JSON helpers ───────────────────────────────────────────────────────
 
@@ -427,30 +500,113 @@ static bool ota_http_get_text(const char *url, std::string &out) {
   return ok;
 }
 
+struct OtaHttpContext {
+  std::string location;
+};
+
+static bool ota_header_is(const char *key, const char *want) {
+  if (key == nullptr) return false;
+  size_t i = 0;
+  for (; want[i] != '\0'; i++) {
+    if (key[i] == '\0' || tolower((unsigned char) key[i]) != want[i]) return false;
+  }
+  return key[i] == '\0';
+}
+
+static esp_err_t ota_http_event_handler(esp_http_client_event_t *evt) {
+  auto *ctx = static_cast<OtaHttpContext *>(evt->user_data);
+  if (ctx != nullptr && evt->event_id == HTTP_EVENT_ON_HEADER &&
+      ota_header_is(evt->header_key, "location")) {
+    ctx->location = evt->header_value != nullptr ? evt->header_value : "";
+  }
+  return ESP_OK;
+}
+
+static std::string ota_resolve_url(const std::string &base, const std::string &loc) {
+  if (loc.rfind("http://", 0) == 0 || loc.rfind("https://", 0) == 0) return loc;
+  size_t scheme = base.find("://");
+  if (scheme == std::string::npos) return loc;
+  size_t host_end = base.find('/', scheme + 3);
+  std::string origin = host_end == std::string::npos ? base : base.substr(0, host_end);
+  if (!loc.empty() && loc[0] == '/') return origin + loc;
+  return origin + "/" + loc;
+}
+
 static bool ota_http_download(const std::string &url, std::string &errOut, size_t &writtenOut) {
-  esp_http_client_config_t cfg = {};
-  cfg.url = url.c_str();
-  cfg.timeout_ms = 30000;
-  cfg.buffer_size = 2048;
-  cfg.max_redirection_count = 5;
-  cfg.crt_bundle_attach = esp_crt_bundle_attach;
-  cfg.skip_cert_common_name_check = true;
-  esp_http_client_handle_t c = esp_http_client_init(&cfg);
-  if (c == nullptr) { errOut = "HTTP-Client konnte nicht erstellt werden"; return false; }
-  esp_http_client_set_header(c, "User-Agent", "BambuTagger-SpoolBuddy");
-  if (esp_http_client_open(c, 0) != ESP_OK) {
-    esp_http_client_cleanup(c);
-    errOut = "Download-Verbindung fehlgeschlagen";
+  // GitHub release asset URLs answer 302 to a signed objects.githubusercontent.com
+  // URL. esp_http_client_open() does not follow redirects itself, so follow
+  // Location hops manually (same scheme/cert settings for the target).
+  std::string current_url = url;
+  esp_http_client_handle_t c = nullptr;
+  bool got_file = false;
+  for (int hop = 0; hop < 6; hop++) {
+    OtaHttpContext ctx;
+    esp_http_client_config_t cfg = {};
+    cfg.url = current_url.c_str();
+    cfg.timeout_ms = 30000;
+    cfg.buffer_size = 2048;
+    // GitHub's signed redirect URL is long; the default 512-byte TX buffer
+    // fails with "Out of buffer" while building the request line.
+    cfg.buffer_size_tx = 4096;
+    cfg.max_redirection_count = 0;
+    cfg.disable_auto_redirect = true;
+    cfg.crt_bundle_attach = esp_crt_bundle_attach;
+    cfg.skip_cert_common_name_check = true;
+    cfg.event_handler = ota_http_event_handler;
+    cfg.user_data = &ctx;
+    c = esp_http_client_init(&cfg);
+    if (c == nullptr) { errOut = "HTTP-Client konnte nicht erstellt werden"; return false; }
+    esp_http_client_set_header(c, "User-Agent", "BambuTagger-SpoolBuddy");
+    if (esp_http_client_open(c, 0) != ESP_OK) {
+      esp_http_client_cleanup(c);
+      errOut = "Download-Verbindung fehlgeschlagen";
+      return false;
+    }
+    esp_http_client_fetch_headers(c);
+    int status = esp_http_client_get_status_code(c);
+    bool redirect = (status == 301 || status == 302 || status == 303 ||
+                     status == 307 || status == 308);
+    if (redirect) {
+      if (ctx.location.empty()) {
+        esp_http_client_close(c);
+        esp_http_client_cleanup(c);
+        errOut = "Download-Weiterleitung ohne Ziel";
+        return false;
+      }
+      if (hop == 5) {
+        esp_http_client_close(c);
+        esp_http_client_cleanup(c);
+        errOut = "Zu viele Download-Weiterleitungen";
+        return false;
+      }
+      ESP_LOGI(TAG, "OTA download redirect %d -> %s", status, ctx.location.c_str());
+      current_url = ota_resolve_url(current_url, ctx.location);
+      esp_http_client_close(c);
+      esp_http_client_cleanup(c);
+      c = nullptr;
+      continue;
+    }
+    if (status != 200) {
+      esp_http_client_close(c);
+      esp_http_client_cleanup(c);
+      errOut = "Download-Fehler (HTTP " + std::to_string(status) + ")";
+      return false;
+    }
+    got_file = true;
+    break;
+  }
+  if (!got_file || c == nullptr) {
+    if (c != nullptr) {
+      esp_http_client_close(c);
+      esp_http_client_cleanup(c);
+    }
+    errOut = "Zu viele Download-Weiterleitungen";
     return false;
   }
-  esp_http_client_fetch_headers(c);
-  int status = esp_http_client_get_status_code(c);
-  if (status != 200) {
-    esp_http_client_close(c);
-    esp_http_client_cleanup(c);
-    errOut = "Download-Fehler (HTTP " + std::to_string(status) + ")";
-    return false;
-  }
+  // ESPHome's own OTA backend marks the running image valid before starting a
+  // new update; without this a web update soon after boot fails with
+  // ESP_ERR_OTA_ROLLBACK_INVALID_STATE (safe mode confirms after 60 s).
+  esp_ota_mark_app_valid_cancel_rollback();
   const esp_partition_t *part = esp_ota_get_next_update_partition(nullptr);
   if (part == nullptr) {
     esp_http_client_close(c);
@@ -530,51 +686,105 @@ void SpoolBuddyWeb::handle_ota_check_() {
   this->response_body_ = o.done();
 }
 
-void SpoolBuddyWeb::handle_ota_github_() {
+struct OtaGithubResult {
+  SemaphoreHandle_t done{nullptr};
+  int code{500};
+  std::string body;
+  bool reboot{false};
+};
+
+struct OtaGithubTaskArg {
+  OtaGithubResult *result;
+};
+
+static void ota_github_task_(void *arg) {
+  auto *task_arg = static_cast<OtaGithubTaskArg *>(arg);
+  OtaGithubResult *res = task_arg->result;
+  delete task_arg;
+  const char *release_url =
+      "https://api.github.com/repos/VID-PRO/BambuTagger-SpoolBuddy/releases/latest";
   std::string cur = ota_current_version();
   std::string body;
-  if (!ota_http_get_text("https://api.github.com/repos/VID-PRO/BambuTagger-SpoolBuddy/releases/latest", body)) {
-    this->response_code_ = 502;
-    this->response_body_ = action_error("GitHub-Release konnte nicht abgefragt werden.");
+  if (!ota_http_get_text(release_url, body)) {
+    res->code = 502;
+    res->body = action_error("GitHub-Release konnte nicht abgefragt werden.");
+    goto done;
+  }
+  {
+    std::string tag, url;
+    int size = 0;
+    if (!ota_json_string(body, "tag_name", tag) || tag.empty()) {
+      res->code = 502;
+      res->body = action_error("Kein Release-Tag gefunden.");
+      goto done;
+    }
+    if (!ota_ver_newer(tag, cur)) {
+      res->code = 409;
+      res->body = action_error("Bereits aktuell.");
+      goto done;
+    }
+    if (!ota_find_release_asset(body, url, size)) {
+      res->code = 404;
+      res->body = action_error("Release enth\u00e4lt keine passende OTA-Firmware (" + ota_asset_name() + ").");
+      goto done;
+    }
+    ESP_LOGI(TAG, "OTA GitHub update start: %s -> %s", cur.c_str(), tag.c_str());
+    std::string err;
+    size_t written = 0;
+    if (!ota_http_download(url, err, written)) {
+      res->code = 500;
+      res->body = action_error(err.empty() ? "Update fehlgeschlagen" : err);
+      goto done;
+    }
+    Obj o;
+    o.boolean("ok", true);
+    o.boolean("reboot", true);
+    o.cstr("tag", tag.c_str());
+    o.num("size", static_cast<long long>(written));
+    res->code = 200;
+    res->body = o.done();
+    res->reboot = true;
+  }
+done:
+  xSemaphoreGive(res->done);
+  vTaskDelete(nullptr);
+}
+
+void SpoolBuddyWeb::handle_ota_github_request_(AsyncWebServerRequest *request) {
+  auto *result = new OtaGithubResult();
+  result->done = xSemaphoreCreateBinary();
+  if (result->done == nullptr) {
+    delete result;
+    this->send_json_(request, 500, action_error("OTA-Task konnte nicht erstellt werden"));
     return;
   }
-  std::string tag, url;
-  int size = 0;
-  if (!ota_json_string(body, "tag_name", tag) || tag.empty()) {
-    this->response_code_ = 502;
-    this->response_body_ = action_error("Kein Release-Tag gefunden.");
+  auto *arg = new OtaGithubTaskArg{result};
+  if (xTaskCreate(&ota_github_task_, "ota_github", 16384, arg, 5, nullptr) != pdPASS) {
+    delete arg;
+    vSemaphoreDelete(result->done);
+    delete result;
+    this->send_json_(request, 500, action_error("OTA-Task konnte nicht erstellt werden"));
     return;
   }
-  if (!ota_ver_newer(tag, cur)) {
-    this->response_code_ = 409;
-    this->response_body_ = action_error("Bereits aktuell.");
+  if (xSemaphoreTake(result->done, pdMS_TO_TICKS(180000)) != pdTRUE) {
+    // The worker still owns result; leave it alone rather than freeing it
+    // under a running download.
+    this->send_json_(request, 504, action_error("Zeit\u00fcberschreitung beim Update"));
     return;
   }
-  if (!ota_find_release_asset(body, url, size)) {
-    this->response_code_ = 404;
-    this->response_body_ = action_error("Release enthält keine passende OTA-Firmware (" + ota_asset_name() + ").");
-    return;
+  if (result->reboot) {
+    this->reboot_pending_ = true;
+    this->reboot_at_ms_ = millis() + 1500;
   }
-  ESP_LOGI(TAG, "OTA GitHub update start: %s -> %s", cur.c_str(), tag.c_str());
-  std::string err;
-  size_t written = 0;
-  if (!ota_http_download(url, err, written)) {
-    this->response_code_ = 500;
-    this->response_body_ = action_error(err.empty() ? "Update fehlgeschlagen" : err);
-    return;
-  }
-  Obj o;
-  o.boolean("ok", true);
-  o.boolean("reboot", true);
-  o.cstr("tag", tag.c_str());
-  o.num("size", static_cast<long long>(written));
-  this->response_code_ = 200;
-  this->response_body_ = o.done();
-  this->reboot_pending_ = true;
-  this->reboot_at_ms_ = millis() + 1500;
+  const int code = result->code;
+  std::string body = std::move(result->body);
+  vSemaphoreDelete(result->done);
+  delete result;
+  this->send_json_(request, code, body);
 }
 
 void SpoolBuddyWeb::setup() {
+  sync_wifi_credentials_nvs_();
   this->base_ = web_server_base::global_web_server_base;
   if (this->base_ == nullptr) {
     ESP_LOGE(TAG, "web_server_base not available - web UI disabled");
@@ -767,16 +977,22 @@ void SpoolBuddyWeb::handleRequest(AsyncWebServerRequest *request) {
     }
     return;
   }
-  if (path == "/api/ota/check" || path == "/api/ota/github") {
-    const bool valid = (path == "/api/ota/check" && request->method() == HTTP_GET) ||
-                       (path == "/api/ota/github" && request->method() == HTTP_POST);
-    if (!valid) {
+  if (path == "/api/ota/check") {
+    if (request->method() != HTTP_GET) {
       this->send_json_(request, 404, action_error("Unbekannter API-Endpunkt"));
       return;
     }
     // DNS/TLS needs the main loop's 16 KB stack; the httpd task has only
     // ~4.5 KB and overflowed/crashed on the GitHub release check.
-    this->handle_api_(request, path, "", path == "/api/ota/check" ? 30000 : 180000);
+    this->handle_api_(request, path, "", 30000);
+    return;
+  }
+  if (path == "/api/ota/github") {
+    if (request->method() != HTTP_POST) {
+      this->send_json_(request, 404, action_error("Unbekannter API-Endpunkt"));
+      return;
+    }
+    this->handle_ota_github_request_(request);
     return;
   }
   if (path.rfind("/api/", 0) == 0) {
@@ -807,8 +1023,6 @@ void SpoolBuddyWeb::process_pending_() {
     this->build_inventory_json_(this->response_body_);
   } else if (path == "/api/ota/check") {
     this->handle_ota_check_();
-  } else if (path == "/api/ota/github") {
-    this->handle_ota_github_();
   } else if (strncmp(uri, "/api/actions/", 13) == 0) {
     std::string error;
     if (this->handle_action_(path, body, error)) {
@@ -1023,24 +1237,6 @@ void SpoolBuddyWeb::build_status_json_(std::string &out) {
     printers.push_back(po.done());
   }
 
-  // printers discovered by Bambuddy's network search
-  std::vector<std::string> discovered;
-  discovered.reserve(s.discovered_printers.size());
-  for (const auto &p : s.discovered_printers) {
-    Obj po;
-    po.str("serial", p.serial);
-    po.str("name", p.name);
-    po.str("ip_address", p.ip_address);
-    po.str("model", p.model);
-    discovered.push_back(po.done());
-  }
-  Obj printer_discovery;
-  printer_discovery.boolean("running", s.printer_discovery_running);
-  printer_discovery.boolean("done", s.printer_discovery_done);
-  printer_discovery.str("message", s.printer_discovery_message);
-  printer_discovery.num("generation", s.printer_discovery_generation);
-  printer_discovery.raw("printers", arr(discovered));
-
   // AMS units
   std::vector<std::string> units;
   units.reserve(s.ams_units.size());
@@ -1151,16 +1347,8 @@ void SpoolBuddyWeb::build_status_json_(std::string &out) {
   root.str("selected_printer_id", s.selected_printer_id);
   root.boolean("printer_connected", s.printer_connected);
   root.raw("printers", arr(printers));
-  root.raw("printer_discovery", printer_discovery.done());
-  root.str("printer_manage_message", s.printer_manage_message);
-  root.boolean("printer_manage_ok", s.printer_manage_ok);
-  root.num("printer_manage_generation", s.printer_manage_generation);
-  root.boolean("printer_admin_configured", s.printer_admin_configured);
-  root.boolean("printer_admin_required", s.printer_admin_required);
-  root.boolean("printer_admin_authenticated", s.printer_admin_authenticated);
-  root.str("printer_admin_message", s.printer_admin_message);
-  root.str("printer_admin_username", s.printer_admin_username);
-  root.num("printer_admin_generation", s.printer_admin_generation);
+  root.str("backend_url", this->api_->get_backend_url());
+  root.boolean("backend_api_key_set", !this->api_->get_api_key().empty());
   root.raw("printer", printer.done());
   root.raw("ams_units", arr(units));
   root.raw("storage_locations", arr(locations));
@@ -1242,65 +1430,22 @@ bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &b
     error = "printer_id fehlt";
     return false;
   }
-  if (path == "/api/actions/bambuddy-login") {
-    std::string username, password;
-    json_get_string(body, "username", username);
-    json_get_string(body, "password", password);
+  if (path == "/api/actions/backend-config") {
+    std::string url, api_key;
+    if (!json_get_string(body, "backend_url", url) || url.empty()) {
+      error = "Bitte eine Bambuddy-URL angeben.";
+      return false;
+    }
+    json_get_string(body, "api_key", api_key);
     auto trim = [](std::string &v) {
       size_t a = 0, b = v.size();
       while (a < b && (v[a] == ' ' || v[a] == '\t' || v[a] == '\r' || v[a] == '\n')) a++;
       while (b > a && (v[b - 1] == ' ' || v[b - 1] == '\t' || v[b - 1] == '\r' || v[b - 1] == '\n')) b--;
       v = v.substr(a, b - a);
     };
-    trim(username);
-    if (username.empty() || password.empty()) {
-      error = "Bitte Bambuddy-Benutzername und Passwort angeben.";
-      return false;
-    }
-    this->api_->request_admin_login(username, password);
-    return true;
-  }
-  if (path == "/api/actions/discover-printers") {
-    this->api_->request_printer_discovery();
-    return true;
-  }
-  if (path == "/api/actions/add-printer") {
-    std::string name, ip_address, serial_number, access_code, model;
-    json_get_string(body, "name", name);
-    json_get_string(body, "ip_address", ip_address);
-    json_get_string(body, "serial_number", serial_number);
-    json_get_string(body, "access_code", access_code);
-    json_get_string(body, "model", model);
-    auto trim = [](std::string &v) {
-      size_t a = 0, b = v.size();
-      while (a < b && (v[a] == ' ' || v[a] == '\t' || v[a] == '\r' || v[a] == '\n')) a++;
-      while (b > a && (v[b - 1] == ' ' || v[b - 1] == '\t' || v[b - 1] == '\r' || v[b - 1] == '\n')) b--;
-      v = v.substr(a, b - a);
-    };
-    trim(name); trim(ip_address); trim(serial_number); trim(access_code); trim(model);
-    for (char &c : serial_number) if (c >= 'a' && c <= 'z') c = (char) (c - 'a' + 'A');
-    if (ip_address.empty() || serial_number.empty() || access_code.empty()) {
-      error = "Bitte IP-Adresse, Seriennummer und Zugangscode angeben.";
-      return false;
-    }
-    if (name.empty()) name = !model.empty() ? model : "Printer " + serial_number;
-    this->api_->request_add_printer(name, ip_address, serial_number, access_code, model);
-    return true;
-  }
-  if (path == "/api/actions/delete-printer") {
-    std::string id;
-    if (!json_get_string(body, "printer_id", id) || id.empty()) {
-      double num_id = 0;
-      if (json_get_number(body, "printer_id", num_id) && num_id > 0)
-        id = std::to_string(static_cast<int>(num_id));
-    }
-    if (id.empty()) {
-      error = "printer_id fehlt";
-      return false;
-    }
-    bool delete_archives = false;
-    json_get_bool(body, "delete_archives", delete_archives);
-    this->api_->request_delete_printer(id, delete_archives);
+    trim(url);
+    trim(api_key);
+    if (!this->api_->configure_backend(url, api_key, error)) return false;
     return true;
   }
   if (path == "/api/actions/dismiss-spool") {
@@ -1486,6 +1631,7 @@ bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &b
       return false;
     }
     wifi::global_wifi_component->save_wifi_sta(ssid.c_str(), password.c_str());
+    wifi_credentials_save_nvs_(ssid, password);
     return true;
   }
   if (path == "/api/actions/reboot" || path == "/api/system/reboot") {

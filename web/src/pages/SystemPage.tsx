@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CloudDownload, Cpu, Database, FileUp, HardDrive, RefreshCw, RotateCcw, Server, Tag } from 'lucide-react';
 import { PageHeader, PageLoading } from '../components/PageHeader';
-import { Badge, Button, Callout, Card, MetaRow, Modal, ProgressBar } from '../components/ui';
+import { Badge, Button, Callout, Card, MetaRow, Modal, ProgressBar, TextField } from '../components/ui';
 import { formatBytes, formatUptime } from '../lib/format';
 import { useSpoolBuddy } from '../lib/store';
 
@@ -16,6 +16,13 @@ export function SystemPage() {
   const [upPhase, setUpPhase] = useState<'idle' | 'uploading' | 'done' | 'error'>('idle');
   const [upPct, setUpPct] = useState(0);
   const [upError, setUpError] = useState<string | null>(null);
+  const [backendUrl, setBackendUrl] = useState('');
+  const [apiKey, setApiKey] = useState('');
+  const [backendSaving, setBackendSaving] = useState(false);
+
+  useEffect(() => {
+    if (s?.backend_url) setBackendUrl(s.backend_url);
+  }, [s?.backend_url]);
 
   if (!s) return <PageLoading />;
   const m = s.meta;
@@ -29,6 +36,20 @@ export function SystemPage() {
   const currentVer = rawVer ? (/^v/i.test(rawVer) ? rawVer : `v${rawVer}`) : '';
   const ghBusy = ghPhase === 'installing';
   const upBusy = upPhase === 'uploading';
+
+  const saveBackend = async () => {
+    const url = backendUrl.trim();
+    if (!/^https?:\/\//i.test(url)) {
+      k.toast('Die Bambuddy-URL muss mit http:// oder https:// beginnen.', 'error');
+      return;
+    }
+    setBackendSaving(true);
+    const payload: Record<string, string> = { backend_url: url };
+    if (apiKey.trim()) payload.api_key = apiKey.trim();
+    const ok = await k.act('/api/actions/backend-config', payload, 'Bambuddy-Verbindung gespeichert \u2013 Verbindung wird hergestellt');
+    if (ok) setApiKey('');
+    setBackendSaving(false);
+  };
 
   const checkGh = async () => {
     setGhError(null);
@@ -146,6 +167,40 @@ export function SystemPage() {
           </Button>
         }
       />
+
+      <Card
+        eyebrow="BAMBUDDY-VERBINDUNG"
+        title="Bambuddy-Backend"
+        subtitle="Adresse und API-Key des Bambuddy-Servers. Der SpoolBuddy verbindet sich ausschließlich mit Bambuddy; Drucker, AMS und Aufträge werden dort verwaltet."
+        action={<Badge tone={s.backend_state === 'registered' ? 'accent' : 'warning'} dot>{s.backend_state === 'registered' ? 'Verbunden' : s.backend_state}</Badge>}
+      >
+        <div className="sd-form-grid">
+          <TextField
+            label="Bambuddy-URL"
+            value={backendUrl}
+            onChange={(e) => setBackendUrl(e.target.value)}
+            placeholder="http://192.168.1.50:8000"
+            hint="Basisadresse des Bambuddy-Servers inklusive Port."
+          />
+          <TextField
+            label="API-Key"
+            type="password"
+            autoComplete="new-password"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder={s.backend_api_key_set ? 'API-Key gesetzt \u2013 leer lassen zum Behalten' : 'API-Key aus Bambuddy'}
+            hint="Wird auf dem Gerät gespeichert. Leer lassen, um den aktuellen Key zu behalten."
+          />
+        </div>
+        <div className="sd-printer-actions">
+          <Button icon={<Server size={16} />} loading={backendSaving} disabled={!backendUrl.trim() || backendSaving} onClick={() => void saveBackend()}>
+            Bambuddy-Verbindung speichern
+          </Button>
+        </div>
+        {s.status_message && s.backend_state !== 'registered' && (
+          <p className="field-hint">{s.status_message}</p>
+        )}
+      </Card>
 
       <div className="two-col">
         <Card eyebrow="SYSTEM" title="Gerät & Version" action={<Badge tone="accent">v{m.project_version || m.firmware}</Badge>}>

@@ -32,7 +32,9 @@ class SpoolBuddyWeb : public Component, public AsyncWebHandler {
   // Run on the main loop (the httpd task's 4.5 KB stack is too small for
   // DNS/TLS and crashed the device on the GitHub release check).
   void handle_ota_check_();
-  void handle_ota_github_();
+  // The download/flash work runs in a dedicated task: it must not block the
+  // main loop (task WDT) and needs more stack than the httpd task has.
+  void handle_ota_github_request_(AsyncWebServerRequest *request);
 
   // Runs on the main loop.
   void process_pending_();
