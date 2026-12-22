@@ -281,6 +281,11 @@ async def to_code(config):
         _require_certificate_bundle()
         # Consoles receive satellite pushes over httpd.
         include_builtin_idf_component("esp_http_server")
+        # The display's Settings > WiFi scan reads ESPHome's parsed scan
+        # results through the WiFi scan-results listener.
+        from esphome.components import wifi as _wifi
+
+        _wifi.request_wifi_scan_results_listener()
         # A local load cell keeps its tare/calibration in NVS.
         if scale[CONF_TYPE] == SCALE_TYPE_LOCAL:
             include_builtin_idf_component("nvs_flash")

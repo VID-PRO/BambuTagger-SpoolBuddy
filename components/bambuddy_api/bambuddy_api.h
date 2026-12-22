@@ -16,6 +16,9 @@
 #ifdef USE_BAMBUDDY_SCALE_SENSOR
 #include "esphome/components/sensor/sensor.h"
 #endif
+#ifdef USE_WIFI_SCAN_RESULTS_LISTENERS
+#include "esphome/components/wifi/wifi_component.h"
+#endif
 
 #ifdef USE_ESP32
 #include "freertos/FreeRTOS.h"
@@ -686,7 +689,11 @@ struct DisplayState {
  *   - Maintains a DisplayState struct that LVGL lambdas can query
  *   - Ignores the SSH key Bambuddy sends (ESPHome can't accept SSH)
  */
-class BambuddyAPIComponent : public Component {
+class BambuddyAPIComponent : public Component
+#ifdef USE_WIFI_SCAN_RESULTS_LISTENERS
+    , public wifi::WiFiScanResultsListener
+#endif
+{
  public:
   // ---- ESPHome lifecycle ----
   void setup() override;
@@ -797,6 +804,10 @@ class BambuddyAPIComponent : public Component {
   // Display Settings > WiFi: scan nearby access points (runs on the HTTP task
   // so the LVGL main loop stays responsive).
   void request_wifi_scan();
+#ifdef USE_WIFI_SCAN_RESULTS_LISTENERS
+  void on_wifi_scan_results(
+      const wifi::wifi_scan_vector_t<wifi::WiFiScanResult> &results) override;
+#endif
 
   // Called by the AMS slot detail modal to remove an inventory assignment for
   // a given slot.  Immediately zeroes the local spool_id for visual feedback
@@ -1709,6 +1720,7 @@ class BambuddyAPIComponent : public Component {
   std::string pending_backend_url_;
   std::string pending_backend_api_key_;
   std::atomic<bool> backend_reconfig_pending_{false};
+  uint32_t wifi_scan_started_ms_{0};
   std::string device_id_;
   std::string hostname_{"SpoolBuddy-ESP"};
   uint32_t heartbeat_interval_ms_{10000};

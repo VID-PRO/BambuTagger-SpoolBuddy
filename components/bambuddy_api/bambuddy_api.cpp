@@ -177,6 +177,11 @@ void BambuddyAPIComponent::setup() {
   start_ms_ = millis();
   memdiag::install();  // first, so it sees every failed allocation after it
   tag_write_.set_scale(satellite());
+#ifdef USE_WIFI_SCAN_RESULTS_LISTENERS
+  if (wifi::global_wifi_component != nullptr) {
+    wifi::global_wifi_component->add_scan_results_listener(this);
+  }
+#endif
 
   // ESPHome builds with SPIRAM_USE_CAPS_ALLOC, so plain malloc() and new never
   // use PSRAM. HTTP response bodies (a spool list can pass 20 KB, growing with
@@ -330,6 +335,17 @@ void BambuddyAPIComponent::setup() {
 // reading has settled.
 void BambuddyAPIComponent::loop() {
   check_pending_write_timeout();
+  if (wifi_scan_started_ms_ > 0 && millis() - wifi_scan_started_ms_ > 15000) {
+    wifi_scan_started_ms_ = 0;
+    lock_state();
+    if (display_state_.wifi_scan_running) {
+      display_state_.wifi_scan_running = false;
+      display_state_.wifi_scan_done = true;
+      display_state_.wifi_scan_message = "WiFi scan timeout";
+      display_state_.wifi_scan_generation++;
+    }
+    unlock_state();
+  }
   save_ot3d_v2_nvs();
   save_backend_config_nvs();
   write_calibration_nvs();
@@ -2947,9 +2963,11 @@ void BambuddyAPIComponent::request_wifi_scan() {
   display_state_.wifi_scan_message = "Scanning for WiFi networks...";
   display_state_.wifi_scan_generation++;
   unlock_state();
+  wifi_scan_started_ms_ = millis();
   HttpJob job;
   job.kind = HttpJob::WIFI_SCAN;
   if (!enqueue_job(job)) {
+    wifi_scan_started_ms_ = 0;
     lock_state();
     display_state_.wifi_scan_running = false;
     display_state_.wifi_scan_done = true;
@@ -2959,9 +2977,54 @@ void BambuddyAPIComponent::request_wifi_scan() {
   }
 }
 
-void BambuddyAPIComponent::api_wifi_scan() {
+#ifdef USE_WIFI_SCAN_RESULTS_LISTENERS
+void BambuddyAPIComponent::on_wifi_scan_results(
+    const wifi::wifi_scan_vector_t<wifi::WiFiScanResult> &results) {
+  // Runs on the main loop when ESPHome's WiFi event handler has finished a
+  // scan. Only collect it when the user asked for a scan.
   std::vector<WifiScanEntry> entries;
-  std::string message = "No WiFi networks found";
+  for (const auto &r : results) {
+    const char *ssid_ptr = r.get_ssid().c_str();
+    if (ssid_ptr == nullptr || ssid_ptr[0] == '\0') continue;
+    const std::string ssid(ssid_ptr);
+    const int8_t rssi = r.get_rssi();
+    const bool secure = r.get_with_auth();
+    auto it = std::find_if(entries.begin(), entries.end(),
+                           [&](const WifiScanEntry &e) { return e.ssid == ssid; });
+    if (it == entries.end()) {
+      WifiScanEntry e;
+      e.ssid = ssid;
+      e.rssi = rssi;
+      e.secure = secure;
+      entries.push_back(std::move(e));
+    } else if (rssi > it->rssi) {
+      it->rssi = rssi;
+      it->secure = secure;
+    }
+  }
+  std::sort(entries.begin(), entries.end(),
+            [](const WifiScanEntry &a, const WifiScanEntry &b) { return a.rssi > b.rssi; });
+  wifi_scan_started_ms_ = 0;
+  const size_t count = entries.size();
+  std::string message = entries.empty() ? "No WiFi networks found"
+                                        : std::to_string(count) + " WiFi networks found";
+  lock_state();
+  if (!display_state_.wifi_scan_running) {
+    unlock_state();
+    return;
+  }
+  display_state_.wifi_scan_running = false;
+  display_state_.wifi_scan_done = true;
+  display_state_.wifi_scan_message = message;
+  display_state_.wifi_scan_results = std::move(entries);
+  display_state_.wifi_scan_generation++;
+  unlock_state();
+  ESP_LOGI(TAG, "WiFi scan finished: %s", message.c_str());
+}
+#endif
+
+void BambuddyAPIComponent::api_wifi_scan() {
+  std::string message = "WiFi scan not available";
 #ifdef USE_WIFI
   wifi_scan_config_t config = {};
   config.show_hidden = false;
@@ -2979,53 +3042,23 @@ void BambuddyAPIComponent::api_wifi_scan() {
     break;
   }
   if (err == ESP_OK) {
-    uint16_t ap_count = 0;
-    if (esp_wifi_scan_get_ap_num(&ap_count) == ESP_OK && ap_count > 0) {
-      if (ap_count > 24) ap_count = 24;
-      std::vector<wifi_ap_record_t> records(ap_count);
-      uint16_t got = ap_count;
-      if (esp_wifi_scan_get_ap_records(&got, records.data()) == ESP_OK) {
-        for (uint16_t i = 0; i < got; i++) {
-          if (records[i].ssid[0] == '\0') continue;
-          std::string ssid(reinterpret_cast<const char *>(records[i].ssid));
-          const int8_t rssi = records[i].rssi;
-          const bool secure = records[i].authmode != WIFI_AUTH_OPEN;
-          auto it = std::find_if(entries.begin(), entries.end(),
-                                 [&](const WifiScanEntry &e) { return e.ssid == ssid; });
-          if (it == entries.end()) {
-            WifiScanEntry e;
-            e.ssid = ssid;
-            e.rssi = rssi;
-            e.secure = secure;
-            entries.push_back(std::move(e));
-          } else if (rssi > it->rssi) {
-            it->rssi = rssi;
-            it->secure = secure;
-          }
-        }
-        esp_wifi_clear_ap_list();
-      }
-      std::sort(entries.begin(), entries.end(),
-                [](const WifiScanEntry &a, const WifiScanEntry &b) { return a.rssi > b.rssi; });
-    }
-    if (!entries.empty()) {
-      message = std::to_string(entries.size()) + " WiFi networks found";
-    }
-  } else {
-    message = std::string("WiFi scan failed: ") + esp_err_to_name(err);
+    // ESPHome's WiFi event handler owns the driver's scan results and calls
+    // on_wifi_scan_results() on the main loop once they are parsed. Do not
+    // consume esp_wifi_scan_get_ap_records() here: that would race with it.
+    ESP_LOGI(TAG, "WiFi scan started");
+    return;
   }
-#else
-  message = "WiFi scan not available";
+  message = std::string("WiFi scan failed: ") + esp_err_to_name(err);
 #endif
-  const size_t count = entries.size();
+  wifi_scan_started_ms_ = 0;
   lock_state();
   display_state_.wifi_scan_running = false;
   display_state_.wifi_scan_done = true;
+  display_state_.wifi_scan_results.clear();
   display_state_.wifi_scan_message = message;
-  display_state_.wifi_scan_results = std::move(entries);
   display_state_.wifi_scan_generation++;
   unlock_state();
-  ESP_LOGI(TAG, "WiFi scan finished: %s (%u networks)", message.c_str(), (unsigned) count);
+  ESP_LOGI(TAG, "WiFi scan failed: %s", message.c_str());
 }
 
 void BambuddyAPIComponent::api_get_printers() {
