@@ -223,6 +223,16 @@ enum class NFCTagState {
   PRESENT,
 };
 
+/** Firmware update progress shown on the display (web OTA). */
+enum OtaPhase : uint8_t {
+  OTA_IDLE = 0,
+  OTA_PREPARING = 1,
+  OTA_DOWNLOADING = 2,
+  OTA_INSTALLING = 3,
+  OTA_DONE = 4,
+  OTA_FAILED = 5,
+};
+
 /** Where the most-recent tag was physically scanned */
 enum class TagSource {
   LOCAL,  // console's own PN532
@@ -498,6 +508,10 @@ struct DisplayState {
   float weight_grams = 0.0f;
   bool weight_stable = false;
   std::string status_message;
+  // Firmware update progress shown on the display (SpoolBuddy web OTA).
+  uint8_t ota_phase{OTA_IDLE};
+  uint8_t ota_progress{0};   // 0..100
+  std::string ota_message;
   bool nfc_ok = false;
   bool scale_ok = false;
   int uptime_s = 0;
@@ -638,6 +652,11 @@ struct DisplayState {
   uint32_t tag_write_deadline_ms{0};   // WAITING: millis() when the write gives up
   std::string tag_write_message;       // FAILED: the reason
   bool tag_write_erase{false};         // the modal shows Unlink + Erase, not a write
+  // Prompts shown with a tag write on the full console UI:
+  //   0 = none, 1 = ask 1/2 tags (before writing), 2 = ask print label (after DONE)
+  uint8_t tag_write_prompt{0};
+  uint8_t tag_write_count{0};          // chosen number of tags (0 until chosen, 1 or 2)
+  uint8_t tag_write_done_count{0};     // tags written so far (0, 1, 2)
 
   // The spool matching the ID typed on the spool-ID keypad.
   SpoolLookup spool_lookup;
@@ -953,6 +972,15 @@ class BambuddyAPIComponent : public Component
   // on/off switch.
   void confirm_plate_cleared();
   void dismiss_plate_clear_popup() { set_status("Plate clear dismissed"); }
+  // ---- Firmware update progress (shown on the display during web OTA) ----
+  void set_ota_status(uint8_t phase, uint8_t progress, const std::string &message) {
+    lock_state();
+    display_state_.ota_phase = phase;
+    display_state_.ota_progress = progress > 100 ? 100 : progress;
+    display_state_.ota_message = message;
+    unlock_state();
+  }
+  void clear_ota_status() { set_ota_status(OTA_IDLE, 0, ""); }
   void dismiss_archive_proposal() {
     lock_state();
     display_state_.propose_archive = false;
@@ -967,6 +995,14 @@ class BambuddyAPIComponent : public Component
   // The modal's Cancel, while the write waits for a tag: ends it as failed
   // ("Cancelled on the console"), which is how Bambuddy learns of it.
   void cancel_tag_write();
+  // Enable the full-console write prompts (1/2 tags, then print label).
+  // The YAML calls this at boot with whether a label printer is available.
+  void configure_write_prompts(bool enabled, bool has_label_printer) {
+    write_prompts_enabled_ = enabled;
+    has_label_printer_ = has_label_printer;
+  }
+  // The "1 Tag" / "2 Tags" choice while tag_write_prompt == 1.
+  void choose_tag_write_count(int count);
   // The modal's OK on a finished write.
   void dismiss_tag_write() { set_tag_write_stage(TagWriteStage::NONE); }
   // For a UI without the write popup (the Lite): true while a tag write is
@@ -985,6 +1021,9 @@ class BambuddyAPIComponent : public Component
       ds.tag_write_spool_id = 0;
       ds.tag_write_message.clear();
       ds.tag_write_erase = false;
+      ds.tag_write_prompt = 0;
+      ds.tag_write_count = 0;
+      ds.tag_write_done_count = 0;
     }
     unlock_state();
     if (!result.empty()) set_status(result);
@@ -1001,6 +1040,12 @@ class BambuddyAPIComponent : public Component
     ds.tag_write_spool_id = stage == TagWriteStage::NONE ? 0 : spool_id;
     ds.tag_write_message = msg;
     ds.tag_write_erase = false;
+    ds.tag_write_prompt = 0;
+    if (stage == TagWriteStage::NONE || stage == TagWriteStage::REQUESTING ||
+        stage == TagWriteStage::FAILED) {
+      ds.tag_write_count = 0;
+      ds.tag_write_done_count = 0;
+    }
     if (stage == TagWriteStage::WAITING) {
       ds.tag_write_on_scale = on_scale;
       ds.tag_write_deadline_ms = millis() + WRITE_ARM_TTL_MS;
@@ -1074,14 +1119,21 @@ class BambuddyAPIComponent : public Component
 
   // ---- Pending NTAG write (see TagWriteCoordinator, tag_write.h) ----
   // True while a write waits for a tag.
-  bool has_pending_write() { return tag_write_.armed(); }
-  // Take the armed write so this caller alone reports its outcome; copies the
-  // NDEF bytes (from page 4 on) and the spool id. False if nothing is armed.
-  bool claim_pending_write(std::vector<uint8_t> *ndef, std::vector<uint8_t> *ndef_v2,
-                           int *spool_id);
+  bool has_pending_write() {
+    return tag_write_.armed() || tag_write_second_pending_.load();
+  }
+  // Take the armed write (or the pending second tag write) so this caller
+  // alone reports its outcome; copies the NDEF bytes (from page 4 on) and the
+  // spool id. tag_uid is the tag currently on the reader, so the second twin
+  // tag must be a different card than the first. False if nothing is armed or
+  // a prompt still gates the write.
+  bool claim_pending_write(const std::string &tag_uid, std::vector<uint8_t> *ndef,
+                           std::vector<uint8_t> *ndef_v2, int *spool_id);
   // Ends the armed or running write and reports it: to Bambuddy in console
   // mode, to the console on a scale. Ignored when no write is active.
   void on_write_tag_result(const std::string &uid, bool success, const std::string &msg);
+  // Single write completion helper used by the twin-tag second phase.
+  void finish_tag_write(const std::string &result_uid, bool success, const std::string &msg);
 
   // ---- Satellite status (console_url set) ----
   // Number of consoles a push from this device succeeded to within timeout_ms,
@@ -2034,6 +2086,18 @@ class BambuddyAPIComponent : public Component
   // Tag writes requested by Bambuddy: the local write and, on a console, the
   // request itself. Thread-safe on its own; the methods below do the I/O.
   TagWriteCoordinator tag_write_;
+  // Full-console write prompts (enabled from YAML at boot): ask 1/2 tags
+  // before writing and print label after success. Twin writes reuse the same
+  // NDEF payload for a second card; the first tag's UID is reported to
+  // Bambuddy when both are done.
+  bool write_prompts_enabled_{false};
+  bool has_label_printer_{false};
+  std::vector<uint8_t> active_write_ndef_;
+  std::vector<uint8_t> active_write_ndef_v2_;
+  int active_write_spool_id_{0};
+  std::atomic<bool> tag_write_second_pending_{false};
+  bool tag_write_second_in_progress_{false};
+  std::string tag_write_first_uid_;
   // Console, HTTP task: one heartbeat's pending_command (and its payload in
   // resp) as far as tag writes are concerned. Called for every heartbeat.
   void on_bambuddy_write_command(const std::string &cmd, const std::string &resp);

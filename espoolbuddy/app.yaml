@@ -56,6 +56,13 @@ esphome:
               lv_obj_set_grid_cell(id(row_reboot),
                   LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 3, 1);
             }
+            // Tag-write prompts on this full UI: ask 1/2 tags before writing
+            // and offer to print a label after a successful write.
+            bool write_has_label_printer = false;
+            #ifdef USE_LABEL_PRINTER
+            write_has_label_printer = label_printer::global_label_printer != nullptr;
+            #endif
+            bambuddy->configure_write_prompts(true, write_has_label_printer);
             // Shared on-screen keyboard modal: live-update the target on
             // textarea edits and close on the keyboard's ready/cancel keys.
             lv_obj_add_event_cb(id(text_modal_input), [](lv_event_t *e) {
@@ -2426,8 +2433,17 @@ script:
               add_icon_circle("\U000F0396", 0x00C64D, 0, false, 0x00AE42);
               const char *st = "Writing tag...";
               if (s.tag_write_stage == TagWriteStage::REQUESTING) st = "Starting write...";
-              else if (s.tag_write_stage == TagWriteStage::WAITING && !tag_on_reader)
-                st = s.tag_write_on_scale ? "Place NTAG on the scale" : "Place an NTAG on the reader";
+              else if (s.tag_write_stage == TagWriteStage::WAITING && !tag_on_reader) {
+                if (s.tag_write_count == 2 && s.tag_write_done_count >= 1)
+                  st = "Tag 1 written - place tag 2";
+                else if (s.tag_write_count == 2)
+                  st = "Place tag 1 of 2 on the reader";
+                else
+                  st = s.tag_write_on_scale ? "Place NTAG on the scale" : "Place an NTAG on the reader";
+              } else if (s.tag_write_stage == TagWriteStage::WAITING &&
+                         s.tag_write_count == 2 && s.tag_write_done_count >= 1) {
+                st = "Tag 2 of 2 - remove tag 1, place tag 2";
+              }
               add_wrap_text(st, rf, 0x00C64D);
               if (s.tag_write_stage != TagWriteStage::WRITING) {
                 add_button("Cancel", 0x3D3D3D, 0xF5F5F5, COMPACT ? 28 : 34,
@@ -3421,6 +3437,26 @@ script:
             lv_obj_set_hidden(id(wake_guard), true);
           }
 
+          // Wake the display for a firmware update and keep it awake while
+          // the progress modal is running (DONE shows until reboot; FAILED
+          // wakes once, then normal dim/sleep may resume).
+          {
+            static uint8_t prev_ota_phase = 0;
+            const bool ota_running =
+                s.ota_phase == bambuddy_api::OTA_PREPARING ||
+                s.ota_phase == bambuddy_api::OTA_DOWNLOADING ||
+                s.ota_phase == bambuddy_api::OTA_INSTALLING ||
+                s.ota_phase == bambuddy_api::OTA_DONE;
+            if (s.ota_phase != 0 && s.ota_phase != prev_ota_phase) {
+              id(display_backlight).turn_on()
+                  .set_brightness(id(backlight_brightness_pct) / 100.0f)
+                  .set_transition_length(0).perform();
+              lv_obj_set_hidden(id(wake_guard), true);
+            }
+            if (ota_running) lv_disp_trig_activity(NULL);
+            prev_ota_phase = s.ota_phase;
+          }
+
           // ---- Audio cues (onboard I2S amp — see espoolbuddy_console.yaml) ----
           // Tag-scan chime, edge-detected so each scan plays once:
           // scan_chime_generation bumps on every physical scan — spool tags,
@@ -3546,14 +3582,15 @@ script:
           // ---- Tag write modal ----
           // Follows the write from request to result; see TagWriteStage.
           // On the Write tab the page's right-hand NFC panel shows the
-          // write progress itself, so the modal is suppressed there.
+          // write progress itself, so the modal is suppressed there - except
+          // while one of the 1/2-tag or print-label prompts needs an answer.
           if (s.tag_write_stage == bambuddy_api::TagWriteStage::NONE ||
-              id(active_tab) == 1) {
+              (id(active_tab) == 1 && s.tag_write_prompt == 0)) {
             lv_obj_set_hidden(id(tag_write_modal), true);
           } else {
             using bambuddy_api::TagWriteStage;
             const auto st = s.tag_write_stage;
-            char title[48];
+            char title[64];
             std::string msg;
             uint32_t icon_color = 0x00C64D;
             snprintf(title, sizeof(title), "Write spool #%d", s.tag_write_spool_id);
@@ -3571,18 +3608,40 @@ script:
                 msg = s.tag_write_message;
                 icon_color = 0xFF8888;
               }
+            } else if (s.tag_write_prompt == 1) {
+              msg = "How many tags should be written?";
+            } else if (s.tag_write_prompt == 2) {
+              snprintf(title, sizeof(title), "Tag written");
+              msg = "Print a label for spool #" + std::to_string(s.tag_write_spool_id) + "?";
+              icon_color = 0x00AE42;
             } else if (st == TagWriteStage::REQUESTING) {
               msg = "Asking Bambuddy...";
             } else if (st == TagWriteStage::WAITING) {
               const int32_t left_ms = (int32_t) (s.tag_write_deadline_ms - millis());
-              char buf[80];
-              snprintf(buf, sizeof(buf), "Place the tag on the %s reader (%d s)",
-                       s.tag_write_on_scale ? "scale's" : "console's",
-                       left_ms > 0 ? (int) ((left_ms + 999) / 1000) : 0);
+              const int left_s = left_ms > 0 ? (int) ((left_ms + 999) / 1000) : 0;
+              char buf[128];
+              if (s.tag_write_count == 2 && s.tag_write_done_count == 1) {
+                snprintf(buf, sizeof(buf),
+                         "Tag 1 written! Remove tag 1 and place tag 2 on the %s reader (%d s)",
+                         s.tag_write_on_scale ? "scale's" : "console's", left_s);
+              } else if (s.tag_write_count == 2) {
+                snprintf(buf, sizeof(buf), "Place tag 1 of 2 on the %s reader (%d s)",
+                         s.tag_write_on_scale ? "scale's" : "console's", left_s);
+              } else {
+                snprintf(buf, sizeof(buf), "Place the tag on the %s reader (%d s)",
+                         s.tag_write_on_scale ? "scale's" : "console's", left_s);
+              }
               msg = buf;
             } else if (st == TagWriteStage::WRITING) {
-              snprintf(title, sizeof(title), "Writing spool #%d", s.tag_write_spool_id);
-              msg = "Hold the tag still";
+              if (s.tag_write_count == 2) {
+                snprintf(title, sizeof(title), "Writing spool #%d (tag %u/2)",
+                         s.tag_write_spool_id,
+                         (unsigned) (s.tag_write_done_count >= 1 ? 2 : 1));
+                msg = "Hold the tag still";
+              } else {
+                snprintf(title, sizeof(title), "Writing spool #%d", s.tag_write_spool_id);
+                msg = "Hold the tag still";
+              }
             } else if (st == TagWriteStage::DONE) {
               snprintf(title, sizeof(title), "Tag written");
               msg = "Spool #" + std::to_string(s.tag_write_spool_id) + " is on the tag.";
@@ -3595,15 +3654,48 @@ script:
             lv_label_set_text(id(tag_write_title), title);
             lv_label_set_text(id(tag_write_msg), msg.c_str());
             lv_obj_set_style_text_color(id(tag_write_icon), lv_color_hex(icon_color), LV_PART_MAIN);
+            const bool show_count = s.tag_write_prompt == 1;
+            const bool show_label = s.tag_write_prompt == 2;
+            const bool show_normal = !show_count && !show_label;
+            lv_obj_set_hidden(id(row_tag_write_count), !show_count);
+            lv_obj_set_hidden(id(row_tag_write_label), !show_label);
+            lv_obj_set_hidden(id(row_tag_write_actions), !show_normal);
             // Cancel only while waiting for a tag: a request is answered within
             // seconds, and a write on the tag runs to the end.
-            const bool waiting = st == TagWriteStage::WAITING;
-            const bool finished = st == TagWriteStage::DONE || st == TagWriteStage::FAILED;
-            if (waiting) lv_obj_set_hidden(id(btn_tag_write_cancel), false);
-            else lv_obj_set_hidden(id(btn_tag_write_cancel), true);
-            if (finished) lv_obj_set_hidden(id(btn_tag_write_ok), false);
-            else lv_obj_set_hidden(id(btn_tag_write_ok), true);
+            if (show_normal) {
+              const bool waiting = st == TagWriteStage::WAITING && !s.tag_write_erase;
+              const bool finished = st == TagWriteStage::DONE || st == TagWriteStage::FAILED;
+              if (waiting) lv_obj_set_hidden(id(btn_tag_write_cancel), false);
+              else lv_obj_set_hidden(id(btn_tag_write_cancel), true);
+              if (finished) lv_obj_set_hidden(id(btn_tag_write_ok), false);
+              else lv_obj_set_hidden(id(btn_tag_write_ok), true);
+            }
             lv_obj_set_hidden(id(tag_write_modal), false);
+          }
+
+          // ---- OTA firmware update modal ----
+          if (s.ota_phase == bambuddy_api::OTA_IDLE) {
+            lv_obj_set_hidden(id(ota_modal), true);
+          } else {
+            bool ota_failed = s.ota_phase == bambuddy_api::OTA_FAILED;
+            bool ota_done = s.ota_phase == bambuddy_api::OTA_DONE;
+            std::string title = "Firmware Update";
+            uint32_t col = 0x00C64D;
+            if (ota_failed) { title = "Update failed"; col = 0xFF8888; }
+            else if (ota_done) { title = "Update complete"; col = 0x00AE42; }
+            lv_label_set_text(id(ota_title), title.c_str());
+            lv_label_set_text(id(ota_msg),
+                s.ota_message.empty() ? (ota_failed ? "Update failed" : "Updating firmware...")
+                                      : s.ota_message.c_str());
+            lv_obj_set_style_text_color(id(ota_title), lv_color_hex(col), LV_PART_MAIN);
+            lv_bar_set_value(id(ota_bar), s.ota_progress, LV_ANIM_OFF);
+            lv_obj_set_style_bg_color(id(ota_bar),
+                lv_color_hex(ota_failed ? 0xEF4444 : 0x00AE42), LV_PART_INDICATOR);
+            char opct[16];
+            snprintf(opct, sizeof(opct), "%u%%", (unsigned) s.ota_progress);
+            lv_label_set_text(id(ota_pct), opct);
+            lv_obj_set_hidden(id(ota_close_btn), !ota_failed);
+            lv_obj_set_hidden(id(ota_modal), false);
           }
 
           // ---- Number keypad: name the spool a typed spool ID matches ----

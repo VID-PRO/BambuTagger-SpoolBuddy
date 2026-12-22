@@ -1282,7 +1282,7 @@ bool BambuddyNFCComponent::attempt_pending_write(
   // timeout no longer applies, and this function reports the outcome.
   std::vector<uint8_t> ndef, ndef_v2;
   int spool_id = 0;
-  if (!api_->claim_pending_write(&ndef, &ndef_v2, &spool_id)) return false;
+  if (!api_->claim_pending_write(uid_str, &ndef, &ndef_v2, &spool_id)) return false;
 
   if (!is_ntag_sak(sak)) {
     ESP_LOGW(NFC_TAG,

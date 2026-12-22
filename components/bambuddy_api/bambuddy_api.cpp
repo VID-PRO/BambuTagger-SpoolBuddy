@@ -1290,42 +1290,150 @@ void BambuddyAPIComponent::configure_pm(bool light_sleep) {
 // Write-tag result
 // ---------------------------------------------------------------------------
 
-void BambuddyAPIComponent::on_write_tag_result(const std::string &uid,
-                                                bool success,
-                                                const std::string &msg) {
-  ESP_LOGI(TAG, "Write tag result: uid=%s success=%d msg=%s",
-           uid.c_str(), success, msg.c_str());
+void BambuddyAPIComponent::finish_tag_write(const std::string &result_uid, bool success,
+                                            const std::string &msg) {
   int spool_id = 0;
-  if (!tag_write_.finish(success, millis(), &spool_id)) return;
+  if (!tag_write_.finish(success, millis(), &spool_id)) {
+    lock_state();
+    tag_write_second_pending_ = false;
+    tag_write_second_in_progress_ = false;
+    active_write_ndef_.clear();
+    active_write_ndef_v2_.clear();
+    tag_write_first_uid_.clear();
+    unlock_state();
+    return;
+  }
+  lock_state();
+  tag_write_second_pending_ = false;
+  tag_write_second_in_progress_ = false;
+  active_write_ndef_.clear();
+  active_write_ndef_v2_.clear();
+  tag_write_first_uid_.clear();
+  unlock_state();
   set_status(success ? "Tag written successfully" : "Tag write failed: " + msg);
-  show_tag_write_result(spool_id, uid, success, msg);
+  show_tag_write_result(spool_id, result_uid, success, msg);
 
   HttpJob job;
   job.kind = HttpJob::WRITE_RESULT;
   job.i1 = spool_id;
-  job.s1 = uid.empty() ? WRITE_NO_TAG_UID : uid;
+  job.s1 = result_uid.empty() ? WRITE_NO_TAG_UID : result_uid;
   job.b1 = success;
   job.s2 = msg;
   enqueue_job(job);
 }
 
+void BambuddyAPIComponent::on_write_tag_result(const std::string &uid,
+                                                bool success,
+                                                const std::string &msg) {
+  ESP_LOGI(TAG, "Write tag result: uid=%s success=%d msg=%s",
+           uid.c_str(), success, msg.c_str());
+  bool second = false;
+  bool first_of_two = false;
+  int spool_id = 0;
+  lock_state();
+  auto &ds = display_state_;
+  spool_id = ds.tag_write_spool_id;
+  if (tag_write_second_in_progress_) {
+    second = true;
+    tag_write_second_in_progress_ = false;
+  } else if (success && ds.tag_write_count == 2 && ds.tag_write_done_count == 0 &&
+             !ds.tag_write_erase) {
+    first_of_two = true;
+  }
+  if (first_of_two) {
+    // Keep the coordinator WRITING (Bambuddy keeps repeating write_tag, which
+    // arm() ignores for the same spool) while waiting for the second tag.
+    ds.tag_write_done_count = 1;
+    tag_write_first_uid_ = uid;
+    tag_write_second_pending_ = true;
+    tag_write_second_in_progress_ = false;
+    ds.tag_write_prompt = 0;
+    ds.tag_write_stage = TagWriteStage::WAITING;
+    ds.tag_write_on_scale = false;
+    ds.tag_write_deadline_ms = millis() + WRITE_ARM_TTL_MS;
+    ds.tag_write_message.clear();
+    unlock_state();
+    set_status("Tag 1 written - place tag 2");
+    ESP_LOGI(TAG, "write_tag: spool %d tag 1 %s written - waiting for tag 2", spool_id,
+             uid.c_str());
+    return;
+  }
+  if (second) {
+    const bool second_ok = success;
+    const std::string first_uid = tag_write_first_uid_;
+    if (second_ok) ds.tag_write_done_count = 2;
+    unlock_state();
+    if (second_ok) {
+      finish_tag_write(first_uid.empty() ? uid : first_uid, true, msg);
+    } else {
+      finish_tag_write(uid, false, msg.empty() ? "Tag 2 write failed" : "Tag 2: " + msg);
+    }
+    return;
+  }
+  unlock_state();
+  finish_tag_write(uid, success, msg);
+}
+
+void BambuddyAPIComponent::choose_tag_write_count(int count) {
+  if (count != 1 && count != 2) return;
+  int spool_id = 0;
+  bool chosen = false;
+  lock_state();
+  auto &ds = display_state_;
+  if (ds.tag_write_stage == TagWriteStage::WAITING && ds.tag_write_prompt == 1) {
+    ds.tag_write_prompt = 0;
+    ds.tag_write_count = (uint8_t) count;
+    ds.tag_write_done_count = 0;
+    ds.tag_write_deadline_ms = millis() + WRITE_ARM_TTL_MS;
+    spool_id = ds.tag_write_spool_id;
+    chosen = true;
+  }
+  unlock_state();
+  if (!chosen) return;
+  ESP_LOGI(TAG, "write_tag: spool %d - writing %d tag(s)", spool_id, count);
+  set_status(count == 2 ? "Place tag 1 of 2 on the reader" : "Place NTAG on the reader");
+}
+
 void BambuddyAPIComponent::arm_pending_write(int spool_id, std::vector<uint8_t> ndef,
                                              std::vector<uint8_t> ndef_v2) {
+  // Keep a copy for the twin-tag second write (the coordinator owns its copy).
+  std::vector<uint8_t> keep_ndef = ndef;
+  std::vector<uint8_t> keep_v2 = ndef_v2;
   switch (tag_write_.arm(spool_id, std::move(ndef), std::move(ndef_v2), millis())) {
-    case TagWriteCoordinator::Arm::ARMED:
+    case TagWriteCoordinator::Arm::ARMED: {
+      const bool ask_prompt = write_prompts_enabled_;
+      lock_state();
+      active_write_ndef_ = std::move(keep_ndef);
+      active_write_ndef_v2_ = std::move(keep_v2);
+      active_write_spool_id_ = spool_id;
+      tag_write_second_pending_ = false;
+      tag_write_second_in_progress_ = false;
+      tag_write_first_uid_.clear();
+      display_state_.tag_write_prompt = 0;
+      display_state_.tag_write_count = 0;
+      display_state_.tag_write_done_count = 0;
+      unlock_state();
       set_status("Waiting for NTAG to write spool " + std::to_string(spool_id));
       set_tag_write_stage(TagWriteStage::WAITING, spool_id);
-      ESP_LOGI(TAG, "write_tag: spool %d — waiting for NTAG (%u s)", spool_id,
-               (unsigned) (WRITE_ARM_TTL_MS / 1000));
+      if (ask_prompt) {
+        lock_state();
+        if (display_state_.tag_write_stage == TagWriteStage::WAITING &&
+            display_state_.tag_write_spool_id == spool_id)
+          display_state_.tag_write_prompt = 1;  // ask 1 or 2 tags first
+        unlock_state();
+      }
+      ESP_LOGI(TAG, "write_tag: spool %d - waiting for NTAG (%u s)%s", spool_id,
+               (unsigned) (WRITE_ARM_TTL_MS / 1000), ask_prompt ? " [count prompt]" : "");
       break;
+    }
     case TagWriteCoordinator::Arm::REPEAT:
-      ESP_LOGV(TAG, "write_tag: spool %d already armed — repeat ignored", spool_id);
+      ESP_LOGV(TAG, "write_tag: spool %d already armed - repeat ignored", spool_id);
       break;
     case TagWriteCoordinator::Arm::BUSY:
-      ESP_LOGW(TAG, "write_tag: spool %d arrived while another write runs — deferred", spool_id);
+      ESP_LOGW(TAG, "write_tag: spool %d arrived while another write runs - deferred", spool_id);
       break;
     case TagWriteCoordinator::Arm::JUST_WRITTEN:
-      ESP_LOGD(TAG, "write_tag: spool %d was just written — stale copy ignored", spool_id);
+      ESP_LOGD(TAG, "write_tag: spool %d was just written - stale copy ignored", spool_id);
       break;
   }
 }
@@ -1353,6 +1461,9 @@ void BambuddyAPIComponent::check_pending_write_timeout() {
   const bool request_stuck =
       ds.tag_write_stage == TagWriteStage::REQUESTING &&
       (int32_t) (millis() - tag_write_requested_ms_) > (int32_t) TAG_WRITE_REQUEST_TIMEOUT_MS;
+  const bool second_timeout =
+      tag_write_second_pending_ && ds.tag_write_stage == TagWriteStage::WAITING &&
+      (int32_t) (millis() - ds.tag_write_deadline_ms) >= 0;
   unlock_state();
   if (scale_silent) {
     end_scale_write(write_spool, "The scale did not report back");
@@ -1360,6 +1471,14 @@ void BambuddyAPIComponent::check_pending_write_timeout() {
   }
   if (request_stuck)
     show_tag_write_result(write_spool, "", false, "Bambuddy did not send the write - try again");
+  if (second_timeout) {
+    lock_state();
+    tag_write_second_pending_ = false;
+    tag_write_second_in_progress_ = false;
+    unlock_state();
+    finish_tag_write(WRITE_NO_TAG_UID, false, "Tag 2 not presented within 60 s");
+    return;
+  }
 
   // Claimed like the NFC task does, so the two can't both end the write.
   if (!tag_write_.claim_expired(millis())) return;
@@ -1388,6 +1507,25 @@ void BambuddyAPIComponent::on_bambuddy_write_command(const std::string &cmd,
     unlock_state();
     ESP_LOGI(TAG, "write_tag for spool %d no longer requested by Bambuddy", spool_id);
     if (dropped_local) set_status("Tag write cancelled");
+    // Twin write waiting for the second tag: Bambuddy no longer asks for it,
+    // so stop waiting and clear the coordinator (no result will be delivered).
+    bool twin_abort = false;
+    lock_state();
+    if (display_state_.tag_write_spool_id == spool_id &&
+        (tag_write_second_pending_ || tag_write_second_in_progress_)) {
+      twin_abort = true;
+      tag_write_second_pending_ = false;
+      tag_write_second_in_progress_ = false;
+      active_write_ndef_.clear();
+      active_write_ndef_v2_.clear();
+      tag_write_first_uid_.clear();
+    }
+    unlock_state();
+    if (twin_abort) {
+      int sid = 0;
+      if (tag_write_.finish(false, millis(), &sid)) tag_write_.result_sent(sid, false);
+      ESP_LOGI(TAG, "write_tag: twin write for spool %d aborted - request ended", spool_id);
+    }
     // Still waiting in the modal: cancelled from Bambuddy's side.
     lock_state();
     const bool shown = display_state_.tag_write_spool_id == spool_id &&
@@ -1468,12 +1606,61 @@ void BambuddyAPIComponent::post_write_result(const HttpJob &job) {
   tag_write_.result_sent(spool_id, delivered);
 }
 
-bool BambuddyAPIComponent::claim_pending_write(std::vector<uint8_t> *ndef,
+bool BambuddyAPIComponent::claim_pending_write(const std::string &tag_uid,
+                                               std::vector<uint8_t> *ndef,
                                                std::vector<uint8_t> *ndef_v2, int *spool_id) {
+  bool prompt_pending = false;
+  bool second_ready = false;
+  std::vector<uint8_t> second_ndef, second_v2;
+  int second_spool = 0;
+  bool second_in_progress = false;
+  {
+    lock_state();
+    auto &ds = display_state_;
+    prompt_pending = (ds.tag_write_prompt == 1);
+    second_in_progress = tag_write_second_in_progress_;
+    if (!prompt_pending && !second_in_progress && tag_write_second_pending_ &&
+        !tag_uid.empty() && tag_uid != tag_write_first_uid_) {
+      second_ready = true;
+      second_ndef = active_write_ndef_;
+      second_v2 = active_write_ndef_v2_;
+      second_spool = active_write_spool_id_;
+      tag_write_second_pending_ = false;
+      tag_write_second_in_progress_ = true;
+      ds.tag_write_prompt = 0;
+      ds.tag_write_stage = TagWriteStage::WRITING;
+      ds.tag_write_message.clear();
+    }
+    unlock_state();
+  }
+  if (prompt_pending) return false;
+  if (second_ready) {
+    if (ndef) *ndef = std::move(second_ndef);
+    if (ndef_v2) *ndef_v2 = std::move(second_v2);
+    if (spool_id) *spool_id = second_spool;
+    ESP_LOGI(TAG, "write_tag: spool %d - writing second NTAG %s", second_spool,
+             tag_uid.c_str());
+    return true;
+  }
+  if (second_in_progress) return false;
+
+  std::vector<uint8_t> n, v;
   int id = 0;
-  if (!tag_write_.claim(ndef, ndef_v2, &id)) return false;
-  if (spool_id != nullptr) *spool_id = id;
-  set_tag_write_stage(TagWriteStage::WRITING, id);
+  if (!tag_write_.claim(&n, &v, &id)) return false;
+  lock_state();
+  auto &ds = display_state_;
+  active_write_ndef_ = n;
+  active_write_ndef_v2_ = v;
+  active_write_spool_id_ = id;
+  tag_write_second_pending_ = false;
+  tag_write_second_in_progress_ = false;
+  ds.tag_write_prompt = 0;
+  ds.tag_write_stage = TagWriteStage::WRITING;
+  ds.tag_write_message.clear();
+  unlock_state();
+  if (ndef) *ndef = std::move(n);
+  if (ndef_v2) *ndef_v2 = std::move(v);
+  if (spool_id) *spool_id = id;
   return true;
 }
 
@@ -1492,9 +1679,17 @@ void BambuddyAPIComponent::show_tag_write_result(int spool_id, const std::string
     tag_written_spool_id_ = spool_id;
   }
   unlock_state();
-  if (shown)
+  if (shown) {
     set_tag_write_stage(success ? TagWriteStage::DONE : TagWriteStage::FAILED, spool_id,
                         success ? "" : msg);
+    if (success && write_prompts_enabled_ && has_label_printer_) {
+      lock_state();
+      if (display_state_.tag_write_stage == TagWriteStage::DONE &&
+          display_state_.tag_write_spool_id == spool_id)
+        display_state_.tag_write_prompt = 2;  // ask print label
+      unlock_state();
+    }
+  }
   // A successful write links the tag to the spool, so the Inventory/Write
   // lists need a fresh tagged/untagged split.
   if (shown && success) request_inventory_spools();
@@ -1621,8 +1816,22 @@ void BambuddyAPIComponent::cancel_tag_write() {
   const int spool_id = ds.tag_write_spool_id;
   const bool waiting = ds.tag_write_stage == TagWriteStage::WAITING && spool_id > 0;
   const bool on_scale = ds.tag_write_on_scale;
+  const bool second_wait = waiting && tag_write_second_pending_;
+  const std::string first_uid = tag_write_first_uid_;
   unlock_state();
   if (!waiting) return;
+  if (second_wait) {
+    // The first tag is already written; stop waiting for the second and
+    // complete the write with the first tag's UID.
+    lock_state();
+    tag_write_second_pending_ = false;
+    tag_write_second_in_progress_ = false;
+    display_state_.tag_write_done_count = 2;
+    unlock_state();
+    finish_tag_write(first_uid.empty() ? std::string(WRITE_NO_TAG_UID) : first_uid, true,
+                     "Tag 1 written (tag 2 cancelled)");
+    return;
+  }
   // Ended as a failed write, the way every write ends: Bambuddy clears its
   // command and shows the reason, and the scale is cancelled with it.
   if (on_scale) {

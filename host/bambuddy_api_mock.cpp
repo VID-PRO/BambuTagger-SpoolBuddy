@@ -729,6 +729,14 @@ void BambuddyAPIComponent::cancel_tag_write() {
   set_status("Tag write cancelled");
 }
 
+void BambuddyAPIComponent::choose_tag_write_count(int count) {
+  if (count != 1 && count != 2) return;
+  if (display_state_.tag_write_prompt == 1) {
+    display_state_.tag_write_prompt = 0;
+    display_state_.tag_write_count = (uint8_t) count;
+  }
+}
+
 void BambuddyAPIComponent::sim_tag_write_result(bool success) {
   int cur = display_state_.current_filament.spool_id;
   int sid = cur > 0 ? cur : display_state_.tag_write_spool_id;

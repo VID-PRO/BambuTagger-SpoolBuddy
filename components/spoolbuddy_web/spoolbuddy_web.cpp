@@ -1,10 +1,12 @@
 #include "spoolbuddy_web.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -346,12 +348,20 @@ static bool s_up_failed = false;
 static char s_up_error[96] = "";
 static size_t s_up_written = 0;
 static size_t s_up_total = 0;
+static uint8_t s_up_pct = 0;
+static uint32_t s_up_last_chunk_ms = 0;
 
-static void ota_upload_fail(const char *msg) {
+static void ota_report_(bambuddy_api::BambuddyAPIComponent *api, uint8_t phase,
+                        uint8_t pct, const char *msg) {
+  if (api != nullptr) api->set_ota_status(phase, pct, msg ? msg : "");
+}
+
+static void ota_upload_fail(bambuddy_api::BambuddyAPIComponent *api, const char *msg) {
   s_up_failed = true;
   s_up_ok = false;
   s_up_active = false;
   snprintf(s_up_error, sizeof(s_up_error), "%s", msg ? msg : "Update fehlgeschlagen");
+  ota_report_(api, bambuddy_api::OTA_FAILED, s_up_pct, s_up_error);
 }
 
 static std::string ota_current_version() {
@@ -540,7 +550,9 @@ static std::string ota_resolve_url(const std::string &base, const std::string &l
   return origin + "/" + loc;
 }
 
-static bool ota_http_download(const std::string &url, std::string &errOut, size_t &writtenOut) {
+static bool ota_http_download(const std::string &url, std::string &errOut, size_t &writtenOut,
+                              size_t totalHint = 0,
+                              const std::function<void(size_t, size_t)> &onProgress = nullptr) {
   // GitHub release asset URLs answer 302 to a signed objects.githubusercontent.com
   // URL. esp_http_client_open() does not follow redirects itself, so follow
   // Location hops manually (same scheme/cert settings for the target).
@@ -642,6 +654,7 @@ static bool ota_http_download(const std::string &url, std::string &errOut, size_
       break;
     }
     written += static_cast<size_t>(r);
+    if (onProgress != nullptr) onProgress(written, totalHint);
   }
   if (r < 0) { errOut = "Download-Lesefehler"; ok = false; }
   if (ok && written == 0) { errOut = "Leere Firmware-Datei"; ok = false; }
@@ -703,11 +716,13 @@ struct OtaGithubResult {
 
 struct OtaGithubTaskArg {
   OtaGithubResult *result;
+  bambuddy_api::BambuddyAPIComponent *api;
 };
 
 static void ota_github_task_(void *arg) {
   auto *task_arg = static_cast<OtaGithubTaskArg *>(arg);
   OtaGithubResult *res = task_arg->result;
+  auto *api = task_arg->api;
   delete task_arg;
   const char *release_url =
       "https://api.github.com/repos/VID-PRO/BambuTagger-SpoolBuddy/releases/latest";
@@ -716,6 +731,7 @@ static void ota_github_task_(void *arg) {
   if (!ota_http_get_text(release_url, body)) {
     res->code = 502;
     res->body = action_error("GitHub-Release konnte nicht abgefragt werden.");
+    ota_report_(api, bambuddy_api::OTA_FAILED, 0, "GitHub release not reachable");
     goto done;
   }
   {
@@ -724,26 +740,42 @@ static void ota_github_task_(void *arg) {
     if (!ota_json_string(body, "tag_name", tag) || tag.empty()) {
       res->code = 502;
       res->body = action_error("Kein Release-Tag gefunden.");
+      ota_report_(api, bambuddy_api::OTA_FAILED, 0, "No release tag found");
       goto done;
     }
     if (!ota_ver_newer(tag, cur)) {
       res->code = 409;
       res->body = action_error("Bereits aktuell.");
+      if (api != nullptr) api->clear_ota_status();
       goto done;
     }
     if (!ota_find_release_asset(body, url, size)) {
       res->code = 404;
       res->body = action_error("Release enth\u00e4lt keine passende OTA-Firmware (" + ota_asset_name() + ").");
+      ota_report_(api, bambuddy_api::OTA_FAILED, 0, "No matching firmware in release");
       goto done;
     }
     ESP_LOGI(TAG, "OTA GitHub update start: %s -> %s", cur.c_str(), tag.c_str());
+    ota_report_(api, bambuddy_api::OTA_DOWNLOADING, 0, "Downloading update...");
     std::string err;
     size_t written = 0;
-    if (!ota_http_download(url, err, written)) {
+    int last_pct = 0;
+    auto progress = [&](size_t w, size_t total) {
+      int pct = total > 0 ? (int) ((w * 100) / total) : 0;
+      if (pct > 99) pct = 99;
+      if (pct != last_pct) {
+        last_pct = pct;
+        ota_report_(api, bambuddy_api::OTA_DOWNLOADING, (uint8_t) pct, "Downloading update...");
+      }
+    };
+    if (!ota_http_download(url, err, written, size > 0 ? (size_t) size : 0, progress)) {
       res->code = 500;
       res->body = action_error(err.empty() ? "Update fehlgeschlagen" : err);
+      ota_report_(api, bambuddy_api::OTA_FAILED, (uint8_t) last_pct,
+                  err.empty() ? "Update failed" : err.c_str());
       goto done;
     }
+    ota_report_(api, bambuddy_api::OTA_DONE, 100, "Update installed. Rebooting...");
     Obj o;
     o.boolean("ok", true);
     o.boolean("reboot", true);
@@ -766,17 +798,21 @@ void SpoolBuddyWeb::handle_ota_github_request_(AsyncWebServerRequest *request) {
     this->send_json_(request, 500, action_error("OTA-Task konnte nicht erstellt werden"));
     return;
   }
-  auto *arg = new OtaGithubTaskArg{result};
+  if (this->api_ != nullptr)
+    this->api_->set_ota_status(bambuddy_api::OTA_PREPARING, 0, "Checking for update...");
+  auto *arg = new OtaGithubTaskArg{result, this->api_};
   if (xTaskCreate(&ota_github_task_, "ota_github", 16384, arg, 5, nullptr) != pdPASS) {
     delete arg;
     vSemaphoreDelete(result->done);
     delete result;
+    ota_report_(this->api_, bambuddy_api::OTA_FAILED, 0, "Could not start update");
     this->send_json_(request, 500, action_error("OTA-Task konnte nicht erstellt werden"));
     return;
   }
   if (xSemaphoreTake(result->done, pdMS_TO_TICKS(180000)) != pdTRUE) {
     // The worker still owns result; leave it alone rather than freeing it
     // under a running download.
+    ota_report_(this->api_, bambuddy_api::OTA_FAILED, 0, "Update timed out");
     this->send_json_(request, 504, action_error("Zeit\u00fcberschreitung beim Update"));
     return;
   }
@@ -828,6 +864,10 @@ void SpoolBuddyWeb::loop() {
     this->last_wifi_sync_ms_ = millis();
     sync_wifi_credentials_nvs_(false);
   }
+  if (s_up_active && static_cast<uint32_t>(millis() - s_up_last_chunk_ms) > 15000) {
+    ota_upload_fail(this->api_, "Upload aborted");
+    ESP_LOGW(TAG, "OTA upload timed out waiting for data");
+  }
   if (this->reboot_pending_ && static_cast<int32_t>(millis() - this->reboot_at_ms_) >= 0) {
     this->reboot_pending_ = false;
     ESP_LOGI(TAG, "Reboot requested via web UI");
@@ -863,14 +903,20 @@ void SpoolBuddyWeb::handleBody(AsyncWebServerRequest *request, uint8_t *data, si
         s_up_error[0] = '\0';
         s_up_written = 0;
         s_up_total = total;
+        s_up_pct = 0;
+        s_up_last_chunk_ms = millis();
+        ota_report_(this->api_, bambuddy_api::OTA_DOWNLOADING, 0, "Uploading firmware...");
+        // Same as the GitHub path: mark the running image valid so a local
+        // upload shortly after boot doesn't fail with ROLLBACK_INVALID_STATE.
+        esp_ota_mark_app_valid_cancel_rollback();
         s_up_part = esp_ota_get_next_update_partition(nullptr);
         if (s_up_part == nullptr) {
-          ota_upload_fail("Keine OTA-Partition gefunden");
+          ota_upload_fail(this->api_, "Keine OTA-Partition gefunden");
           return;
         }
         esp_err_t e = esp_ota_begin(s_up_part, OTA_SIZE_UNKNOWN, &s_up_handle);
         if (e != ESP_OK) {
-          ota_upload_fail(esp_err_to_name(e));
+          ota_upload_fail(this->api_, esp_err_to_name(e));
           return;
         }
         s_up_active = true;
@@ -880,10 +926,18 @@ void SpoolBuddyWeb::handleBody(AsyncWebServerRequest *request, uint8_t *data, si
       esp_err_t e = esp_ota_write(s_up_handle, data, len);
       if (e != ESP_OK) {
         esp_ota_abort(s_up_handle);
-        ota_upload_fail(esp_err_to_name(e));
+        ota_upload_fail(this->api_, esp_err_to_name(e));
         return;
       }
       s_up_written += len;
+      s_up_last_chunk_ms = millis();
+      if (s_up_total > 0) {
+        uint8_t pct = (uint8_t) std::min<size_t>(99, (s_up_written * 100) / s_up_total);
+        if (pct != s_up_pct) {
+          s_up_pct = pct;
+          ota_report_(this->api_, bambuddy_api::OTA_DOWNLOADING, pct, "Uploading firmware...");
+        }
+      }
       if (index + len >= total) {
         s_up_active = false;
         e = esp_ota_end(s_up_handle);
@@ -891,12 +945,15 @@ void SpoolBuddyWeb::handleBody(AsyncWebServerRequest *request, uint8_t *data, si
           e = esp_ota_set_boot_partition(s_up_part);
           if (e == ESP_OK) {
             s_up_ok = true;
+            s_up_pct = 100;
+            ota_report_(this->api_, bambuddy_api::OTA_DONE, 100,
+                        "Update installed. Rebooting...");
             ESP_LOGI(TAG, "OTA upload OK (%u bytes)", (unsigned)s_up_written);
           } else {
-            ota_upload_fail(esp_err_to_name(e));
+            ota_upload_fail(this->api_, esp_err_to_name(e));
           }
         } else {
-          ota_upload_fail(esp_err_to_name(e));
+          ota_upload_fail(this->api_, esp_err_to_name(e));
         }
       }
       return;
@@ -984,6 +1041,9 @@ void SpoolBuddyWeb::handleRequest(AsyncWebServerRequest *request) {
       this->reboot_pending_ = true;
       this->reboot_at_ms_ = millis() + 1500;
     } else {
+      if (this->api_ != nullptr && !s_up_failed)
+        this->api_->set_ota_status(bambuddy_api::OTA_FAILED, s_up_pct,
+                                   "No firmware file received");
       this->send_json_(request, 400,
                        action_error(s_up_error[0] ? s_up_error : "Keine Firmware-Datei empfangen."));
     }
@@ -1334,6 +1394,12 @@ void SpoolBuddyWeb::build_status_json_(std::string &out) {
   tag_write.boolean("erase", s.tag_write_erase);
   tag_write.num("deadline_ms", s.tag_write_deadline_ms);
 
+  // firmware update shown on the display
+  Obj ota;
+  ota.num("phase", s.ota_phase);
+  ota.num("progress", s.ota_progress);
+  ota.str("message", s.ota_message);
+
   // spool lookup
   Obj lookup;
   lookup.num("spool_id", s.spool_lookup.spool_id);
@@ -1360,6 +1426,7 @@ void SpoolBuddyWeb::build_status_json_(std::string &out) {
   root.cstr("tag_state", tag_state_name(s.tag_state));
   root.boolean("tag_writable", s.tag_writable);
   root.raw("tag_write", tag_write.done());
+  root.raw("ota", ota.done());
   root.raw("spool_lookup", lookup.done());
   root.num("nfc_scan_generation", s.nfc_scan_generation);
   root.num("unlinked_tag_expiry_ms", s.unlinked_tag_expiry_ms);

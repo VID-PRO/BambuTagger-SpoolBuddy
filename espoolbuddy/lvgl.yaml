@@ -4007,6 +4007,115 @@ lvgl:
                         text_align: CENTER
                         long_mode: WRAP
                     - obj:
+                        id: row_tag_write_count
+                        width: 100%
+                        height: 40
+                        bg_opa: TRANSP
+                        border_width: 0
+                        pad_all: 0
+                        scrollbar_mode: "OFF"
+                        hidden: true
+                        layout:
+                          type: flex
+                          flex_flow: row
+                          pad_column: 8
+                        widgets:
+                          - button:
+                              flex_grow: 1
+                              height: 40
+                              bg_color: 0x1E2A20
+                              border_color: 0x00AE42
+                              border_width: 2
+                              radius: 6
+                              scrollbar_mode: "OFF"
+                              on_click:
+                                then:
+                                  - lambda: |-
+                                      bambuddy->choose_tag_write_count(1);
+                                      lv_async_call([](void *p) { id(render_write).execute(); }, nullptr);
+                              widgets:
+                                - label: {text: "1 Tag", text_font: roboto_16, text_color: 0x00AE42, align: CENTER}
+                          - button:
+                              flex_grow: 1
+                              height: 40
+                              bg_color: 0x1E2A20
+                              border_color: 0x00AE42
+                              border_width: 2
+                              radius: 6
+                              scrollbar_mode: "OFF"
+                              on_click:
+                                then:
+                                  - lambda: |-
+                                      bambuddy->choose_tag_write_count(2);
+                                      lv_async_call([](void *p) { id(render_write).execute(); }, nullptr);
+                              widgets:
+                                - label: {text: "2 Tags", text_font: roboto_16, text_color: 0x00AE42, align: CENTER}
+                          - button:
+                              flex_grow: 1
+                              height: 40
+                              bg_color: 0x2D2D2D
+                              border_color: 0x808080
+                              border_width: 2
+                              radius: 6
+                              scrollbar_mode: "OFF"
+                              on_click:
+                                then:
+                                  - lambda: |-
+                                      bambuddy->cancel_tag_write();
+                                      lv_async_call([](void *p) { id(render_write).execute(); }, nullptr);
+                              widgets:
+                                - label: {text: "Cancel", text_font: roboto_16, text_color: 0xF5F5F5, align: CENTER}
+                    - obj:
+                        id: row_tag_write_label
+                        width: 100%
+                        height: 40
+                        bg_opa: TRANSP
+                        border_width: 0
+                        pad_all: 0
+                        scrollbar_mode: "OFF"
+                        hidden: true
+                        layout:
+                          type: flex
+                          flex_flow: row
+                          pad_column: 8
+                        widgets:
+                          - button:
+                              flex_grow: 1
+                              height: 40
+                              bg_color: 0x1E2A20
+                              border_color: 0x00AE42
+                              border_width: 2
+                              radius: 6
+                              scrollbar_mode: "OFF"
+                              on_click:
+                                then:
+                                  - lambda: |-
+                                      auto s = bambuddy->snapshot();
+                                      #ifdef USE_LABEL_PRINTER
+                                      if (label_printer::global_label_printer != nullptr && s.tag_write_spool_id > 0)
+                                        label_printer::global_label_printer->print_spool(s.tag_write_spool_id);
+                                      #endif
+                                      bambuddy->dismiss_tag_write();
+                                      lv_async_call([](void *p) { id(render_write).execute(); }, nullptr);
+                              widgets:
+                                - label: {text: "Print Label", text_font: roboto_16, text_color: 0x00AE42, align: CENTER}
+                          - button:
+                              flex_grow: 1
+                              height: 40
+                              bg_color: 0x2D2D2D
+                              border_color: 0x808080
+                              border_width: 2
+                              radius: 6
+                              scrollbar_mode: "OFF"
+                              on_click:
+                                then:
+                                  - lambda: |-
+                                      bambuddy->dismiss_tag_write();
+                                      lv_async_call([](void *p) { id(render_write).execute(); }, nullptr);
+                              widgets:
+                                - label: {text: "No", text_font: roboto_16, text_color: 0xF5F5F5, align: CENTER}
+                    - obj:
+                        id: row_tag_write_actions
                         width: 100%
                         height: 40
                         bg_opa: TRANSP
@@ -4977,6 +5086,93 @@ lvgl:
                             - script.execute: qs_dismiss
                         widgets:
                           - label: {text: "\U000F0143", text_font: mdi_24, text_color: 0x808080, align: CENTER}
+
+              # ================ OTA UPDATE MODAL ================================
+              # Firmware update status and progress (GitHub release download or
+              # local .bin upload from the web UI). Follows display_state.ota_*.
+              - obj:
+                  id: ota_modal
+                  width: 80%
+                  height: SIZE_CONTENT
+                  align: CENTER
+                  bg_color: 0x2D2D2D
+                  bg_opa: COVER
+                  border_color: 0x00AE42
+                  border_width: 2
+                  border_opa: COVER
+                  radius: 12
+                  pad_left: 16
+                  pad_right: 16
+                  pad_top: 16
+                  pad_bottom: 16
+                  scrollbar_mode: "OFF"
+                  scrollable: false
+                  shadow_width: 16
+                  shadow_offset_x: 0
+                  shadow_offset_y: 6
+                  shadow_spread: 2
+                  shadow_color: 0x000000
+                  shadow_opa: COVER
+                  hidden: true
+                  layout:
+                    type: flex
+                    flex_flow: column
+                    flex_align_cross: center
+                    pad_row: 10
+                  widgets:
+                    - label:
+                        id: ota_title
+                        width: 100%
+                        text: "Firmware Update"
+                        text_font: roboto_20
+                        text_color: 0x00C64D
+                        text_align: CENTER
+                    - label:
+                        id: ota_msg
+                        width: 100%
+                        text: ""
+                        text_font: roboto_16
+                        text_color: 0xF5F5F5
+                        text_align: CENTER
+                        long_mode: WRAP
+                    - bar:
+                        id: ota_bar
+                        width: 100%
+                        height: 14
+                        min_value: 0
+                        max_value: 100
+                        value: 0
+                        bg_color: 0x1A1A1A
+                        bg_opa: COVER
+                        border_width: 0
+                        radius: 7
+                        pad_all: 0
+                        indicator:
+                          bg_color: 0x00AE42
+                          bg_opa: COVER
+                          radius: 7
+                    - label:
+                        id: ota_pct
+                        width: 100%
+                        text: ""
+                        text_font: roboto_12
+                        text_color: 0xA0A0A0
+                        text_align: CENTER
+                    - button:
+                        id: ota_close_btn
+                        width: 100%
+                        height: 40
+                        bg_color: 0x2D2D2D
+                        border_color: 0x808080
+                        border_width: 2
+                        radius: 6
+                        scrollbar_mode: "OFF"
+                        hidden: true
+                        on_click:
+                          then:
+                            - lambda: 'bambuddy->clear_ota_status();'
+                        widgets:
+                          - label: {text: "Close", text_font: roboto_16, text_color: 0xF5F5F5, align: CENTER}
 
               # ================ WAKE GUARD ====================================
               # Full-screen transparent overlay that sits on top of all other
