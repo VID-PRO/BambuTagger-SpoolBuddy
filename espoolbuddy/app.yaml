@@ -1633,6 +1633,7 @@ script:
     then:
       - lambda: |-
           std::string ssid, pass;
+          #ifdef USE_WIFI
           if (wifi::global_wifi_component != nullptr) {
             const auto sta = wifi::global_wifi_component->get_sta();
             ssid.assign(sta.get_ssid().c_str(), sta.get_ssid().size());
@@ -1644,6 +1645,7 @@ script:
               if (ssid == "YourWiFiSSID") ssid.clear();
             }
           }
+          #endif
           id(wifi_cfg_ssid) = ssid;
           id(wifi_cfg_pass) = pass;
           lv_obj_set_hidden(id(content_wifi), false);
@@ -1656,6 +1658,7 @@ script:
           bool connected = false, ap_active = false;
           std::string cur;
           int rssi = 0;
+          #ifdef USE_WIFI
           if (wifi::global_wifi_component != nullptr) {
             connected = wifi::global_wifi_component->is_connected();
             ap_active = wifi::global_wifi_component->is_ap_active();
@@ -1664,6 +1667,7 @@ script:
             cur.assign(buf);
             rssi = wifi::global_wifi_component->wifi_rssi();
           }
+          #endif
           std::string status;
           if (connected) {
             status = "Connected to " + cur + " (" + std::to_string((int) rssi) + " dBm)";
@@ -1695,11 +1699,16 @@ script:
             lv_label_set_text(id(lbl_wifi_status), "WiFi password is too long (max 64)");
             return;
           }
+          #ifdef USE_WIFI
           if (wifi::global_wifi_component == nullptr) {
             lv_label_set_text(id(lbl_wifi_status), "WiFi component not available");
             return;
           }
           wifi::global_wifi_component->save_wifi_sta(ssid.c_str(), pass.c_str());
+          #else
+          lv_label_set_text(id(lbl_wifi_status), "WiFi component not available");
+          return;
+          #endif
           lv_obj_set_hidden(id(content_wifi), true);
 
   # Switch the Write Tag page tab. Selecting a spool belongs to the tab, so
