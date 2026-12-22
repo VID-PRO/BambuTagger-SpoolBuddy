@@ -285,6 +285,7 @@ async def to_code(config):
         # results through the WiFi scan-results listener.
         from esphome.components import wifi as _wifi
 
+        _wifi.request_wifi_scan_results()
         _wifi.request_wifi_scan_results_listener()
         # A local load cell keeps its tare/calibration in NVS.
         if scale[CONF_TYPE] == SCALE_TYPE_LOCAL:

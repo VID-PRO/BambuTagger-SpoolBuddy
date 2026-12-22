@@ -1762,11 +1762,11 @@ script:
                                ? "Tap SCAN to search for WiFi networks"
                                : s.wifi_scan_message.c_str();
           lv_label_set_text(id(lbl_wifi_scan_status), st);
-          lv_obj_t *btns[6] = {id(wscan_0), id(wscan_1), id(wscan_2),
-                               id(wscan_3), id(wscan_4), id(wscan_5)};
-          lv_obj_t *lbls[6] = {id(wscan_0_l), id(wscan_1_l), id(wscan_2_l),
-                               id(wscan_3_l), id(wscan_4_l), id(wscan_5_l)};
-          for (int i = 0; i < 6; i++) {
+          lv_obj_t *btns[8] = {id(wscan_0), id(wscan_1), id(wscan_2), id(wscan_3),
+                               id(wscan_4), id(wscan_5), id(wscan_6), id(wscan_7)};
+          lv_obj_t *lbls[8] = {id(wscan_0_l), id(wscan_1_l), id(wscan_2_l), id(wscan_3_l),
+                               id(wscan_4_l), id(wscan_5_l), id(wscan_6_l), id(wscan_7_l)};
+          for (int i = 0; i < 8; i++) {
             if (i >= (int) s.wifi_scan_results.size()) {
               lv_obj_set_hidden(btns[i], true);
               continue;
