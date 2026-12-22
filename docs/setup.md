@@ -144,7 +144,11 @@ checks `VID-PRO/BambuTagger-SpoolBuddy` and installs the matching
 `BambuTagger-SpoolBuddy_<Variant>.ota.bin` asset, and a local **.ota.bin / .bin**
 upload writes the image straight into the inactive OTA partition
 (`POST /api/ota/upload`, raw `application/octet-stream`). Both reboot
-automatically and keep settings, calibration and credentials. The setup hotspot
+automatically and keep settings, calibration and credentials. While an update
+runs, the console display shows a firmware-update modal with the current phase,
+a progress bar and percentage (it wakes the screen and keeps it awake); a
+failure shows the reason with a Close button. `GET /api/status` exposes the
+same state under `ota` (`phase`, `progress`, `message`). The setup hotspot
 uses the WPA2 password **`987654321`**.
 
 ---

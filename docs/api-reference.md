@@ -111,6 +111,13 @@ the write popup ends a write still waiting for a tag as a failed write
 ("Cancelled on the console"), which clears it in Bambuddy.
 
 - The write goes to the next NTAG presented, or to one already on the reader.
+- On the full console, a write executed on its own reader first asks whether
+  to write **1 Tag** or **2 Tags**. Two tags receive the same OpenTag3D
+  payload on two different UIDs, with the popup guiding removal of tag 1 and
+  placement of tag 2. The write result sent to Bambuddy carries the first
+  tag's UID; the second tag is not separately linked. Writes routed to a
+  separate scale always write one tag. After success the console can offer to
+  print the spool's label before dismissing the write popup.
 - `ndef_data_hex` is OpenTag3D v1. Bambuddy since maziggy/bambuddy#3500 also
   sends `ndef_v2_hex` (OpenTag3D 2.004), which is written instead when the tag
   has room for it (NTAG215/216). Capacity comes from the tag's own CC in page 3.

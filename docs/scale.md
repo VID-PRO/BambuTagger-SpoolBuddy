@@ -99,6 +99,10 @@ default) to the list.
 With several consoles, the scale's status LED is green while all of them
 answer, blue while only some do and red while none do.
 Tare, Calibrate and tag writes work from any of the consoles.
+A write routed to the scale's reader always writes one tag; the full console's
+1/2-tag prompt applies to writes executed on the console's own reader (the
+post-write label prompt can still appear on the console after the scale reports
+success).
 
 Each console gets its own sender on the scale, so a slow or switched-off
 console never delays updates for the others. After two failed sends in a

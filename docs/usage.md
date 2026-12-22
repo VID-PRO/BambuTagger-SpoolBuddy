@@ -223,6 +223,20 @@ through every screen.
   from Bambuddy's SpoolBuddy **Write** page (`/spoolbuddy/write-tag`).
   Whatever is on the tag is overwritten; Bambu Lab tags are never written.
 
+  On the full console UI, a write executed on the console's own reader first
+  asks **How many tags should be written?** with **1 Tag**, **2 Tags** and
+  **Cancel** before any tag is touched. With **2 Tags** the same payload is
+  written to two different NTAGs: after tag 1 succeeds the popup asks you to
+  remove tag 1 and place tag 2; the second card must have a different UID.
+  Only the first tag's UID is reported to Bambuddy as the write result; the
+  second tag receives the same OpenTag3D data. **Cancel** while waiting for
+  tag 2 completes the write with tag 1 as successful. After a successful
+  write the full console asks **Print Label** / **No** when a
+  [label printer](label-printer.md) is configured, whether the write came
+  from the tag menu, the Write tab, the web UI or Bambuddy. Writes routed to a
+  separate scale still offer the label prompt after success, but always write
+  one tag there; the Lite and headless scale show neither prompt.
+
   <img src="images/ui/full/tag-menu.png" alt="Tag menu for tag 04C0FFEE000001, spool #36 PLA Bone White: Write spool to tag, Unlink and Cancel" width="360">
   <img src="images/ui/full/tag-write-waiting.png" alt="Popup Write spool #36: Place the tag on the console's reader (60 s), with a Cancel button" width="360">
   <img src="images/ui/full/tag-write-done.png" alt="Popup Tag written: Spool #36 is on the tag, with an OK button" width="360">
@@ -262,7 +276,9 @@ through every screen.
   selects it for writing; **Replace Tag** lists tagged spools, warns that the
   old tag will be unlinked and offers **Replace Tag** and **Untag Selected
   Spool**. The right-hand panel shows the selected spool, tag/UID detection
-  and write progress/success/error states.
+  and write progress/success/error states. On the full console a write opens
+  the **1 Tag / 2 Tags** prompt first (also when started from Bambuddy or the
+  web UI); after success the **Print Label / No** prompt appears above it.
 
   <img src="images/ui/full/write-existing.png" alt="Write tab, Existing Spool: list of untagged spools and NFC status panel" width="360">
   <img src="images/ui/full/write-selected.png" alt="Write tab with a spool selected and Write Tag button" width="360">
@@ -286,6 +302,15 @@ through every screen.
   poll interval (30 s by default).
 
   <img src="images/ui/full/plate-clear.png" alt="Build Plate Clear popup: Please confirm that the build plate has been cleared, with Discard and Confirm" width="360">
+
+- **Software updates**: updates started from the web UI's **System** page
+  (GitHub release or local `.bin` upload) show a modal on the full console
+  display with the current phase (**Checking for update...**,
+  **Downloading update...** / **Uploading firmware...**,
+  **Update installed. Rebooting...**), a progress bar and percentage. The
+  display wakes for an update and stays awake while it runs. A failed update
+  shows the reason and a **Close** button; the same state is available as
+  `ota` in `/api/status` (`phase`, `progress`, `message`).
 
 - **Header clock format**: follows Bambuddy's **Time format** setting.
   **12h** shows `2:05 PM`; **24h** and **System** both show `14:05`, since

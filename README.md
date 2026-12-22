@@ -69,7 +69,7 @@ firmware talks to over the network — you'll need a
 ## Pick your console
 
 | | [WT32-SC01 Plus](docs/console-wt32sc01.md) | [Panda Touch](docs/console-pandatouch.md) ⭐ recommended | [Sunton ESP32-8048S043](docs/console-esp32-8048s043.md) | [Lite](docs/console-lite.md) |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | Screen | 3.5″, 480×320 | 5″, 800×480 | 4.3″, 800×480 | 1.47″, 172×320 (Waveshare ESP32-S3-Touch-LCD-1.47) |
 | NFC built in | ✅ | ✅ via an external PN532 on I²C | ✅ via an external PN532 on I²C | ✅ via an external PN532 on I²C |
 | Scale | ✅ | ✅ via an external NAU7802 on I²C | ✅ via an external NAU7802 on I²C | ✅ via an external NAU7802 on I²C |
@@ -138,12 +138,12 @@ mode alongside the captive portal.
 Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded web UI.
 
 | Page | Description |
-|---|---|
+| --- | --- |
 | **Übersicht** | Backend/printer/NFC/scale health, live weight with tare & calibration, current NFC tag/spool with link/create/write/unlink actions, plate-clear & archive prompts |
 | **Drucker** | Selected printer telemetry, AMS units/trays with assign/remove spool, smart plug toggles |
 | **Inventar** | Active spools with remaining filament, tag write / weigh / untag / archive, new-spool form, storage locations with tag linking |
 | **Netzwerk** | WiFi status and credentials, hotspot/captive-portal info |
-| **System** | Device/firmware info, memory, active tag-write status, GitHub-release & local OTA update, reboot |
+| **System** | Device/firmware info, memory, active tag-write status, GitHub-release & local OTA update (status and progress shown on the console display), reboot |
 
 The UI sources live in `web/` (React + Vite) and are embedded as gzip-compressed
 assets by `scripts/embed_web_spoolbuddy.py` into
@@ -200,6 +200,11 @@ See
 unlinked tags, weighing, writing tags, sleep behavior, and what the status
 LEDs mean.
 
+On the full console UI, a tag write first asks whether **1 Tag** or **2 Tags**
+should be written, then offers **Print Label** / **No** after success. A
+firmware update started from the web UI is shown on the console display with
+its status and a progress bar (and wakes the screen while it runs).
+
 ---
 
 ## More documentation
@@ -208,14 +213,14 @@ LEDs mean.
 - **[BambuTagger - SpoolBuddy vs. SpoolBuddy](docs/comparison.md)** — how this compares
   to the official Raspberry Pi client, feature by feature and on cost
 - **[Setup & flashing](docs/setup.md)** — install ESPHome, secrets, first
-  flash, OTA updates
+  flash, OTA updates (with status/progress on the display)
 - **[Built-in load cell](docs/console-builtin-scale.md)** — optional:
   one box on [SpoolmanScale hardware](docs/console-builtin-scale.md#spoolmanscale-hardware-nau7802),
   or wire an HX711 straight to the console (untested)
 - **[Label printer](docs/label-printer.md)** — optional: print spool labels
   on a Phomemo M220 or Clabel CT221B over Bluetooth LE, or a Brother QL on
-  the network, from the spool screen or an AMS slot — with a runtime printer
-  picker for M220 + CT221B
+  the network, from the spool screen, an AMS slot or directly after a full
+  console tag write — with a runtime printer picker for M220 + CT221B
 - **[Configuration reference](docs/configuration.md)** — every tunable
   setting, what it does, and its default
 - **[API reference](docs/api-reference.md)** — the Bambuddy endpoints this

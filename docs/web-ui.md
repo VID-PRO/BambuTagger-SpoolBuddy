@@ -64,7 +64,8 @@ WiFi status and credentials, plus hotspot and captive-portal information.
 </p>
 
 Device and firmware information, memory usage, active tag-write status and
-reboot.
+reboot. Firmware updates (GitHub release or local upload) also show their
+status and progress on the console display while they run.
 
 ## Embedding & API
 

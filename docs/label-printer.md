@@ -19,7 +19,11 @@ spool in Bambuddy. The console only turns it into the printer's dots and
 sends it.
 
 On the Lite console, **Print Label** is in the spool's action sheet (tap the
-spool view); the Lite has no AMS slot card.
+spool view); the Lite has no AMS slot card. On the full console an additional
+prompt **Print Label / No** appears after every successful tag write (once
+all selected tags are written) when a label printer is configured; the
+**Print Label** button remains available on the spool screen and AMS slot card.
+Lite consoles do not show the tag-write prompts and always write one tag.
 
 Add one of the printer packages below, not two. To switch between an M220 and
 a CT221B on the console itself, use the combined
