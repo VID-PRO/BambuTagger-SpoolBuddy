@@ -361,6 +361,17 @@ struct PrinterInfo {
   std::string model;
 };
 
+/** One nearby WiFi network from a user-requested scan (Settings > WiFi). */
+struct WifiScanEntry {
+  std::string ssid;
+  int8_t rssi{0};
+  bool secure{false};
+  bool operator==(const WifiScanEntry &o) const {
+    return ssid == o.ssid && rssi == o.rssi && secure == o.secure;
+  }
+  bool operator!=(const WifiScanEntry &o) const { return !(*this == o); }
+};
+
 /** Lightweight summary of a spool for the picker grid (9 most-recent) */
 struct SpoolSummary {
   int id{0};
@@ -513,6 +524,13 @@ struct DisplayState {
   std::string assign_note;
   std::string assign_note_short;
   bool assign_note_loading{false};
+
+  // User-requested WiFi scan (Settings > WiFi on the display)
+  std::vector<WifiScanEntry> wifi_scan_results;
+  bool wifi_scan_running{false};
+  bool wifi_scan_done{false};
+  std::string wifi_scan_message;
+  uint32_t wifi_scan_generation{0};
 
   // Printer & AMS state
   std::vector<PrinterInfo> printers;
@@ -776,6 +794,9 @@ class BambuddyAPIComponent : public Component {
   // currently stored key.
   bool configure_backend(const std::string &url, const std::string &api_key,
                          std::string &error);
+  // Display Settings > WiFi: scan nearby access points (runs on the HTTP task
+  // so the LVGL main loop stays responsive).
+  void request_wifi_scan();
 
   // Called by the AMS slot detail modal to remove an inventory assignment for
   // a given slot.  Immediately zeroes the local spool_id for visual feedback
@@ -1274,6 +1295,7 @@ class BambuddyAPIComponent : public Component {
       // (weight is NOT a job kind — see weight_push_dirty_ — because pushing
       // it as a queued one-shot job could silently drop readings that arrive
       // while an earlier push, possibly to several consoles, is in flight)
+      WIFI_SCAN,               // user-requested nearby WiFi scan (esp_wifi_scan_start)
       SCALE_PUSH_NFC_SCANNED,  // POST {console_url}/scale/nfc/tag-scanned
       SCALE_PUSH_NFC_REMOVED,  // POST {console_url}/scale/nfc/tag-removed
     } kind;
@@ -1384,6 +1406,7 @@ class BambuddyAPIComponent : public Component {
   bool api_system_command_result(const std::string &command, bool success,
                                  const std::string &message);
   void api_get_printers();
+  void api_wifi_scan();
   // Bambuddy backend URL/API key persisted in NVS so GitHub release OTA
   // (compiled with placeholder secrets) keeps the device's real settings.
   void load_backend_config_nvs();

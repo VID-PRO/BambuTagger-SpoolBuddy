@@ -695,6 +695,9 @@ void BambuddyAPIComponent::http_task_loop() {
         case HttpJob::CONTROL_POWER_PLUG:
           api_control_power_plug(job.i1, job.i2 != 0);
           break;
+        case HttpJob::WIFI_SCAN:
+          api_wifi_scan();
+          break;
         case HttpJob::SCALE_PUSH_NFC_SCANNED:
         case HttpJob::SCALE_PUSH_NFC_REMOVED:
           // Satellite-only job kinds — never enqueued here since the
@@ -2930,6 +2933,99 @@ void BambuddyAPIComponent::select_printer_by_id(const std::string &id) {
   }
   unlock_state();
   if (idx >= 0) set_selected_printer(idx);
+}
+
+void BambuddyAPIComponent::request_wifi_scan() {
+  lock_state();
+  if (display_state_.wifi_scan_running) {
+    unlock_state();
+    return;
+  }
+  display_state_.wifi_scan_running = true;
+  display_state_.wifi_scan_done = false;
+  display_state_.wifi_scan_results.clear();
+  display_state_.wifi_scan_message = "Scanning for WiFi networks...";
+  display_state_.wifi_scan_generation++;
+  unlock_state();
+  HttpJob job;
+  job.kind = HttpJob::WIFI_SCAN;
+  if (!enqueue_job(job)) {
+    lock_state();
+    display_state_.wifi_scan_running = false;
+    display_state_.wifi_scan_done = true;
+    display_state_.wifi_scan_message = "Scan could not be queued";
+    display_state_.wifi_scan_generation++;
+    unlock_state();
+  }
+}
+
+void BambuddyAPIComponent::api_wifi_scan() {
+  std::vector<WifiScanEntry> entries;
+  std::string message = "No WiFi networks found";
+#ifdef USE_WIFI
+  wifi_scan_config_t config = {};
+  config.show_hidden = false;
+  config.scan_type = WIFI_SCAN_TYPE_ACTIVE;
+  config.scan_time.active.min = 80;
+  config.scan_time.active.max = 200;
+  esp_err_t err = ESP_FAIL;
+  for (int attempt = 0; attempt < 5; attempt++) {
+    err = esp_wifi_scan_start(&config, true);
+    if (err == ESP_OK) break;
+    if (err == ESP_ERR_WIFI_STATE || err == ESP_ERR_WIFI_NOT_STARTED || err == ESP_ERR_WIFI_NOT_INIT) {
+      vTaskDelay(pdMS_TO_TICKS(400));
+      continue;
+    }
+    break;
+  }
+  if (err == ESP_OK) {
+    uint16_t ap_count = 0;
+    if (esp_wifi_scan_get_ap_num(&ap_count) == ESP_OK && ap_count > 0) {
+      if (ap_count > 24) ap_count = 24;
+      std::vector<wifi_ap_record_t> records(ap_count);
+      uint16_t got = ap_count;
+      if (esp_wifi_scan_get_ap_records(&got, records.data()) == ESP_OK) {
+        for (uint16_t i = 0; i < got; i++) {
+          if (records[i].ssid[0] == '\0') continue;
+          std::string ssid(reinterpret_cast<const char *>(records[i].ssid));
+          const int8_t rssi = records[i].rssi;
+          const bool secure = records[i].authmode != WIFI_AUTH_OPEN;
+          auto it = std::find_if(entries.begin(), entries.end(),
+                                 [&](const WifiScanEntry &e) { return e.ssid == ssid; });
+          if (it == entries.end()) {
+            WifiScanEntry e;
+            e.ssid = ssid;
+            e.rssi = rssi;
+            e.secure = secure;
+            entries.push_back(std::move(e));
+          } else if (rssi > it->rssi) {
+            it->rssi = rssi;
+            it->secure = secure;
+          }
+        }
+        esp_wifi_clear_ap_list();
+      }
+      std::sort(entries.begin(), entries.end(),
+                [](const WifiScanEntry &a, const WifiScanEntry &b) { return a.rssi > b.rssi; });
+    }
+    if (!entries.empty()) {
+      message = std::to_string(entries.size()) + " WiFi networks found";
+    }
+  } else {
+    message = std::string("WiFi scan failed: ") + esp_err_to_name(err);
+  }
+#else
+  message = "WiFi scan not available";
+#endif
+  const size_t count = entries.size();
+  lock_state();
+  display_state_.wifi_scan_running = false;
+  display_state_.wifi_scan_done = true;
+  display_state_.wifi_scan_message = message;
+  display_state_.wifi_scan_results = std::move(entries);
+  display_state_.wifi_scan_generation++;
+  unlock_state();
+  ESP_LOGI(TAG, "WiFi scan finished: %s (%u networks)", message.c_str(), (unsigned) count);
 }
 
 void BambuddyAPIComponent::api_get_printers() {

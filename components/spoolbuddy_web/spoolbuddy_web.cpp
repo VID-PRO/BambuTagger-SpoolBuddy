@@ -1249,6 +1249,23 @@ void SpoolBuddyWeb::build_status_json_(std::string &out) {
     printers.push_back(po.done());
   }
 
+  // User-requested WiFi scan (display Settings > WiFi / web test API)
+  std::vector<std::string> wifi_nets;
+  wifi_nets.reserve(s.wifi_scan_results.size());
+  for (const auto &n : s.wifi_scan_results) {
+    Obj no;
+    no.str("ssid", n.ssid);
+    no.num("rssi", n.rssi);
+    no.boolean("secure", n.secure);
+    wifi_nets.push_back(no.done());
+  }
+  Obj wifi_scan;
+  wifi_scan.boolean("running", s.wifi_scan_running);
+  wifi_scan.boolean("done", s.wifi_scan_done);
+  wifi_scan.str("message", s.wifi_scan_message);
+  wifi_scan.num("generation", s.wifi_scan_generation);
+  wifi_scan.raw("networks", arr(wifi_nets));
+
   // AMS units
   std::vector<std::string> units;
   units.reserve(s.ams_units.size());
@@ -1359,6 +1376,7 @@ void SpoolBuddyWeb::build_status_json_(std::string &out) {
   root.str("selected_printer_id", s.selected_printer_id);
   root.boolean("printer_connected", s.printer_connected);
   root.raw("printers", arr(printers));
+  root.raw("wifi_scan", wifi_scan.done());
   root.str("backend_url", this->api_->get_backend_url());
   root.boolean("backend_api_key_set", !this->api_->get_api_key().empty());
   root.raw("printer", printer.done());
@@ -1441,6 +1459,10 @@ bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &b
     }
     error = "printer_id fehlt";
     return false;
+  }
+  if (path == "/api/actions/wifi-scan") {
+    this->api_->request_wifi_scan();
+    return true;
   }
   if (path == "/api/actions/backend-config") {
     std::string url, api_key;

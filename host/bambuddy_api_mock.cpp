@@ -333,6 +333,15 @@ void BambuddyAPIComponent::select_printer_by_id(const std::string &id) {
   }
 }
 
+void BambuddyAPIComponent::request_wifi_scan() {
+  auto &ds = display_state_;
+  ds.wifi_scan_results = {{"Demo-WLAN", -42, true}, {"Guest-WiFi", -68, false}};
+  ds.wifi_scan_running = false;
+  ds.wifi_scan_done = true;
+  ds.wifi_scan_message = "2 WiFi networks found";
+  ds.wifi_scan_generation++;
+}
+
 bool BambuddyAPIComponent::configure_backend(const std::string &url, const std::string &api_key,
                                              std::string &error) {
   if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {

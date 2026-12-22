@@ -84,6 +84,10 @@ esphome:
                 id(wifi_cfg_ssid) = txt;
               } else if (mode == 9) {
                 id(wifi_cfg_pass) = txt;
+              } else if (mode == 10) {
+                id(bambuddy_cfg_url) = txt;
+              } else if (mode == 11) {
+                id(bambuddy_cfg_key) = txt;
               }
             }, LV_EVENT_VALUE_CHANGED, nullptr);
             // ---- On-screen keyboard (plain buttons, shared UI fonts) ----
@@ -427,6 +431,15 @@ globals:
     type: std::string
     restore_value: no
     initial_value: '""'
+  # ---- Settings > Bambuddy page state ----
+  - id: bambuddy_cfg_url
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+  - id: bambuddy_cfg_key
+    type: std::string
+    restore_value: no
+    initial_value: '""'
   # ---- Pi-style Inventory / Write page state ----
   - id: inv_search             # Inventory search query (lower-ranked live filter)
     type: std::string
@@ -626,6 +639,7 @@ script:
           lv_obj_set_hidden(id(content_features), true);
           lv_obj_set_hidden(id(content_storage), true);
           lv_obj_set_hidden(id(content_wifi), true);
+          lv_obj_set_hidden(id(content_bambuddy), true);
 
   # Inventory detail card. Tapping a row calls inv_open with that spool's ID;
   # lookup_spool() is the GET /inventory/spools/{id} the spool-ID keypad
@@ -1597,6 +1611,8 @@ script:
           else if (mode == 7) initial = id(write_new_color_hex);
           else if (mode == 8) initial = id(wifi_cfg_ssid);
           else if (mode == 9) initial = id(wifi_cfg_pass);
+          else if (mode == 10) initial = id(bambuddy_cfg_url);
+          else if (mode == 11) initial = id(bambuddy_cfg_key);
           const char *ph = "";
           if (mode == 0) ph = "Search spools...";
           else if (mode == 1) ph = "Search by material, color, brand...";
@@ -1607,8 +1623,10 @@ script:
           else if (mode == 7) ph = "RRGGBB";
           else if (mode == 8) ph = "WiFi name";
           else if (mode == 9) ph = "WiFi password";
+          else if (mode == 10) ph = "http://192.168.1.50:8000";
+          else if (mode == 11) ph = "Bambuddy API key";
           lv_textarea_set_placeholder_text(id(text_modal_input), ph);
-          lv_textarea_set_password_mode(id(text_modal_input), mode == 9);
+          lv_textarea_set_password_mode(id(text_modal_input), mode == 9 || mode == 11);
           lv_textarea_set_text(id(text_modal_input), initial.c_str());
           lv_textarea_set_cursor_pos(id(text_modal_input), LV_TEXTAREA_CURSOR_LAST);
           lv_obj_set_hidden(id(text_modal), false);
@@ -1622,6 +1640,8 @@ script:
           int m = id(text_modal_mode);
           if (m == 8 || m == 9) {
             id(refresh_wifi_ui).execute();
+          } else if (m == 10 || m == 11) {
+            id(refresh_bambuddy_ui).execute();
           } else if (m >= 2) {
             id(render_write).execute();
           } else if (m == 0) {
@@ -1679,6 +1699,7 @@ script:
           lv_label_set_text(id(lbl_wifi_status), status.c_str());
           lv_label_set_text(id(lbl_wifi_ssid), id(wifi_cfg_ssid).empty() ? "-" : id(wifi_cfg_ssid).c_str());
           lv_label_set_text(id(lbl_wifi_pass), id(wifi_cfg_pass).empty() ? "(empty)" : "********");
+          id(render_wifi_scan).execute();
 
   - id: wifi_save
     then:
@@ -1710,6 +1731,101 @@ script:
           return;
           #endif
           lv_obj_set_hidden(id(content_wifi), true);
+
+  # ---- Settings > WiFi: network scan ----
+  - id: wifi_scan_start
+    then:
+      - lambda: |-
+          lv_label_set_text(id(lbl_wifi_scan_status), "Scanning for WiFi networks...");
+          bambuddy->request_wifi_scan();
+
+  - id: wifi_scan_choose
+    parameters:
+      idx: int
+    then:
+      - lambda: |-
+          auto s = bambuddy->snapshot();
+          if (idx < 0 || idx >= (int) s.wifi_scan_results.size()) return;
+          const std::string selected = s.wifi_scan_results[idx].ssid;
+          if (id(wifi_cfg_ssid) != selected) id(wifi_cfg_pass) = "";
+          id(wifi_cfg_ssid) = selected;
+          id(refresh_wifi_ui).execute();
+
+  - id: render_wifi_scan
+    then:
+      - lambda: |-
+          auto s = bambuddy->snapshot();
+          static uint32_t last_gen = 0xFFFFFFFF;
+          if (s.wifi_scan_generation == last_gen) return;
+          last_gen = s.wifi_scan_generation;
+          const char *st = s.wifi_scan_message.empty()
+                               ? "Tap SCAN to search for WiFi networks"
+                               : s.wifi_scan_message.c_str();
+          lv_label_set_text(id(lbl_wifi_scan_status), st);
+          lv_obj_t *btns[6] = {id(wscan_0), id(wscan_1), id(wscan_2),
+                               id(wscan_3), id(wscan_4), id(wscan_5)};
+          lv_obj_t *lbls[6] = {id(wscan_0_l), id(wscan_1_l), id(wscan_2_l),
+                               id(wscan_3_l), id(wscan_4_l), id(wscan_5_l)};
+          for (int i = 0; i < 6; i++) {
+            if (i >= (int) s.wifi_scan_results.size()) {
+              lv_obj_set_hidden(btns[i], true);
+              continue;
+            }
+            lv_obj_set_hidden(btns[i], false);
+            const auto &net = s.wifi_scan_results[i];
+            char buf[96];
+            snprintf(buf, sizeof(buf), "%s  (%d dBm%s)", net.ssid.c_str(), (int) net.rssi,
+                     net.secure ? ", locked" : "");
+            lv_label_set_text(lbls[i], buf);
+          }
+
+  # ---- Settings > Bambuddy connection page ----
+  - id: bambuddy_page_open
+    then:
+      - lambda: |-
+          id(bambuddy_cfg_url) = bambuddy->get_backend_url();
+          id(bambuddy_cfg_key) = bambuddy->get_api_key();
+          lv_obj_set_hidden(id(content_bambuddy), false);
+          id(refresh_bambuddy_ui).execute();
+
+  - id: refresh_bambuddy_ui
+    then:
+      - lambda: |-
+          if (lv_obj_is_hidden(id(content_bambuddy))) return;
+          auto s = bambuddy->snapshot();
+          std::string status;
+          if (s.backend_state == bambuddy_api::BackendState::REGISTERED) {
+            status = "Connected to Bambuddy";
+          } else if (s.backend_state == bambuddy_api::BackendState::CONNECTING) {
+            status = "Connecting to Bambuddy...";
+          } else if (s.backend_state == bambuddy_api::BackendState::ERROR) {
+            status = "Connection failed - check URL and API key";
+          } else {
+            status = "Not connected";
+          }
+          lv_label_set_text(id(lbl_bambuddy_status), status.c_str());
+          lv_label_set_text(id(lbl_bambuddy_url), id(bambuddy_cfg_url).empty() ? "-" : id(bambuddy_cfg_url).c_str());
+          lv_label_set_text(id(lbl_bambuddy_key), id(bambuddy_cfg_key).empty() ? "(empty)" : "********");
+
+  - id: bambuddy_save
+    then:
+      - lambda: |-
+          auto trim = [](std::string v) {
+            size_t a = 0, b = v.size();
+            while (a < b && (v[a] == ' ' || v[a] == '\t' || v[a] == '\r' || v[a] == '\n')) a++;
+            while (b > a && (v[b - 1] == ' ' || v[b - 1] == '\t' || v[b - 1] == '\r' || v[b - 1] == '\n')) b--;
+            return v.substr(a, b - a);
+          };
+          std::string url = trim(id(bambuddy_cfg_url));
+          std::string key = trim(id(bambuddy_cfg_key));
+          std::string err;
+          if (!bambuddy->configure_backend(url, key, err)) {
+            lv_label_set_text(id(lbl_bambuddy_status), err.c_str());
+            return;
+          }
+          id(bambuddy_cfg_url) = url;
+          id(bambuddy_cfg_key) = key;
+          lv_label_set_text(id(lbl_bambuddy_status), "Saved - reconnecting...");
 
   # Switch the Write Tag page tab. Selecting a spool belongs to the tab, so
   # leave the old selection (and a finished write result) behind.
@@ -4881,3 +4997,4 @@ interval:
       - script.execute: ui_refresh
       - script.execute: render_status
       - script.execute: refresh_wifi_ui
+      - script.execute: refresh_bambuddy_ui
