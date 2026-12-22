@@ -508,6 +508,25 @@ lvgl:
                                                 widgets:
                                                   - label: {flex_grow: 1, text: "Storage Locations", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5}
                                                   - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x00C64D}
+                                            - button:
+                                                id: btn_wifi_page
+                                                grid_cell_row_pos: 3
+                                                grid_cell_column_pos: 0
+                                                styles: sty_card
+                                                scrollbar_mode: "OFF"
+                                                layout:
+                                                  type: flex
+                                                  flex_flow: row
+                                                  flex_align_cross: center
+                                                  flex_align_track: center
+                                                pad_left: 16
+                                                pad_right: 16
+                                                on_click:
+                                                  then:
+                                                    - lambda: 'id(wifi_page_open).execute();'
+                                                widgets:
+                                                  - label: {flex_grow: 1, text: "WiFi", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5}
+                                                  - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x00C64D}
 
                                 # ---- App version (bottom-left; text set in apply_tab from
                                 #      esphome.project.version via ESPHOME_PROJECT_VERSION).
@@ -826,6 +845,199 @@ lvgl:
                                                           - script.execute: {id: confirm_open, action: 3, message: "Reboot the console now?", ok_label: "Reboot"}
                                                       widgets:
                                                         - label: {text: "Reboot", text_font: roboto_16, pad_top: 4, text_color: 0xFF8888, align: CENTER}
+
+                                # ---- WiFi subpage (Settings > WiFi) ----
+                                - obj:
+                                    id: content_wifi
+                                    width: 100%
+                                    height: 100%
+                                    bg_color: 0x1A1A1A
+                                    bg_opa: COVER
+                                    border_width: 0
+                                    radius: 0
+                                    pad_all: 0
+                                    scrollbar_mode: "OFF"
+                                    hidden: true
+                                    layout:
+                                      type: flex
+                                      flex_flow: column
+                                      pad_row: 6
+                                    widgets:
+                                      # Header with back button
+                                      - obj:
+                                          width: 100%
+                                          height: 28
+                                          styles: sty_bar
+                                          scrollbar_mode: "OFF"
+                                          widgets:
+                                            - button:
+                                                width: 40
+                                                height: 28
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                radius: 0
+                                                pad_all: 0
+                                                scrollbar_mode: "OFF"
+                                                on_click:
+                                                  then:
+                                                    - lambda: 'lv_obj_set_hidden(id(content_wifi), true);'
+                                                widgets:
+                                                  - label: {text: "\U000F0141", text_font: mdi_24, text_color: 0x00C64D, align: CENTER}
+                                            - label:
+                                                width: 100%
+                                                text: "WiFi"
+                                                text_font: roboto_20
+                                                pad_top: 5
+                                                text_color: 0x00C64D
+                                                text_align: CENTER
+                                                align: CENTER
+                                      # Separator
+                                      - obj:
+                                          width: 100%
+                                          height: 1
+                                          bg_color: 0x3D3D3D
+                                          bg_opa: COVER
+                                          border_width: 0
+                                          radius: 0
+                                          scrollbar_mode: "OFF"
+                                      - obj:
+                                          id: content_wifi_rows
+                                          width: 100%
+                                          flex_grow: 1
+                                          bg_opa: TRANSP
+                                          border_width: 0
+                                          pad_left: 14
+                                          pad_right: 10
+                                          pad_top: 8
+                                          pad_bottom: 8
+                                          scrollbar_mode: "OFF"
+                                          layout:
+                                            type: flex
+                                            flex_flow: column
+                                            pad_row: 12
+                                          widgets:
+                                            - label:
+                                                id: lbl_wifi_status
+                                                width: 100%
+                                                text: "WiFi"
+                                                text_font: roboto_16
+                                                text_color: 0xA0A0A0
+                                                long_mode: WRAP
+                                            - obj:
+                                                width: 100%
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_all: 0
+                                                scrollbar_mode: "OFF"
+                                                layout:
+                                                  type: flex
+                                                  flex_flow: row
+                                                  flex_align_cross: center
+                                                  pad_column: 8
+                                                widgets:
+                                                  - label:
+                                                      width: 110
+                                                      text: "Network"
+                                                      text_font: roboto_16
+                                                      pad_top: 4
+                                                      text_color: 0xA0A0A0
+                                                  - button:
+                                                      id: btn_wifi_ssid
+                                                      flex_grow: 1
+                                                      height: 36
+                                                      styles: sty_card
+                                                      scrollbar_mode: "OFF"
+                                                      layout:
+                                                        type: flex
+                                                        flex_flow: row
+                                                        flex_align_cross: center
+                                                        pad_column: 6
+                                                      pad_left: 8
+                                                      pad_right: 8
+                                                      on_click:
+                                                        then:
+                                                          - lambda: 'id(text_modal_open).execute(std::string("WiFi name (SSID)"), 8);'
+                                                      widgets:
+                                                        - label: {id: lbl_wifi_ssid, flex_grow: 1, text: "-", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5, long_mode: DOT}
+                                                        - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x00C64D}
+                                            - obj:
+                                                width: 100%
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_all: 0
+                                                scrollbar_mode: "OFF"
+                                                layout:
+                                                  type: flex
+                                                  flex_flow: row
+                                                  flex_align_cross: center
+                                                  pad_column: 8
+                                                widgets:
+                                                  - label:
+                                                      width: 110
+                                                      text: "Password"
+                                                      text_font: roboto_16
+                                                      pad_top: 4
+                                                      text_color: 0xA0A0A0
+                                                  - button:
+                                                      id: btn_wifi_pass
+                                                      flex_grow: 1
+                                                      height: 36
+                                                      styles: sty_card
+                                                      scrollbar_mode: "OFF"
+                                                      layout:
+                                                        type: flex
+                                                        flex_flow: row
+                                                        flex_align_cross: center
+                                                        pad_column: 6
+                                                      pad_left: 8
+                                                      pad_right: 8
+                                                      on_click:
+                                                        then:
+                                                          - lambda: 'id(text_modal_open).execute(std::string("WiFi password"), 9);'
+                                                      widgets:
+                                                        - label: {id: lbl_wifi_pass, flex_grow: 1, text: "(empty)", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5, long_mode: DOT}
+                                                        - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x00C64D}
+                                            - obj:
+                                                width: 100%
+                                                height: 40
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_all: 0
+                                                clickable: false
+                                                scrollbar_mode: "OFF"
+                                                layout:
+                                                  type: flex
+                                                  flex_flow: row
+                                                  pad_column: 8
+                                                widgets:
+                                                  - button:
+                                                      id: btn_wifi_save
+                                                      flex_grow: 1
+                                                      height: 38
+                                                      bg_color: 0x1F3A2A
+                                                      border_color: 0x00AE42
+                                                      border_width: 2
+                                                      radius: 6
+                                                      scrollbar_mode: "OFF"
+                                                      on_click:
+                                                        then:
+                                                          - lambda: 'id(wifi_save).execute();'
+                                                      widgets:
+                                                        - label: {text: "SAVE & CONNECT", text_font: roboto_16, text_color: 0xF5F5F5, align: CENTER}
+                                                  - button:
+                                                      id: btn_wifi_back
+                                                      flex_grow: 1
+                                                      height: 38
+                                                      bg_color: 0x333333
+                                                      border_color: 0x808080
+                                                      border_width: 1
+                                                      radius: 6
+                                                      scrollbar_mode: "OFF"
+                                                      on_click:
+                                                        then:
+                                                          - lambda: 'lv_obj_set_hidden(id(content_wifi), true);'
+                                                      widgets:
+                                                        - label: {text: "Back", text_font: roboto_16, text_color: 0xF5F5F5, align: CENTER}
 
                                 # ---- Features subpage (overlays full content_cfg area) ----
                                 # Sound | Plate Clear confirmation toggle.

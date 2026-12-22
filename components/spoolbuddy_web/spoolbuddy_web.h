@@ -55,6 +55,7 @@ class SpoolBuddyWeb : public Component, public AsyncWebHandler {
   std::string response_body_;
   volatile bool reboot_pending_{false};
   volatile uint32_t reboot_at_ms_{0};
+  uint32_t last_wifi_sync_ms_{0};
 };
 
 }  // namespace spoolbuddy_web

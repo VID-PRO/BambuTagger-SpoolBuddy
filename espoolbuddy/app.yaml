@@ -80,6 +80,10 @@ esphome:
                 id(write_new_subtype) = txt;
               } else if (mode == 7) {
                 id(write_new_color_hex) = txt;
+              } else if (mode == 8) {
+                id(wifi_cfg_ssid) = txt;
+              } else if (mode == 9) {
+                id(wifi_cfg_pass) = txt;
               }
             }, LV_EVENT_VALUE_CHANGED, nullptr);
             // ---- On-screen keyboard (plain buttons, shared UI fonts) ----
@@ -414,6 +418,15 @@ globals:
     type: int                       # loaded into an AMS slot, 0 = leave it as-is
     restore_value: yes              # (Bambuddy itself does not clear it automatically)
     initial_value: '1'
+  # ---- Settings > WiFi page state ----
+  - id: wifi_cfg_ssid
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+  - id: wifi_cfg_pass
+    type: std::string
+    restore_value: no
+    initial_value: '""'
   # ---- Pi-style Inventory / Write page state ----
   - id: inv_search             # Inventory search query (lower-ranked live filter)
     type: std::string
@@ -612,6 +625,7 @@ script:
           lv_obj_set_hidden(id(content_system), true);
           lv_obj_set_hidden(id(content_features), true);
           lv_obj_set_hidden(id(content_storage), true);
+          lv_obj_set_hidden(id(content_wifi), true);
 
   # Inventory detail card. Tapping a row calls inv_open with that spool's ID;
   # lookup_spool() is the GET /inventory/spools/{id} the spool-ID keypad
@@ -1581,6 +1595,8 @@ script:
           else if (mode == 5) initial = id(write_new_weight);
           else if (mode == 6) initial = id(write_new_subtype);
           else if (mode == 7) initial = id(write_new_color_hex);
+          else if (mode == 8) initial = id(wifi_cfg_ssid);
+          else if (mode == 9) initial = id(wifi_cfg_pass);
           const char *ph = "";
           if (mode == 0) ph = "Search spools...";
           else if (mode == 1) ph = "Search by material, color, brand...";
@@ -1589,7 +1605,10 @@ script:
           else if (mode == 5) ph = "1000";
           else if (mode == 6) ph = "Basic";
           else if (mode == 7) ph = "RRGGBB";
+          else if (mode == 8) ph = "WiFi name";
+          else if (mode == 9) ph = "WiFi password";
           lv_textarea_set_placeholder_text(id(text_modal_input), ph);
+          lv_textarea_set_password_mode(id(text_modal_input), mode == 9);
           lv_textarea_set_text(id(text_modal_input), initial.c_str());
           lv_textarea_set_cursor_pos(id(text_modal_input), LV_TEXTAREA_CURSOR_LAST);
           lv_obj_set_hidden(id(text_modal), false);
@@ -1601,11 +1620,87 @@ script:
       - lambda: |-
           lv_obj_set_hidden(id(text_modal), true);
           int m = id(text_modal_mode);
-          if (m >= 2) {
+          if (m == 8 || m == 9) {
+            id(refresh_wifi_ui).execute();
+          } else if (m >= 2) {
             id(render_write).execute();
           } else if (m == 0) {
             id(render_inventory).execute();
           }
+
+  # ---- Settings > WiFi page ----
+  - id: wifi_page_open
+    then:
+      - lambda: |-
+          std::string ssid, pass;
+          if (wifi::global_wifi_component != nullptr) {
+            const auto sta = wifi::global_wifi_component->get_sta();
+            ssid.assign(sta.get_ssid().c_str(), sta.get_ssid().size());
+            pass.assign(sta.get_password().c_str(), sta.get_password().size());
+            if (ssid.empty() || ssid == "YourWiFiSSID") {
+              char buf[wifi::SSID_BUFFER_SIZE] = {0};
+              wifi::global_wifi_component->wifi_ssid_to(buf);
+              ssid.assign(buf);
+              if (ssid == "YourWiFiSSID") ssid.clear();
+            }
+          }
+          id(wifi_cfg_ssid) = ssid;
+          id(wifi_cfg_pass) = pass;
+          lv_obj_set_hidden(id(content_wifi), false);
+          id(refresh_wifi_ui).execute();
+
+  - id: refresh_wifi_ui
+    then:
+      - lambda: |-
+          if (lv_obj_is_hidden(id(content_wifi))) return;
+          bool connected = false, ap_active = false;
+          std::string cur;
+          int rssi = 0;
+          if (wifi::global_wifi_component != nullptr) {
+            connected = wifi::global_wifi_component->is_connected();
+            ap_active = wifi::global_wifi_component->is_ap_active();
+            char buf[wifi::SSID_BUFFER_SIZE] = {0};
+            wifi::global_wifi_component->wifi_ssid_to(buf);
+            cur.assign(buf);
+            rssi = wifi::global_wifi_component->wifi_rssi();
+          }
+          std::string status;
+          if (connected) {
+            status = "Connected to " + cur + " (" + std::to_string((int) rssi) + " dBm)";
+          } else if (ap_active) {
+            status = "Hotspot mode active - enter WiFi name and password, then save";
+          } else {
+            status = "Not connected - enter WiFi name and password, then save";
+          }
+          lv_label_set_text(id(lbl_wifi_status), status.c_str());
+          lv_label_set_text(id(lbl_wifi_ssid), id(wifi_cfg_ssid).empty() ? "-" : id(wifi_cfg_ssid).c_str());
+          lv_label_set_text(id(lbl_wifi_pass), id(wifi_cfg_pass).empty() ? "(empty)" : "********");
+
+  - id: wifi_save
+    then:
+      - lambda: |-
+          auto trim = [](std::string v) {
+            size_t a = 0, b = v.size();
+            while (a < b && (v[a] == ' ' || v[a] == '\t' || v[a] == '\r' || v[a] == '\n')) a++;
+            while (b > a && (v[b - 1] == ' ' || v[b - 1] == '\t' || v[b - 1] == '\r' || v[b - 1] == '\n')) b--;
+            return v.substr(a, b - a);
+          };
+          std::string ssid = trim(id(wifi_cfg_ssid));
+          std::string pass = id(wifi_cfg_pass);
+          if (ssid.empty() || ssid.size() > 32) {
+            lv_label_set_text(id(lbl_wifi_status), "Enter a WiFi name (1-32 characters)");
+            return;
+          }
+          if (pass.size() > 64) {
+            lv_label_set_text(id(lbl_wifi_status), "WiFi password is too long (max 64)");
+            return;
+          }
+          if (wifi::global_wifi_component == nullptr) {
+            lv_label_set_text(id(lbl_wifi_status), "WiFi component not available");
+            return;
+          }
+          wifi::global_wifi_component->save_wifi_sta(ssid.c_str(), pass.c_str());
+          lv_obj_set_hidden(id(content_wifi), true);
 
   # Switch the Write Tag page tab. Selecting a spool belongs to the tab, so
   # leave the old selection (and a finished write result) behind.
@@ -4776,3 +4871,4 @@ interval:
     then:
       - script.execute: ui_refresh
       - script.execute: render_status
+      - script.execute: refresh_wifi_ui

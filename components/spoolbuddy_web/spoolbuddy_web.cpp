@@ -75,8 +75,14 @@ static void wifi_credentials_save_nvs_(const std::string &ssid, const std::strin
   nvs_close(h);
 }
 
-static void sync_wifi_credentials_nvs_() {
-  if (wifi::global_wifi_component == nullptr) return;
+// Returns true once this build has usable WiFi credentials. Called once at
+// setup with restore_from_nvs=true, then periodically from loop() with false:
+// at setup the WiFi component may not have selected its station entry yet
+// (get_sta() then returns an empty AP), so seeding NVS has to be retried once
+// the connection is up. The periodic pass also persists credentials changed
+// from the display Settings > WiFi page.
+static bool sync_wifi_credentials_nvs_(bool restore_from_nvs) {
+  if (wifi::global_wifi_component == nullptr) return false;
   const wifi::WiFiAP current = wifi::global_wifi_component->get_sta();
   const std::string cur_ssid(current.get_ssid().c_str(), current.get_ssid().size());
   const std::string cur_pass(current.get_password().c_str(), current.get_password().size());
@@ -95,16 +101,18 @@ static void sync_wifi_credentials_nvs_() {
   }
 
   if (cur_ssid.empty() || cur_ssid == WIFI_PLACEHOLDER_SSID) {
-    if (have_stored) {
+    if (restore_from_nvs && have_stored) {
       ESP_LOGI(TAG, "Restoring WiFi credentials from NVS (%s)", stored_ssid.c_str());
       wifi::global_wifi_component->save_wifi_sta(stored_ssid.c_str(), stored_pass.c_str());
+      return true;
     }
-    return;
+    return false;
   }
   // This build has real compiled/saved credentials; keep the OTA copy in sync.
   if (!have_stored || stored_ssid != cur_ssid || stored_pass != cur_pass) {
     wifi_credentials_save_nvs_(cur_ssid, cur_pass);
   }
+  return true;
 }
 
 // ── tiny JSON helpers ───────────────────────────────────────────────────────
@@ -784,7 +792,7 @@ void SpoolBuddyWeb::handle_ota_github_request_(AsyncWebServerRequest *request) {
 }
 
 void SpoolBuddyWeb::setup() {
-  sync_wifi_credentials_nvs_();
+  sync_wifi_credentials_nvs_(true);
   this->base_ = web_server_base::global_web_server_base;
   if (this->base_ == nullptr) {
     ESP_LOGE(TAG, "web_server_base not available - web UI disabled");
@@ -816,6 +824,10 @@ void SpoolBuddyWeb::dump_config() { ESP_LOGCONFIG(TAG, "SpoolBuddy Web UI: build
 
 void SpoolBuddyWeb::loop() {
   this->process_pending_();
+  if (static_cast<uint32_t>(millis() - this->last_wifi_sync_ms_) >= 5000) {
+    this->last_wifi_sync_ms_ = millis();
+    sync_wifi_credentials_nvs_(false);
+  }
   if (this->reboot_pending_ && static_cast<int32_t>(millis() - this->reboot_at_ms_) >= 0) {
     this->reboot_pending_ = false;
     ESP_LOGI(TAG, "Reboot requested via web UI");
