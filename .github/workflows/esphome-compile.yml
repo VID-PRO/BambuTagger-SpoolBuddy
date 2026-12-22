@@ -138,6 +138,28 @@ jobs:
       - name: Build local components + packages + images instead of the GitHub main source
         run: python .github/scripts/use_local_components.py ${{ matrix.label_printer && format('--label-printer={0}', matrix.label_printer) || '' }} ${{ matrix.config }}
 
+      # Release binaries must report the released tag version, even if
+      # espoolbuddy/version.yaml was not bumped for that tag (otherwise the
+      # device keeps showing the previous version and /api/ota/check keeps
+      # offering the same update forever).
+      - name: Stamp firmware version from release tag
+        if: github.event_name == 'release'
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python - <<'PY'
+          import os, pathlib, re
+          tag = os.environ['RELEASE_TAG']
+          ver = tag[1:] if tag.startswith('v') else tag
+          path = pathlib.Path('espoolbuddy/version.yaml')
+          text = path.read_text(encoding='utf-8')
+          new_text, count = re.subn(r'(?m)^(\s*version:\s*")[^"]+(")', lambda m: m.group(1) + ver + m.group(2), text)
+          if count != 1:
+              raise SystemExit(f'expected one version line in version.yaml, found {count}')
+          path.write_text(new_text, encoding='utf-8')
+          print(f'Firmware version stamped from {tag}: {ver}')
+          PY
+
       - name: Cache PlatformIO toolchain & frameworks
         uses: actions/cache@v4
         with:
