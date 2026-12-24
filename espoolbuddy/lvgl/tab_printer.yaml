@@ -152,6 +152,18 @@ obj:
                                 pad_all: 0
                                 scrollbar_mode: "OFF"
                                 align: LEFT_MID
+                # Job name, directly under the progress bar
+                - obj:
+                    width: 100%
+                    height: SIZE_CONTENT
+                    bg_opa: TRANSP
+                    border_width: 0
+                    pad_all: 0
+                    scrollbar_mode: "OFF"
+                    layout: {type: flex, flex_flow: row}
+                    widgets:
+                      - label: {width: 80, text: "Job", text_font: roboto_12, text_color: 0xA0A0A0}
+                      - label: {id: prn_v_job, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
                 # Two-column detail rows
                 - obj:
                     width: 100%
@@ -184,7 +196,7 @@ obj:
                                 scrollbar_mode: "OFF"
                                 layout: {type: flex, flex_flow: row}
                                 widgets:
-                                  - label: {width: 80, text: "Nozzle", text_font: roboto_12, text_color: 0xA0A0A0}
+                                  - label: {width: 46, text: "Nozzle", text_font: roboto_12, text_color: 0xA0A0A0}
                                   - label: {id: prn_v_nozzle, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
                             - obj:
                                 flex_grow: 1
@@ -195,9 +207,117 @@ obj:
                                 scrollbar_mode: "OFF"
                                 layout: {type: flex, flex_flow: row}
                                 widgets:
-                                  - label: {width: 60, text: "Bed", text_font: roboto_12, text_color: 0xA0A0A0}
+                                  - label: {width: 30, text: "Bed", text_font: roboto_12, text_color: 0xA0A0A0}
                                   - label: {id: prn_v_bed, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
-                      # Progress | Remaining
+                      # Loaded filament: name / fill bar + weight / slot
+                      - obj:
+                          width: 100%
+                          height: SIZE_CONTENT
+                          bg_opa: TRANSP
+                          border_width: 0
+                          pad_all: 0
+                          scrollbar_mode: "OFF"
+                          layout: {type: flex, flex_flow: row}
+                          widgets:
+                            - label: {width: 56, text: "Loaded", text_font: roboto_12, text_color: 0xA0A0A0}
+                            - obj:
+                                flex_grow: 1
+                                height: SIZE_CONTENT
+                                bg_opa: TRANSP
+                                border_width: 0
+                                pad_all: 0
+                                scrollbar_mode: "OFF"
+                                layout:
+                                  type: flex
+                                  flex_flow: column
+                                  pad_row: 2
+                                widgets:
+                                  - obj:
+                                      width: 100%
+                                      height: SIZE_CONTENT
+                                      bg_opa: TRANSP
+                                      border_width: 0
+                                      pad_all: 0
+                                      scrollbar_mode: "OFF"
+                                      layout:
+                                        type: flex
+                                        flex_flow: row
+                                        flex_align_cross: center
+                                        pad_column: 4
+                                      widgets:
+                                        - label: {id: prn_v_loaded, flex_grow: 1, height: 20, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
+                                        - obj:
+                                            id: prn_loaded_color_dot
+                                            width: 12
+                                            height: 12
+                                            radius: 6
+                                            bg_color: 0x808080
+                                            bg_opa: COVER
+                                            border_color: 0x555555
+                                            border_width: 1
+                                            pad_all: 0
+                                            hidden: true
+                                            scrollbar_mode: "OFF"
+                                        - label:
+                                            id: prn_v_loaded_color
+                                            height: 20
+                                            text: ""
+                                            text_font: roboto_16
+                                            text_color: 0xF5F5F5
+                                            text_align: LEFT
+                                            long_mode: DOT
+                                            hidden: true
+                                  - obj:
+                                      id: prn_loaded_weight_row
+                                      width: 100%
+                                      height: SIZE_CONTENT
+                                      hidden: true
+                                      bg_opa: TRANSP
+                                      border_width: 0
+                                      pad_all: 0
+                                      scrollbar_mode: "OFF"
+                                      layout:
+                                        type: flex
+                                        flex_flow: row
+                                        flex_align_cross: center
+                                        pad_column: 6
+                                      widgets:
+                                        - obj:
+                                            flex_grow: 1
+                                            height: 6
+                                            bg_color: 0x3D3D3D
+                                            bg_opa: COVER
+                                            border_width: 0
+                                            radius: 3
+                                            pad_all: 0
+                                            scrollbar_mode: "OFF"
+                                            widgets:
+                                              - obj:
+                                                  id: prn_loaded_bar_fill
+                                                  width: 0
+                                                  height: 6
+                                                  bg_color: 0x00C64D
+                                                  bg_opa: COVER
+                                                  border_width: 0
+                                                  radius: 3
+                                                  pad_all: 0
+                                                  scrollbar_mode: "OFF"
+                                                  align: LEFT_MID
+                                        - label:
+                                            id: prn_v_loaded_weight
+                                            text: ""
+                                            text_font: roboto_12
+                                            text_color: 0xF5F5F5
+                                            text_align: RIGHT
+                                  - label:
+                                      id: prn_v_loaded_slot
+                                      width: 100%
+                                      text: ""
+                                      hidden: true
+                                      text_font: roboto_12
+                                      text_color: 0xA0A0A0
+                                      text_align: RIGHT
+                      # Progress | Remaining (bottom)
                       - obj:
                           width: 100%
                           height: SIZE_CONTENT
@@ -229,30 +349,6 @@ obj:
                                 widgets:
                                   - label: {width: 60, text: "Left", text_font: roboto_12, text_color: 0xA0A0A0}
                                   - label: {id: prn_v_remaining, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
-                      # Loaded filament (full width)
-                      - obj:
-                          width: 100%
-                          height: SIZE_CONTENT
-                          bg_opa: TRANSP
-                          border_width: 0
-                          pad_all: 0
-                          scrollbar_mode: "OFF"
-                          layout: {type: flex, flex_flow: row}
-                          widgets:
-                            - label: {width: 80, text: "Loaded", text_font: roboto_12, text_color: 0xA0A0A0}
-                            - label: {id: prn_v_loaded, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
-                      # Job (full width)
-                      - obj:
-                          width: 100%
-                          height: SIZE_CONTENT
-                          bg_opa: TRANSP
-                          border_width: 0
-                          pad_all: 0
-                          scrollbar_mode: "OFF"
-                          layout: {type: flex, flex_flow: row}
-                          widgets:
-                            - label: {width: 80, text: "Job", text_font: roboto_12, text_color: 0xA0A0A0}
-                            - label: {id: prn_v_job, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
           # ======== RIGHT: preview card ========
           - obj:
               width: 152

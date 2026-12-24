@@ -4709,12 +4709,12 @@ script:
                 lv_label_set_text(id(prn_state), "");
               }
 
-              // Nozzle / bed as "current / target °C".
+              // Nozzle / bed as compact "current/target °C" on one line.
               char tempb[32];
-              snprintf(tempb, sizeof(tempb), "%.0f / %.0f \u00B0C",
+              snprintf(tempb, sizeof(tempb), "%.0f/%.0f \u00B0C",
                        s.nozzle_temp, s.nozzle_target);
               lv_label_set_text(id(prn_v_nozzle), tempb);
-              snprintf(tempb, sizeof(tempb), "%.0f / %.0f \u00B0C",
+              snprintf(tempb, sizeof(tempb), "%.0f/%.0f \u00B0C",
                        s.bed_temp, s.bed_target);
               lv_label_set_text(id(prn_v_bed), tempb);
 
@@ -4741,24 +4741,122 @@ script:
               lv_label_set_text(id(prn_v_job),
                   s.print_job.empty() ? "-" : s.print_job.c_str());
 
-              // Currently loaded tray: 254 = external spool, 255 = none,
-              // otherwise global id = ams_id * 4 + slot.
+              // Currently loaded tray: 254 = external spool, 255 = none.
+              // Loaded row is laid out as:
+              //   Brand Material Subtype - Colour
+              //   [fill bar] remaining/full g
+              //   AMS-X Slot N
               std::string loaded = "None";
-              if (s.tray_now == 254) {
-                loaded = "External spool";
-              } else if (s.tray_now != 255) {
-                int aid = s.tray_now / 4, slot = s.tray_now % 4;
+              std::string loaded_slot, loaded_weight, loaded_color, loaded_hex;
+              int loaded_pct = -1;
+              {
+                const bambuddy_api::AMSUnit *lu = nullptr;
+                const bambuddy_api::AMSTray *lt = nullptr;
                 for (const auto &u : s.ams_units) {
-                  if (u.id != aid) continue;
                   for (const auto &tr : u.trays) {
-                    if (tr.slot != slot || !tr.present) continue;
-                    loaded = tr.material_type.empty() ? "Loaded" : tr.material_type;
-                    loaded += " - " + bambuddy_api::unit_display_name(u, s.dual_nozzle)
-                            + " slot " + std::to_string(slot + 1);
+                    bool match = false;
+                    if (u.is_vt)       match = (s.tray_now == u.id);
+                    else if (u.is_ht)  match = (s.tray_now == u.id);
+                    else               match = (s.tray_now == u.id * 4 + tr.slot);
+                    if (match && tr.present) { lu = &u; lt = &tr; break; }
                   }
+                  if (lt != nullptr) break;
+                }
+                if (lt != nullptr && lu != nullptr) {
+                  const bambuddy_api::InventorySpool *sp = nullptr;
+                  if (lt->spool_id > 0) {
+                    for (const auto &x : s.inventory_spools)
+                      if (x.id == lt->spool_id) { sp = &x; break; }
+                  }
+                  std::string mat = lt->material_type;
+                  std::string subtype = lt->subtype;
+                  std::string brand = lt->brand;
+                  std::string cname = lt->color_name;
+                  std::string chex = lt->color_hex;
+                  if (sp != nullptr) {
+                    if (mat.empty()) mat = sp->material;
+                    if (subtype.empty()) subtype = sp->subtype;
+                    if (brand.empty()) brand = sp->brand;
+                    if (cname.empty()) cname = sp->color_name;
+                    if (chex.empty()) chex = sp->color_hex;
+                  }
+                  std::string fname = brand;
+                  if (!mat.empty()) {
+                    if (!fname.empty()) fname += " ";
+                    fname += mat;
+                  }
+                  if (!subtype.empty()) {
+                    if (!fname.empty()) fname += " ";
+                    fname += subtype;
+                  }
+                  loaded = fname.empty() ? "Loaded" : fname;
+                  loaded_hex = chex;
+                  if (!cname.empty()) {
+                    if (!fname.empty()) loaded += " -";
+                    loaded_color = cname;
+                  } else if (chex.size() == 6) {
+                    if (!fname.empty()) loaded += " -";
+                    loaded_color = "#" + chex;
+                  }
+
+                  if (lu->is_vt) loaded_slot = bambuddy_api::unit_display_name(*lu, s.dual_nozzle);
+                  else if (!lu->custom_name.empty()) loaded_slot = lu->custom_name;
+                  else if (lu->is_ht) loaded_slot = "AMS HT";
+                  else loaded_slot = std::string("AMS-") + (char) ('A' + (lu->id % 26));
+                  if (!lu->is_ht && !lu->is_vt)
+                    loaded_slot += " Slot " + std::to_string(lt->slot + 1);
+
+                  if (lt->remaining_g > 0.0f || lt->label_weight_g > 0.0f) {
+                    float rem = lt->remaining_g > 0.0f ? lt->remaining_g : 0.0f;
+                    char wbuf[32];
+                    if (lt->label_weight_g > 0.0f) {
+                      snprintf(wbuf, sizeof(wbuf), "%.0f/%.0fg",
+                               rem, lt->label_weight_g);
+                      float f = rem / lt->label_weight_g;
+                      if (f < 0.0f) f = 0.0f;
+                      if (f > 1.0f) f = 1.0f;
+                      loaded_pct = (int) lroundf(f * 100.0f);
+                    } else {
+                      snprintf(wbuf, sizeof(wbuf), "%.0fg", rem);
+                      loaded_pct = 0;
+                    }
+                    loaded_weight = wbuf;
+                  }
+                } else if (s.tray_now == 254) {
+                  loaded = "External spool";
                 }
               }
               lv_label_set_text(id(prn_v_loaded), loaded.c_str());
+              if (!loaded_color.empty()) {
+                lv_label_set_text(id(prn_v_loaded_color), loaded_color.c_str());
+                lv_obj_set_hidden(id(prn_v_loaded_color), false);
+              } else {
+                lv_obj_set_hidden(id(prn_v_loaded_color), true);
+              }
+              if (loaded_hex.size() == 6) {
+                unsigned long cv = strtoul(loaded_hex.c_str(), nullptr, 16);
+                lv_obj_set_style_bg_color(id(prn_loaded_color_dot),
+                    lv_color_hex(cv), LV_PART_MAIN);
+                lv_obj_set_hidden(id(prn_loaded_color_dot), false);
+              } else {
+                lv_obj_set_hidden(id(prn_loaded_color_dot), true);
+              }
+              if (!loaded_weight.empty()) {
+                lv_label_set_text(id(prn_v_loaded_weight), loaded_weight.c_str());
+                lv_obj_set_width(id(prn_loaded_bar_fill), lv_pct(loaded_pct));
+                lv_obj_set_style_bg_color(id(prn_loaded_bar_fill),
+                    lv_color_hex(bambuddy_api::remaining_bar_color(loaded_pct)),
+                    LV_PART_MAIN);
+                lv_obj_set_hidden(id(prn_loaded_weight_row), false);
+              } else {
+                lv_obj_set_hidden(id(prn_loaded_weight_row), true);
+              }
+              if (!loaded_slot.empty()) {
+                lv_label_set_text(id(prn_v_loaded_slot), loaded_slot.c_str());
+                lv_obj_set_hidden(id(prn_v_loaded_slot), false);
+              } else {
+                lv_obj_set_hidden(id(prn_v_loaded_slot), true);
+              }
             }
           }
 
