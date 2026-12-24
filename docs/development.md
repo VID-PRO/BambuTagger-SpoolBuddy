@@ -146,10 +146,10 @@ checkout before compiling — see `.github/scripts/use_local_components.py` if
 you're doing the same. Its `--label-printer=<printer>` option also adds an
 optional label printer package to a full-UI console config (`m220`, `ct221b`,
 `select`, or `brother_ql`, which gets a placeholder `label_printer_host`).
-That's how CI builds them: the M220 + CT221B picker on the single
+That's how CI builds the release image: the M220 + CT221B picker on the single
 WT32-SC01 Plus image (`espoolbuddy_console_scale_hx711.yaml`, which also has the
-local HX711 scale), the M220 + CT221B picker on the Panda Touch, and the M220
-on the Lite.
+local HX711 scale). The other entry points stay in the repo for manual ESPHome
+builds.
 
 No other build tooling, no lint step, no unit tests — the closest thing to
 a test suite is a full firmware compile of every config, both locally

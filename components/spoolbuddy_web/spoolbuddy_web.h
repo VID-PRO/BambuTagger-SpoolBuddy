@@ -18,6 +18,10 @@ class SpoolBuddyWeb : public Component, public AsyncWebHandler {
 
   void set_api(bambuddy_api::BambuddyAPIComponent *api) { api_ = api; }
 
+  // Runtime network hostname (persisted in NVS, defaults to esphome: name).
+  const std::string &get_hostname() const { return hostname_; }
+  bool configure_hostname(const std::string &hostname, std::string &error);
+
   // AsyncWebHandler
   bool canHandle(AsyncWebServerRequest *request) const override;
   void handleRequest(AsyncWebServerRequest *request) override;
@@ -42,6 +46,7 @@ class SpoolBuddyWeb : public Component, public AsyncWebHandler {
   void build_meta_json_(std::string &out);
   void build_status_json_(std::string &out);
   void build_inventory_json_(std::string &out);
+  void apply_hostname_();
 
   bambuddy_api::BambuddyAPIComponent *api_{nullptr};
   web_server_base::WebServerBase *base_{nullptr};
@@ -56,6 +61,8 @@ class SpoolBuddyWeb : public Component, public AsyncWebHandler {
   volatile bool reboot_pending_{false};
   volatile uint32_t reboot_at_ms_{0};
   uint32_t last_wifi_sync_ms_{0};
+  std::string hostname_;
+  bool hostname_mdns_ok_{false};
 };
 
 }  // namespace spoolbuddy_web

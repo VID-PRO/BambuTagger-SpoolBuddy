@@ -54,53 +54,16 @@ permissions:
 
 jobs:
   compile:
-    name: Compile ${{ matrix.config }}${{ matrix.legacy && ' (copied pre-bundle config)' || '' }}${{ matrix.label_printer && format(' + {0} label printer', matrix.label_printer) || '' }}
+    name: Compile ${{ matrix.config }}${{ matrix.label_printer && format(' + {0} label printer', matrix.label_printer) || '' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        # Console/WT32     = the single WT32-SC01 Plus image: the HX711 local-scale
-        #                    config on SpoolEase Duo wiring plus the M220 + CT221B
-        #                    label printer picker (label_printer: select). One
-        #                    full-featured image covers both scale and both BLE
-        #                    label printers.
-        # Console/Panda    = same shared LVGL UI, 800x480 BigTreeTech Panda
-        #                    Touch - exercises the resolution-independent
-        #                    layout on a second screen size/board, and
-        #                    bambuddy_nfc's I2C transport.
-        # Console/Sunton   = same UI on the 4.3" 800x480 Sunton ESP32-8048S043
-        #                    (mipi_rgb model + GT911 polling, bambuddy_nfc SPI
-        #                    with IRQ) - a third panel and another pinout.
-        # Console/Lite     = Lite UI bundle (bundles/console_lite.yaml), 172x320
-        #                    Waveshare ESP32-S3-Touch-LCD-1.47 - mipi_spi display,
-        #                    external axs5106 touch component, bambuddy_nfc over I2C.
-        # Scale            = HX711 + status LED + bambuddy_api (console_url + scale: local) + bambuddy_nfc (SPI).
-        # Together they cover both build modes of the shared components and
-        # both bambuddy_nfc host interfaces.
-        #
-        # The include entries add an optional label printer package the way a
-        # user adds it next to the bundle:
-        # - WT32-SC01 Plus + select (espoolbuddy/label_printer_select.yaml):
-        #   both BLE drivers (M220 + CT221B) and the runtime printer picker.
-        #   This is the single WT32 image in the release and the fullest build,
-        #   so it's the one that would hit flash or RAM limits first.
-        # - Panda Touch + select: both BLE drivers and the runtime picker.
-        # - Lite + m220: the Lite's Print Label, with the Bluetooth stack on
-        #   the smallest console.
-        config:
-          - espoolbuddy_console_pandatouch.yaml
-          - espoolbuddy_console_esp32-8048s043.yaml
-          - espoolbuddy_console_lite.yaml
-          - espoolbuddy_scale.yaml
-        legacy: [false]
+        # One firmware version: the WT32-SC01 Plus all-in-one image.
+        # Local HX711 scale on SpoolEase Duo wiring + M220/CT221B picker.
         include:
           - config: espoolbuddy_console_scale_hx711.yaml
             label_printer: select
-          - config: espoolbuddy_console_pandatouch.yaml
-            label_printer: select
-          - config: espoolbuddy_console_lite.yaml
-            label_printer: m220
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -112,10 +75,6 @@ jobs:
 
       - name: Install latest ESPHome
         run: pip install -U esphome
-
-      - name: Put the frozen pre-bundle config next to the packages
-        if: matrix.legacy
-        run: cp .github/legacy/espoolbuddy_console.yaml ${{ matrix.config }}
 
       - name: Build local components + packages + images instead of the GitHub main source
         run: python .github/scripts/use_local_components.py ${{ matrix.label_printer && format('--label-printer={0}', matrix.label_printer) || '' }} ${{ matrix.config }}

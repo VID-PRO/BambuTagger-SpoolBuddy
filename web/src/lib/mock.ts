@@ -140,6 +140,7 @@ export class MockBackend implements Backend {
   ];
   private selectedPrinterId = 'p1';
   private backendUrl = 'http://192.168.1.100:8000';
+  private hostname = 'bambutagger-spoolbuddy';
   private apiKeySet = true;
   private printer = {
     connected: true,
@@ -232,8 +233,8 @@ export class MockBackend implements Backend {
   private meta(): DeviceMeta {
     const uptime = Math.floor((Date.now() - this.startedAt) / 1000) + 5210;
     return {
-      name: 'bambutagger-spoolbuddy',
-      hostname: 'bambutagger-spoolbuddy',
+      name: this.hostname,
+      hostname: this.hostname,
       firmware: 'BambuTagger-3.0.1',
       project_version: '3.0.1',
       esphome_version: '2026.11.3',
@@ -550,6 +551,15 @@ export class MockBackend implements Backend {
       case '/api/actions/dismiss-plate-clear':
         this.awaitingPlateClear = false;
         break;
+      case '/api/actions/hostname': {
+        const host = str('hostname').trim().toLowerCase();
+        if (!host || host.length > 31 || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(host)) {
+          return { ok: false, error: 'Ungueltiger Hostname.' };
+        }
+        this.hostname = host;
+        this.statusMessage = 'Hostname gespeichert';
+        break;
+      }
       case '/api/actions/wifi':
         this.statusMessage = 'WLAN gespeichert – Verbindung wird hergestellt';
         break;

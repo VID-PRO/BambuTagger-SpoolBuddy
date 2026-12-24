@@ -2,4 +2,5 @@
 # shared ESPHome web server. Included by the device entry points only (not by
 # the host simulator configs).
 spoolbuddy_web:
+  id: spoolbuddy_ui
   bambuddy_api_id: bambuddy

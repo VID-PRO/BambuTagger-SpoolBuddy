@@ -11,10 +11,17 @@ export function NetworkPage() {
   const [pass, setPass] = useState('');
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [hostname, setHostname] = useState('');
+  const [hostTouched, setHostTouched] = useState(false);
+  const [hostSaving, setHostSaving] = useState(false);
 
   useEffect(() => {
     if (s?.meta.wifi_ssid) setSsid(s.meta.wifi_ssid);
   }, [s?.meta.wifi_ssid]);
+
+  useEffect(() => {
+    if (s?.meta.hostname) setHostname(s.meta.hostname);
+  }, [s?.meta.hostname]);
 
   if (!s) return <PageLoading />;
   const m = s.meta;
@@ -25,6 +32,30 @@ export function NetworkPage() {
       ? 'Der WLAN-Name darf maximal 32 Zeichen lang sein.'
       : undefined;
   const passError = touched && pass.length > 64 ? 'Das WLAN-Passwort ist zu lang.' : undefined;
+  const hostClean = hostname.trim().toLowerCase();
+  const hostValid = Boolean(hostClean) && hostClean.length <= 31 && /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(hostClean);
+  const hostError = hostTouched && !hostClean
+    ? 'Bitte einen Hostnamen angeben.'
+    : hostTouched && hostClean.length > 31
+      ? 'Der Hostname darf maximal 31 Zeichen lang sein.'
+      : hostTouched && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(hostClean)
+        ? 'Nur Kleinbuchstaben, Ziffern und Bindestriche, nicht am Anfang oder Ende.'
+        : undefined;
+
+  const saveHost = async () => {
+    setHostTouched(true);
+    if (!hostValid) return;
+    setHostSaving(true);
+    try {
+      const ok = await k.act('/api/actions/hostname', { hostname: hostClean }, 'Hostname gespeichert');
+      if (ok) {
+        setHostname(hostClean);
+        setHostTouched(false);
+      }
+    } finally {
+      setHostSaving(false);
+    }
+  };
 
   const save = async () => {
     setTouched(true);
@@ -92,6 +123,36 @@ export function NetworkPage() {
       </Card>
 
       <Card
+        eyebrow="HOSTNAME & MDNS"
+        title="Netzwerkname"
+        subtitle="Unter diesem Namen ist das SpoolBuddy im lokalen Netzwerk erreichbar. Wird in NVS gespeichert und bleibt bei OTA-Updates erhalten."
+        action={<Badge tone="accent" dot>{m.hostname}.local</Badge>}
+      >
+        <div className="form-grid">
+          <TextField
+            label="Hostname"
+            value={hostname}
+            onChange={(e) => {
+              setHostname(e.target.value);
+              if (!hostTouched) setHostTouched(true);
+            }}
+            onBlur={() => setHostTouched(true)}
+            error={hostError}
+            placeholder="bambutagger-spoolbuddy"
+            autoComplete="off"
+            spellCheck={false}
+            hint={`Erlaubt: Kleinbuchstaben, Ziffern und Bindestriche (1-31 Zeichen). Erreichbar unter http://${hostClean || m.hostname}.local`}
+          />
+        </div>
+        <div className="hero-actions">
+          <Button icon={<Save size={16} />} onClick={() => void saveHost()} loading={hostSaving} disabled={!hostValid || hostClean === m.hostname}>
+            Hostname speichern
+          </Button>
+          <span className="muted small">mDNS und DHCP-Hostname werden sofort aktualisiert; der Router kann den neuen Namen ggf. erst nach dem n&auml;chsten Verbinden anzeigen.</span>
+        </div>
+      </Card>
+
+      <Card
         eyebrow="WLAN WECHSELN"
         title="Heimnetzwerk"
         subtitle="Die Zugangsdaten werden im SpoolBuddy gespeichert; das Gerät verbindet sich anschließend neu."
@@ -136,7 +197,7 @@ export function NetworkPage() {
             <span className="help-icon"><Globe size={16} /></span>
             <div>
               <strong>Hostname &amp; mDNS</strong>
-              <span className="muted small">Der Netzwerkname (<code>{m.hostname}.local</code>) ist in der ESPHome-Konfiguration (<code>esphome: name</code>) festgelegt.</span>
+              <span className="muted small">Der Netzwerkname (<code>{m.hostname}.local</code>) l&auml;sst sich hier und auf dem Display unter <strong>Settings &gt; WiFi</strong> &auml;ndern.</span>
             </div>
           </div>
           <div className="help-item">

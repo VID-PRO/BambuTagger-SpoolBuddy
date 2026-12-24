@@ -18,6 +18,9 @@
 #include <esp_ota_ops.h>
 #include <esp_system.h>
 #include <nvs.h>
+#ifdef USE_MDNS
+#include <mdns.h>
+#endif
 
 #include "esphome/core/alloc_helpers.h"
 #include "esphome/core/application.h"
@@ -47,6 +50,7 @@ static const char *const TAG = "spoolbuddy_web";
 static const char *const NVS_WIFI_NS = "spoolbuddy";
 static const char *const NVS_WIFI_SSID = "wifi_ssid";
 static const char *const NVS_WIFI_PASS = "wifi_pass";
+static const char *const NVS_HOSTNAME = "hostname";
 static const char *const WIFI_PLACEHOLDER_SSID = "YourWiFiSSID";
 
 static bool nvs_read_string_(nvs_handle_t h, const char *key, std::string &out) {
@@ -115,6 +119,67 @@ static bool sync_wifi_credentials_nvs_(bool restore_from_nvs) {
     wifi_credentials_save_nvs_(cur_ssid, cur_pass);
   }
   return true;
+}
+
+// ---- Runtime network hostname -------------------------------------------
+static bool normalize_hostname_(const std::string &input, std::string &out, std::string &error) {
+  size_t a = 0, b = input.size();
+  auto is_space = [](unsigned char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+  while (a < b && is_space(static_cast<unsigned char>(input[a]))) a++;
+  while (b > a && is_space(static_cast<unsigned char>(input[b - 1]))) b--;
+  out.clear();
+  out.reserve(b - a);
+  for (size_t i = a; i < b; i++) {
+    char c = input[i];
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    out += c;
+  }
+  if (out.empty()) {
+    error = "Bitte einen Hostnamen angeben.";
+    return false;
+  }
+  if (out.size() > 31) {
+    error = "Hostname darf maximal 31 Zeichen lang sein.";
+    return false;
+  }
+  if (out.front() == '-' || out.back() == '-') {
+    error = "Hostname darf nicht mit - beginnen oder enden.";
+    return false;
+  }
+  for (char c : out) {
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) {
+      error = "Hostname: nur Kleinbuchstaben, Ziffern und - erlaubt.";
+      return false;
+    }
+  }
+  return true;
+}
+
+static bool hostname_load_nvs_(std::string &out) {
+  nvs_handle_t h;
+  if (nvs_open(NVS_WIFI_NS, NVS_READONLY, &h) != ESP_OK) return false;
+  std::string raw;
+  const bool have = nvs_read_string_(h, NVS_HOSTNAME, raw);
+  nvs_close(h);
+  if (!have) return false;
+  std::string clean, err;
+  if (!normalize_hostname_(raw, clean, err)) return false;
+  out = clean;
+  return true;
+}
+
+static void hostname_save_nvs_(const std::string &hostname) {
+  if (hostname.empty()) return;
+  nvs_handle_t h;
+  if (nvs_open(NVS_WIFI_NS, NVS_READWRITE, &h) != ESP_OK) return;
+  std::string old;
+  const bool same = nvs_read_string_(h, NVS_HOSTNAME, old) && old == hostname;
+  if (!same) {
+    nvs_set_str(h, NVS_HOSTNAME, hostname.c_str());
+    nvs_commit(h);
+    ESP_LOGI(TAG, "Hostname saved to NVS: %s.local", hostname.c_str());
+  }
+  nvs_close(h);
 }
 
 // ── tiny JSON helpers ───────────────────────────────────────────────────────
@@ -830,7 +895,47 @@ void SpoolBuddyWeb::handle_ota_github_request_(AsyncWebServerRequest *request) {
   this->send_json_(request, code, body);
 }
 
+void SpoolBuddyWeb::apply_hostname_() {
+  if (this->hostname_.empty()) return;
+  esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  if (sta != nullptr) {
+    esp_err_t err = esp_netif_set_hostname(sta, this->hostname_.c_str());
+    if (err != ESP_OK) {
+      ESP_LOGW(TAG, "esp_netif_set_hostname(%s) failed: %s", this->hostname_.c_str(), esp_err_to_name(err));
+    }
+  }
+#ifdef USE_MDNS
+  if (!this->hostname_mdns_ok_) {
+    esp_err_t err = mdns_hostname_set(this->hostname_.c_str());
+    if (err == ESP_OK) {
+      mdns_instance_name_set(this->hostname_.c_str());
+      this->hostname_mdns_ok_ = true;
+      ESP_LOGI(TAG, "mDNS hostname: %s.local", this->hostname_.c_str());
+    } else {
+      ESP_LOGW(TAG, "mdns_hostname_set(%s) failed: %s", this->hostname_.c_str(), esp_err_to_name(err));
+    }
+  }
+#endif
+}
+
+bool SpoolBuddyWeb::configure_hostname(const std::string &hostname, std::string &error) {
+  std::string clean;
+  if (!normalize_hostname_(hostname, clean, error)) return false;
+  error.clear();
+  if (clean == this->hostname_) return true;
+  this->hostname_ = clean;
+  hostname_save_nvs_(clean);
+  this->hostname_mdns_ok_ = false;
+  this->apply_hostname_();
+  ESP_LOGI(TAG, "Hostname changed to %s.local", clean.c_str());
+  return true;
+}
+
 void SpoolBuddyWeb::setup() {
+  this->hostname_ = App.get_name().c_str();
+  std::string saved_hostname;
+  if (hostname_load_nvs_(saved_hostname)) this->hostname_ = saved_hostname;
+  this->apply_hostname_();
   sync_wifi_credentials_nvs_(true);
   this->base_ = web_server_base::global_web_server_base;
   if (this->base_ == nullptr) {
@@ -866,6 +971,9 @@ void SpoolBuddyWeb::loop() {
   if (static_cast<uint32_t>(millis() - this->last_wifi_sync_ms_) >= 5000) {
     this->last_wifi_sync_ms_ = millis();
     sync_wifi_credentials_nvs_(false);
+    // Re-apply after WiFi restarts (STA_START resets the netif hostname to
+    // App.get_name()) and retry mDNS if it was not ready during setup.
+    this->apply_hostname_();
   }
   if (s_up_active && static_cast<uint32_t>(millis() - s_up_last_chunk_ms) > 15000) {
     ota_upload_fail(this->api_, "Upload aborted");
@@ -1255,9 +1363,10 @@ void SpoolBuddyWeb::build_meta_json_(std::string &out) {
   ip = netif_ip("WIFI_STA_DEF");
   ap_ip = netif_ip("WIFI_AP_DEF");
 
+  const char *hostname = this->hostname_.empty() ? App.get_name().c_str() : this->hostname_.c_str();
   Obj o;
-  o.cstr("name", App.get_name().c_str());
-  o.cstr("hostname", App.get_name().c_str());
+  o.cstr("name", hostname);
+  o.cstr("hostname", hostname);
   o.cstr("firmware", bambuddy_api::FIRMWARE_VERSION);
 #ifdef ESPHOME_PROJECT_VERSION
   o.cstr("project_version", ESPHOME_PROJECT_VERSION);
@@ -1714,6 +1823,14 @@ bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &b
   if (path == "/api/actions/dismiss-plate-clear") {
     this->api_->dismiss_plate_clear_popup();
     return true;
+  }
+  if (path == "/api/actions/hostname") {
+    std::string hostname;
+    if (!json_get_string(body, "hostname", hostname)) {
+      error = "Bitte einen Hostnamen angeben.";
+      return false;
+    }
+    return this->configure_hostname(hostname, error);
   }
   if (path == "/api/actions/wifi") {
     std::string ssid, password;

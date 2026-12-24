@@ -930,10 +930,10 @@ lvgl:
                                           layout:
                                             type: grid
                                             grid_columns: ["FR(1)"]
-                                            grid_rows: ["FR(1)", "FR(1)", "FR(1)", "FR(1)", "FR(2)", "FR(1)"]
+                                            grid_rows: ["FR(1)", "FR(1)", "FR(1)", "FR(1)", "FR(1)", "FR(2)", "FR(1)"]
                                             grid_cell_x_align: stretch
                                             grid_cell_y_align: stretch
-                                            pad_row: 6
+                                            pad_row: 4
                                           widgets:
                                             # Row 0: current connection status
                                             - obj:
@@ -1047,9 +1047,52 @@ lvgl:
                                                       widgets:
                                                         - label: {id: lbl_wifi_pass, flex_grow: 1, text: "(empty)", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5, long_mode: DOT}
                                                         - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x00C64D}
-                                            # Row 3: start scan
+                                            # Row 3: hostname
                                             - obj:
                                                 grid_cell_row_pos: 3
+                                                grid_cell_column_pos: 0
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_left: 14
+                                                pad_top: 0
+                                                pad_bottom: 0
+                                                pad_right: 10
+                                                scrollbar_mode: "OFF"
+                                                layout:
+                                                  type: flex
+                                                  flex_flow: row
+                                                  flex_align_cross: center
+                                                  flex_align_track: center
+                                                  pad_column: 8
+                                                widgets:
+                                                  - label:
+                                                      width: 110
+                                                      text: "Hostname"
+                                                      text_font: roboto_16
+                                                      pad_top: 4
+                                                      text_color: 0xA0A0A0
+                                                  - button:
+                                                      id: btn_wifi_hostname
+                                                      flex_grow: 1
+                                                      height: 32
+                                                      styles: sty_card
+                                                      scrollbar_mode: "OFF"
+                                                      layout:
+                                                        type: flex
+                                                        flex_flow: row
+                                                        flex_align_cross: center
+                                                        pad_column: 6
+                                                      pad_left: 8
+                                                      pad_right: 8
+                                                      on_click:
+                                                        then:
+                                                          - lambda: 'id(text_modal_open).execute(std::string("Hostname"), 12);'
+                                                      widgets:
+                                                        - label: {id: lbl_wifi_hostname, flex_grow: 1, text: "-", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5, long_mode: DOT}
+                                                        - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x00C64D}
+                                            # Row 4: start scan
+                                            - obj:
+                                                grid_cell_row_pos: 4
                                                 grid_cell_column_pos: 0
                                                 bg_opa: TRANSP
                                                 border_width: 0
@@ -1085,9 +1128,9 @@ lvgl:
                                                           - lambda: 'id(wifi_scan_start).execute();'
                                                       widgets:
                                                         - label: {text: "SCAN", text_font: roboto_16, text_color: 0xF5F5F5, align: CENTER}
-                                            # Row 4: scan status and results
+                                            # Row 5: scan status and results
                                             - obj:
-                                                grid_cell_row_pos: 4
+                                                grid_cell_row_pos: 5
                                                 grid_cell_column_pos: 0
                                                 bg_opa: TRANSP
                                                 border_width: 0
@@ -1217,9 +1260,9 @@ lvgl:
                                                                 - lambda: 'id(wifi_scan_choose).execute(7);'
                                                             widgets:
                                                               - label: {id: wscan_7_l, width: 100%, text: "", text_font: roboto_16, text_color: 0xF5F5F5, long_mode: DOT}
-                                            # Row 5: save / back
+                                            # Row 6: save / back
                                             - obj:
-                                                grid_cell_row_pos: 5
+                                                grid_cell_row_pos: 6
                                                 grid_cell_column_pos: 0
                                                 bg_opa: TRANSP
                                                 border_width: 0

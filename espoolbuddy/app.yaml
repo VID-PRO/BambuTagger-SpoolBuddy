@@ -95,6 +95,8 @@ esphome:
                 id(bambuddy_cfg_url) = txt;
               } else if (mode == 11) {
                 id(bambuddy_cfg_key) = txt;
+              } else if (mode == 12) {
+                id(hostname_cfg) = txt;
               }
             }, LV_EVENT_VALUE_CHANGED, nullptr);
             // ---- On-screen keyboard (plain buttons, shared UI fonts) ----
@@ -438,6 +440,10 @@ globals:
     type: std::string
     restore_value: no
     initial_value: '""'
+  - id: hostname_cfg
+    type: std::string
+    restore_value: no
+    initial_value: '""'
   # ---- Settings > Bambuddy page state ----
   - id: bambuddy_cfg_url
     type: std::string
@@ -456,7 +462,7 @@ globals:
     type: std::string
     restore_value: no
     initial_value: '""'
-  - id: text_modal_mode        # 0 = inv search, 1 = write search, 2..7 write form, 8 printer access, 9 printer serial, 10/11 admin user/pass
+  - id: text_modal_mode        # 0 = inv search, 1 = write search, 2..7 write form, 8 WiFi SSID, 9 WiFi pass, 10/11 Bambuddy, 12 hostname
     type: int
     restore_value: no
     initial_value: '0'
@@ -1620,6 +1626,7 @@ script:
           else if (mode == 9) initial = id(wifi_cfg_pass);
           else if (mode == 10) initial = id(bambuddy_cfg_url);
           else if (mode == 11) initial = id(bambuddy_cfg_key);
+          else if (mode == 12) initial = id(hostname_cfg);
           const char *ph = "";
           if (mode == 0) ph = "Search spools...";
           else if (mode == 1) ph = "Search by material, color, brand...";
@@ -1632,6 +1639,7 @@ script:
           else if (mode == 9) ph = "WiFi password";
           else if (mode == 10) ph = "http://192.168.1.50:8000";
           else if (mode == 11) ph = "Bambuddy API key";
+          else if (mode == 12) ph = "bambutagger-spoolbuddy";
           lv_textarea_set_placeholder_text(id(text_modal_input), ph);
           lv_textarea_set_password_mode(id(text_modal_input), mode == 9 || mode == 11);
           lv_textarea_set_text(id(text_modal_input), initial.c_str());
@@ -1645,7 +1653,9 @@ script:
       - lambda: |-
           lv_obj_set_hidden(id(text_modal), true);
           int m = id(text_modal_mode);
-          if (m == 8 || m == 9) {
+          if (m == 12) {
+            id(hostname_save).execute();
+          } else if (m == 8 || m == 9) {
             id(refresh_wifi_ui).execute();
           } else if (m == 10 || m == 11) {
             id(refresh_bambuddy_ui).execute();
@@ -1675,6 +1685,9 @@ script:
           #endif
           id(wifi_cfg_ssid) = ssid;
           id(wifi_cfg_pass) = pass;
+          #ifdef USE_SPOOLBUDDY_WEB
+          if (id(spoolbuddy_ui) != nullptr) id(hostname_cfg) = id(spoolbuddy_ui)->get_hostname();
+          #endif
           lv_obj_set_hidden(id(content_wifi), false);
           id(refresh_wifi_ui).execute();
 
@@ -1706,7 +1719,33 @@ script:
           lv_label_set_text(id(lbl_wifi_status), status.c_str());
           lv_label_set_text(id(lbl_wifi_ssid), id(wifi_cfg_ssid).empty() ? "-" : id(wifi_cfg_ssid).c_str());
           lv_label_set_text(id(lbl_wifi_pass), id(wifi_cfg_pass).empty() ? "(empty)" : "********");
+          #ifdef USE_SPOOLBUDDY_WEB
+          if (id(spoolbuddy_ui) != nullptr) {
+            const std::string &hn = id(spoolbuddy_ui)->get_hostname();
+            lv_label_set_text(id(lbl_wifi_hostname), hn.empty() ? "-" : (hn + ".local").c_str());
+          } else {
+            lv_label_set_text(id(lbl_wifi_hostname), "-");
+          }
+          #else
+          lv_label_set_text(id(lbl_wifi_hostname), "-");
+          #endif
           id(render_wifi_scan).execute();
+
+  - id: hostname_save
+    then:
+      - lambda: |-
+          std::string err;
+          #ifdef USE_SPOOLBUDDY_WEB
+          if (id(spoolbuddy_ui) != nullptr && !id(spoolbuddy_ui)->configure_hostname(id(hostname_cfg), err)) {
+            lv_label_set_text(id(lbl_wifi_status), err.c_str());
+            return;
+          }
+          if (id(spoolbuddy_ui) != nullptr) id(hostname_cfg) = id(spoolbuddy_ui)->get_hostname();
+          id(refresh_wifi_ui).execute();
+          lv_label_set_text(id(lbl_wifi_status), "Hostname saved");
+          #else
+          lv_label_set_text(id(lbl_wifi_status), "Hostname not available");
+          #endif
 
   - id: wifi_save
     then:
