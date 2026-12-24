@@ -429,7 +429,7 @@ bambuddy_api:
     type: local                 # weight from the NAU7802 above; tare/cal kept in NVS
     sensor: spool_weight
     stable_band: 500            # counts, about 0.43 g
-    # The default 750ms can count a pause mid-placement as settled, at a partial load.
+                                # The default 750ms can count a pause mid-placement as settled, at a partial load.
     stable_after: 2s            # reading counts as settled after this long without a move
     # timeout: 5s               # no reading for this long -> "No scale connected"
   heartbeat_interval: 10        # seconds — tag scan triggers an immediate heartbeat

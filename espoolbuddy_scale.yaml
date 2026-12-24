@@ -149,7 +149,7 @@ bambuddy_nfc:
   cs_pin: GPIO18
   irq_pin:
     number: GPIO8
-    mode: INPUT_PULLUP  # PN532 IRQ is open-drain; pull-up required
+    mode: INPUT_PULLUP # PN532 IRQ is open-drain; pull-up required
   data_rate: 1MHz      # PN532 SPI requirement — don't change without checking the datasheet
   spi_mode: 0          # PN532 SPI requirement — mode 0 (CPOL=0, CPHA=0)
   poll_interval: 300   # ms — used only in fallback polling mode; IRQ mode uses 10ms guard

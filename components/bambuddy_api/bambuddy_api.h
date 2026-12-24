@@ -780,10 +780,10 @@ class BambuddyAPIComponent : public Component
   bool has_nfc() const { return nfc_ != nullptr; }
   bool has_speaker() const { return speaker_ != nullptr; }
   // Chime volume: 0 = Low, 1 = Med, 2 = High. Applies from the next chime.
-  // ESPHome maps gain linearly to dB, so these are about 7 dB apart. High is
-  // the level the chimes have always played at.
+  // The I2S speaker maps volume 0..1 to roughly -49..0 dB, so use the upper
+  // part of the range: Low ~ -12 dB, Med ~ -5 dB, High 0 dB (full output).
   void set_chime_level(int level) {
-    static constexpr float GAINS[3] = {0.40f, 0.55f, 0.70f};
+    static constexpr float GAINS[3] = {0.75f, 0.90f, 1.00f};
     if (speaker_ != nullptr) speaker_->set_gain(GAINS[clamp(level, 0, 2)]);
   }
 

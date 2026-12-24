@@ -273,13 +273,13 @@ display:
       - [0xDE, 0x02]                # page 2
       - [0xE5, 0x00, 0x02, 0x00]
       - [0xE5, 0x01, 0x02, 0x00]
-      - [0xDE, 0x00]                # back to page 0
-      - [0x35, 0x00]                # tearing-effect line on
+      - [0xDE, 0x00]                    # back to page 0
+      - [0x35, 0x00]                    # tearing-effect line on
       - [0x2A, 0x00, 0x22, 0x00, 0xCD]  # column window 34..205
       - [0x2B, 0x00, 0x00, 0x01, 0x3F]  # row window 0..319
-      - [0xDE, 0x02]                # page 2 (the demo repeats this)
+      - [0xDE, 0x02]                    # page 2 (the demo repeats this)
       - [0xE5, 0x00, 0x02, 0x00]
-      - [0xDE, 0x00]                # back to page 0
+      - [0xDE, 0x00]                    # back to page 0
       # The JD9853 only takes the column direction from MADCTL when the
       # value changes; writing the same value it already holds leaves the
       # image mirrored (cold boots and warm reboots alike). Write a
@@ -316,8 +316,8 @@ bambuddy_api:
   hostname: "SpoolBuddy-Lite"                 # display name in Bambuddy's device list
   backlight_id: display_backlight             # switched off by the Lite UI's sleep timer
   scale:
-    type: remote                # weight pushed by a separate scale device (espoolbuddy_scale.yaml)
-    # timeout: 10s              # no push for this long → "No scale connected" (default: 10s)
-  heartbeat_interval: 10        # seconds — tag scan triggers an extra immediate heartbeat
-  printer_poll_interval: 15     # seconds between AMS/printer status polls to Bambuddy
-  sleep_factor: 12              # printer/AMS poll multiplier while asleep (×12: 15s→180s); the heartbeat isn't stretched; the sleep timeout itself is set on the device (Settings → Sleep)
+    type: remote                              # weight pushed by a separate scale device (espoolbuddy_scale.yaml)
+    # timeout: 10s                            # no push for this long → "No scale connected" (default: 10s)
+  heartbeat_interval: 10                      # seconds — tag scan triggers an extra immediate heartbeat
+  printer_poll_interval: 15                   # seconds between AMS/printer status polls to Bambuddy
+  sleep_factor: 12                            # printer/AMS poll multiplier while asleep (×12: 15s→180s); the heartbeat isn't stretched; the sleep timeout itself is set on the device (Settings → Sleep)

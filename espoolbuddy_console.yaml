@@ -244,7 +244,7 @@ bambuddy_nfc:
   cs_pin: GPIO10
   irq_pin:
     number: GPIO14
-    mode: INPUT_PULLUP  # PN532 IRQ is open-drain; pull-up required
+    mode: INPUT_PULLUP # PN532 IRQ is open-drain; pull-up required
   data_rate: 1MHz      # PN532 SPI requirement — don't change without checking the datasheet
   spi_mode: 0          # PN532 SPI requirement — mode 0 (CPOL=0, CPHA=0)
   poll_interval: 300   # ms — used only in fallback polling mode; IRQ mode uses 10ms guard
@@ -325,7 +325,7 @@ speaker:
 rtttl:
   id: rtttl_player
   speaker: chime_speaker
-  gain: 70%
+  gain: 100%
   on_finished_playback:
     then:
       - speaker.stop:
@@ -342,10 +342,10 @@ bambuddy_api:
   hostname: "SpoolBuddy-Console"              # display name for this device in Bambuddy's device list (not the network/mDNS hostname)
   backlight_id: display_backlight             # id of the `light:` below — dimmed/turned off by the sleep state machine
   scale:
-    type: remote                # weight pushed by a separate scale device (espoolbuddy_scale.yaml)
-    # timeout: 10s              # no push for this long → "No scale connected" (default: 10s)
-  speaker_id: rtttl_player       # optional — omit for no speaker (no-ops + hides Settings UI)
-  heartbeat_interval: 10        # seconds — tag scan triggers an extra immediate heartbeat
-  # heartbeat_fail_threshold: 3   # consecutive failed heartbeats before cloud/WiFi icons go red (default: 3)
-  printer_poll_interval: 15     # seconds between AMS/printer status polls to Bambuddy
-  sleep_factor: 12               # printer/AMS poll multiplier while asleep (×12: 15s→180s); the heartbeat isn't stretched; sleep_timeout set at runtime in app.yaml
+    type: remote                              # weight pushed by a separate scale device (espoolbuddy_scale.yaml)
+    # timeout: 10s                            # no push for this long → "No scale connected" (default: 10s)
+  speaker_id: rtttl_player                    # optional — omit for no speaker (no-ops + hides Settings UI)
+  heartbeat_interval: 10                      # seconds — tag scan triggers an extra immediate heartbeat
+  # heartbeat_fail_threshold: 3               # consecutive failed heartbeats before cloud/WiFi icons go red (default: 3)
+  printer_poll_interval: 15                   # seconds between AMS/printer status polls to Bambuddy
+  sleep_factor: 12                            # printer/AMS poll multiplier while asleep (×12: 15s→180s); the heartbeat isn't stretched; sleep_timeout set at runtime in app.yaml
