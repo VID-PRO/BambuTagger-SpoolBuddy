@@ -72,10 +72,10 @@ firmware talks to over the network — you'll need a
 | | [WT32-SC01 Plus](docs/console-wt32sc01.md) | [Panda Touch](docs/console-pandatouch.md) ⭐ recommended | [Sunton ESP32-8048S043](docs/console-esp32-8048s043.md) | [Lite](docs/console-lite.md) |
 | --- | --- | --- | --- | --- |
 | Screen | 3.5″, 480×320 | 5″, 800×480 | 4.3″, 800×480 | 1.47″, 172×320 (Waveshare ESP32-S3-Touch-LCD-1.47) |
-| NFC built in | ✅ | ✅ via an external PN532 on I²C | ✅ via an external PN532 on I²C | ✅ via an external PN532 on I²C |
-| Scale | ✅ | ✅ via an external NAU7802 on I²C | ✅ via an external NAU7802 on I²C | ✅ via an external NAU7802 on I²C |
+| NFC built in | ✅ via an external PN532 on SPI | ✅ via an external PN532 on I²C | ✅ via an external PN532 on I²C | ✅ via an external PN532 on I²C |
+| Scale | ✅ via an external HX711 | ✅ via an external NAU7802 on I²C | ✅ via an external NAU7802 on I²C | ✅ via an external NAU7802 on I²C |
 | Speaker built in | ✅ | ❌ | ❌ | ❌ |
-| 3D-printed case | [Handheld case](https://makerworld.com/en/models/3043887-nfc-handheld-case-bambuddy-spoolease-and-more#profileId-3423196) or any SpoolEase console case | [PandaTouch](https://github.com/VID-PRO/BambuTagger-SpoolBuddy/blob/main/3DPrints/BT-SpoolBuddy.3mf) | — | — |
+| 3D-printed case | [SpoolEase](https://github.com/VID-PRO/BambuTagger-SpoolBuddy/blob/main/3DPrints/BambuTagger-SpoolBuddy-Ease.3mf) | [PandaTouch](https://github.com/VID-PRO/BambuTagger-SpoolBuddy/blob/main/3DPrints/BambuTagger-SpoolBuddy.3mf) | — | — |
 | Why pick it | Full feature set, smaller footprint | Bigger screen, one self-contained board, less to wire | Cheap, widely available 800×480 board; NFC on the free microSD/header pins | Tiny and cheap; scan, load and Quick Weight with almost no tapping. No on-device spool management |
 
 The WT32-SC01 Plus, Panda Touch and Sunton ESP32-8048S043 run the identical
