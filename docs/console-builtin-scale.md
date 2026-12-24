@@ -10,11 +10,14 @@
 
 # Built-in load cell on the console (optional)
 
-There are two ways to build this:
+There are several ways to build this:
 
-- **[SpoolmanScale hardware](#spoolmanscale-hardware-nau7802):** a ready-made
-  config, tested on a real build.
-- **[Hand-wired HX711](#hand-wired-hx711):** the rest of this page.
+- **[SpoolmanScale hardware (NAU7802)](#spoolmanscale-hardware-nau7802):** a
+  ready-made config, tested on a real build.
+- **[SpoolEase Duo wiring (HX711)](#spoolese-duo-wiring-hx711):** a ready-made
+  config for the WT32-SC01 Plus wired as in the SpoolEase Duo build.
+- **[Hand-wired HX711](#hand-wired-hx711):** generic wiring notes and the
+  Panda Touch example.
 
 ## SpoolmanScale hardware (NAU7802)
 
@@ -45,12 +48,83 @@ has not been tested. The reading can drift by a fraction of a gram per hour, and
 the zero can shift across a restart, so tare again if an empty pad doesn't read
 zero.
 
+## SpoolEase Duo wiring (HX711)
+
+`espoolbuddy_console_scale_hx711.yaml` runs on a WT32-SC01 Plus wired like a
+[SpoolEase Duo](https://www.spoolease.io/docs/build-setup/duo-build): the PN532
+connects to the 8-pin I/O connector in SPI mode and the HX711 load-cell
+amplifier to the 7-pin DEBUG connector. One box, no separate scale device.
+
+### PN532 on the 8-pin I/O connector
+
+Use the supplied 8-wire cable in the 8-pin I/O connector and leave the wire on
+pin 8 unconnected (a 7-wire cable also works when inserted from pin 1, marked
+`+`). Set the PN532 DIP switches to SPI mode: with the switches at the bottom
+right, left switch down and right switch up.
+
+| PN532 pin | 8-pin I/O pin | WT32-SC01 Plus signal | Notes |
+|---|---|---|---|
+| VCC | 1 (`+`) | +5 V | |
+| GND | 2 (`-`) | GND | |
+| SS (CS) | 3 | GPIO10 | Chip select |
+| MOSI | 4 | GPIO11 | |
+| MISO | 5 | GPIO12 | |
+| SCK | 6 | GPIO13 | |
+| IRQ | 7 | GPIO14 | Open-drain; internal pull-up enabled |
+| - | 8 | GPIO21 | Leave unconnected |
+
+### HX711 on the 7-pin DEBUG connector
+
+The DEBUG connector is numbered 1 to 7: pin 1 is closest to the 8-pin connector,
+under the `DE` of the `DEBUG` label, and pin 7 is next to the 2-pin `SPK`
+connector. Only four pins are used; pin 1 (+5 V), pin 5 (EN) and pin 6 (BOOT)
+stay unconnected.
+
+| HX711 pin | DEBUG pin | WT32-SC01 Plus signal | Notes |
+|---|---|---|---|
+| VCC | 2 | +3.3 V | |
+| SCK | 3 | TXD0 / GPIO43 | |
+| DT (DOUT) | 4 | RXD0 / GPIO44 | |
+| GND | 7 | GND | |
+
+GPIO43/44 are UART0, so serial logging must stay on the ESP32-S3 native USB
+Serial/JTAG port (the USB-C connector). The ready-made config sets
+`hardware_uart: USB_SERIAL_JTAG` explicitly; don't switch the logger to UART0.
+The PN532 keeps its IRQ line, so NFC remains interrupt-driven.
+
+### Load cell to HX711
+
+| Load cell wire | HX711 pin |
+|---|---|
+| Red | E+ |
+| Black | E- |
+| White | A- |
+| Green | A+ |
+
+### Config
+
+Use [`espoolbuddy_console_scale_hx711.yaml`](../espoolbuddy_console_scale_hx711.yaml)
+and follow the [setup & flashing guide](setup.md). The GitHub release builds this
+configuration as the single WT32-SC01 Plus image with both Bluetooth label
+printers (Phomemo M220 + Clabel CT221B) included and selectable in Settings.
+Tare with the pad empty, then calibrate with a known weight from the **Scale**
+tab or from Bambuddy. The
+sensor filter chain is the same as on the separate scale; if readings go
+negative under load, remove the `multiply: -1` filter.
+
+> The wiring follows SpoolEase Duo's documented setup and the config is
+> compile-tested, but it has not been run on a physical Duo-wired build here.
+> If you build it, please report back
+> ([#36](https://github.com/CSchlipp/espoolbuddy/issues/36)).
+
 ## Hand-wired HX711
 
-> **The hand-wired HX711 builds are untested.** They have only been
-> compile-checked, and there is no ready-made case for them. The wiring below is
-> a set of suggestions based on the boards' pinouts: check them against your
-> board before soldering anything. If you build one, please report back
+> **The generic hand-wired HX711 builds are untested.** They have only been
+> compile-checked, and there is no ready-made case for custom pinouts. The
+> wiring below is a set of suggestions based on the boards' pinouts: check them
+> against your board before soldering anything. On a WT32-SC01 Plus, use the
+> [SpoolEase Duo wiring](#spoolese-duo-wiring-hx711) above instead. If you build
+> a custom one, please report back
 > ([#36](https://github.com/CSchlipp/espoolbuddy/issues/36)).
 
 By default a console gets its weight from a separate [scale device](scale.md).
@@ -62,10 +136,12 @@ Trade-offs compared with the separate scale:
 - **One weight source per device.** A console with a built-in load cell
   ignores weight pushed by a scale device. It still accepts NFC events from
   one, so a scale device can keep serving as an extra NFC reader.
-- **It takes pins from somewhere.** Neither console board has two free
-  GPIOs to spare, so you give up something: the USB-A port on the Panda
-  Touch, the PN532's IRQ line on the WT32-SC01 Plus.
-- **No case.** You'll need to design the mounting for the load cell yourself.
+- **It takes pins from somewhere.** On the Panda Touch the HX711 uses the
+  USB-A data lines, giving up the USB-A port. On the WT32-SC01 Plus use the
+  [Duo wiring](#spoolese-duo-wiring-hx711) above, which uses the DEBUG header
+  UART0 pins.
+- **No case for custom pinouts.** You'll need to design the mounting for the
+  load cell yourself; the Duo wiring above fits the SpoolEase Duo case.
 
 ### Config
 
@@ -132,38 +208,6 @@ the PN532. Their addresses differ (`0x2A` vs `0x24`), so that should work
 electrically, and it would leave the USB-A port alone. ESPHome has a
 `nau7802` sensor platform, which needs the same `scale: type: local` setup
 as above.
-
-## Wiring: WT32-SC01 Plus
-
-The expansion header has six IO pins. The PN532 already uses five of them
-(SCK GPIO13, MOSI GPIO11, MISO GPIO12, CS GPIO10, IRQ GPIO14), which leaves
-only **GPIO21**. The HX711 needs two pins, so the suggested trade is to give
-up the PN532's IRQ line. NFC then runs in polling mode, exactly like on the
-Panda Touch: tags are detected within about `poll_interval` (300 ms) instead
-of instantly.
-
-| HX711 pin | WT32-SC01 Plus | Notes |
-|---|---|---|
-| DOUT | GPIO14 (was PN532 IRQ) | Disconnect the PN532's IRQ wire |
-| SCK | GPIO21 | Last free expansion-header pin |
-| VCC | 3.3 V from the expansion header | Shared with the PN532 |
-| GND | GND from the expansion header | |
-
-Config changes on top of the block above:
-
-- In `bambuddy_nfc:`, delete the `irq_pin:` block (polling takes over
-  automatically).
-- Use `dout_pin: GPIO14` and `clk_pin: GPIO21` for the HX711.
-
-Things to check first:
-
-- **Header pinout.** Confirm on your board that the sixth expansion IO is
-  GPIO21. Revisions and clones differ.
-- **Space.** The handheld case's battery compartment, or the SpoolEase case,
-  leave little room for the HX711 board and load-cell wiring. Plan the
-  mounting before cutting cables.
-- **Keep the speaker.** The speaker's I2S pins (GPIO35–37) are internal and
-  not affected.
 
 ## Why the separate scale stays the default
 

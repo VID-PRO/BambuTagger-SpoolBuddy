@@ -27,7 +27,7 @@ Prefer a bigger screen and fewer parts to source instead? See the
 | [WT32-SC01 Plus](https://en.wireless-tag.com/product-item-26.html) | ESP32-S3, 3.5″ 480×320 touchscreen, onboard I2S speaker amp |
 | PN532 NFC module | **SPI mode** — set the module's DIP switches/jumpers to SPI, not I²C/UART |
 | USB-C cable | For the first (wired) flash and power. If used with the battery, angled connectors like [this](https://de.aliexpress.com/item/1005007470552376.html) are recommended |
-| 7-wire cable | To connect the PN532 to the expansion header |
+| JST 1.25 mm cable | 8-wire or 7-wire cable for the 8-pin I/O connector; with the 8-wire cable leave the 8th wire unconnected |
 | [Speaker](https://de.aliexpress.com/item/1005005699690954.html) | (Optional) Adds fancy beeps when something happens. Basically any speaker should work, just notice the JST 1.25 connector. |
 | 18650 LiPo Battery | (Optional) For mobile/battery-powered use. Confirm the polarity of the battery connector matches the requirements of the Adafruit PowerBoost board! |
 | [Adafruit PowerBoost 1000C](https://www.adafruit.com/product/2465) | (Optional) Only needed if you add the LiPo battery — boosts/charges it |
@@ -35,22 +35,32 @@ Prefer a bigger screen and fewer parts to source instead? See the
 
 ## Wiring
 
-> The wiring below uses **IRQ mode** for the PN532 (interrupt-driven — the
+The wiring follows the [SpoolEase Duo build](https://www.spoolease.io/docs/build-setup/duo-build)
+for the WT32-SC01 Plus connectors: the PN532 connects to the **8-pin I/O
+connector** (starting at the pin marked `+`). If you add a built-in scale, the
+HX711 goes to the separate **7-pin DEBUG connector** as described in
+[Built-in load cell](console-builtin-scale.md#spoolese-duo-wiring-hx711).
+
+> The wiring below uses **IRQ mode** for the PN532 (interrupt-driven - the
 > firmware reacts to a tag instantly instead of polling). If you skip the
-> IRQ wire, the firmware falls back to polling every `poll_interval` ms —
+> IRQ wire, the firmware falls back to polling every `poll_interval` ms -
 > still works, just slightly slower to react.
 
 ![Console wiring: WT32-SC01 Plus to PN532 over SPI](images/wiring-console-nfc.svg)
 
-| PN532 pin | WT32-SC01 Plus GPIO | Notes |
-|---|---|---|
-| VCC | 3.3 V | |
-| GND | GND | |
-| SCK | GPIO13 | SPI clock |
-| MOSI | GPIO11 | Controller-out / Peripheral-in |
-| MISO | GPIO12 | Controller-in / Peripheral-out |
-| SS (CS) | GPIO10 | Chip select |
-| IRQ | GPIO14 | Open-drain; firmware enables an internal pull-up |
+| PN532 pin | 8-pin I/O pin | WT32-SC01 Plus GPIO | Notes |
+|---|---|---|---|
+| VCC | 1 (`+`) | +5 V | |
+| GND | 2 (`-`) | GND | |
+| SS (CS) | 3 | GPIO10 | Chip select |
+| MOSI | 4 | GPIO11 | Controller-out / Peripheral-in |
+| MISO | 5 | GPIO12 | Controller-in / Peripheral-out |
+| SCK | 6 | GPIO13 | SPI clock |
+| IRQ | 7 | GPIO14 | Open-drain; firmware enables an internal pull-up |
+| - | 8 | GPIO21 | Leave unconnected |
+
+Set the PN532 DIP switches to SPI mode: with the switches at the bottom right,
+left switch down and right switch up.
 
 The display, touch controller and backlight are already wired internally on
 the WT32-SC01 Plus board — nothing to connect for those.

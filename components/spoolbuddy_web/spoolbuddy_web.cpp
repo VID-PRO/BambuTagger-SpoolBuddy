@@ -390,6 +390,9 @@ static std::string ota_variant_asset_base() {
     name = "Lite";
   } else if (proj == "espoolbuddy.console_scale") {
     name = "WT32-SC01-Plus-Scale";
+  } else if (proj == "espoolbuddy.console_scale_hx711") {
+    // Single WT32-SC01 Plus release image (local HX711 scale + M220/CT221B).
+    name = "WT32-SC01-Plus";
   } else if (proj == "spoolbuddy.console" || friendly.find("Panda Touch") != std::string::npos) {
     name = "PandaTouch";
   } else if (friendly.find("8048S043") != std::string::npos) {

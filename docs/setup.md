@@ -21,8 +21,18 @@ you're flashing:
 | Console — Panda Touch | [`espoolbuddy_console_pandatouch.yaml`](../espoolbuddy_console_pandatouch.yaml) |
 | Console — Sunton ESP32-8048S043 | [`espoolbuddy_console_esp32-8048s043.yaml`](../espoolbuddy_console_esp32-8048s043.yaml) |
 | Console with built-in scale — [SpoolmanScale hardware](console-builtin-scale.md#spoolmanscale-hardware-nau7802) | [`espoolbuddy_console_scale.yaml`](../espoolbuddy_console_scale.yaml) |
+| Console with built-in scale - [SpoolEase Duo wiring (HX711)](console-builtin-scale.md#spoolese-duo-wiring-hx711) | [`espoolbuddy_console_scale_hx711.yaml`](../espoolbuddy_console_scale_hx711.yaml) |
 | Console — Lite (Waveshare ESP32-S3-Touch-LCD-1.47) | [`espoolbuddy_console_lite.yaml`](../espoolbuddy_console_lite.yaml) |
 | Scale | [`espoolbuddy_scale.yaml`](../espoolbuddy_scale.yaml) |
+
+The GitHub release ships a **single image for the WT32-SC01 Plus**:
+`BambuTagger-SpoolBuddy_WT32-SC01-Plus_LabelPrinter.bin` (and `.ota.bin`).
+It includes the local HX711 scale on the
+[SpoolEase Duo wiring](console-builtin-scale.md#spoolese-duo-wiring-hx711) and
+both Bluetooth label printers (Phomemo M220 + Clabel CT221B, selectable in
+**Settings > System > Label printer**). The WT32-SC01 Plus release is
+HX711-only; the SpoolmanScale NAU7802 configuration is source-only and is not
+built by CI.
 
 ## 1. Get Bambuddy running first
 

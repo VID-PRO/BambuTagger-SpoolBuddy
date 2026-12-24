@@ -52,8 +52,9 @@ built into the console or provided by a separate **Scale** device:
     [Built-in load cell](docs/console-builtin-scale.md) for wiring and notes.
   - The WT32-SC01 Plus can also use a built-in
     [SpoolmanScale NAU7802](docs/console-builtin-scale.md#spoolmanscale-hardware-nau7802)
-    (or hand-wired HX711), and the Sunton ESP32-8048S043 uses the same
-    external NAU7802 as the Panda Touch.
+    or the [SpoolEase Duo HX711 wiring](docs/console-builtin-scale.md#spoolese-duo-wiring-hx711)
+    (`espoolbuddy_console_scale_hx711.yaml`), and the Sunton ESP32-8048S043
+    uses the same external NAU7802 as the Panda Touch.
 - **Scale** *(optional, separate device)* — a load cell + NFC reader that
   weighs a spool and pushes the reading straight to the console, which
   relays it to Bambuddy. It never talks to Bambuddy itself, so it just
@@ -214,9 +215,10 @@ its status and a progress bar (and wakes the screen while it runs).
   to the official Raspberry Pi client, feature by feature and on cost
 - **[Setup & flashing](docs/setup.md)** — install ESPHome, secrets, first
   flash, OTA updates (with status/progress on the display)
-- **[Built-in load cell](docs/console-builtin-scale.md)** — optional:
-  one box on [SpoolmanScale hardware](docs/console-builtin-scale.md#spoolmanscale-hardware-nau7802),
-  or wire an HX711 straight to the console (untested)
+- **[Built-in load cell](docs/console-builtin-scale.md)** - optional:
+  one box on [SpoolmanScale hardware](docs/console-builtin-scale.md#spoolmanscale-hardware-nau7802)
+  or the [SpoolEase Duo HX711 wiring](docs/console-builtin-scale.md#spoolese-duo-wiring-hx711);
+  custom hand-wired HX711 notes are on the same page
 - **[Label printer](docs/label-printer.md)** — optional: print spool labels
   on a Phomemo M220 or Clabel CT221B over Bluetooth LE, or a Brother QL on
   the network, from the spool screen, an AMS slot or directly after a full

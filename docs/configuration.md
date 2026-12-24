@@ -15,6 +15,7 @@ Edit the top of your device's entry-point YAML to change these —
 [`espoolbuddy_console_pandatouch.yaml`](../espoolbuddy_console_pandatouch.yaml),
 [`espoolbuddy_console_esp32-8048s043.yaml`](../espoolbuddy_console_esp32-8048s043.yaml),
 [`espoolbuddy_console_scale.yaml`](../espoolbuddy_console_scale.yaml),
+[`espoolbuddy_console_scale_hx711.yaml`](../espoolbuddy_console_scale_hx711.yaml),
 [`espoolbuddy_console_lite.yaml`](../espoolbuddy_console_lite.yaml),
 or [`espoolbuddy_scale.yaml`](../espoolbuddy_scale.yaml). All of them share the
 same `bambuddy_api` component; several options only apply to one mode.
@@ -60,7 +61,7 @@ bambuddy_api:
 | `type` | Used on | Notes |
 |---|---|---|
 | `remote` | Console | Default on a console. Weight comes from a [scale device](scale.md) pushing to this console |
-| `local` | Scale device, or a console with a [built-in load cell](console-builtin-scale.md) (optional, untested) | The component applies tare and calibration itself and keeps them in NVS |
+| `local` | Scale device, or a console with a [built-in load cell](console-builtin-scale.md) | The component applies tare and calibration itself and keeps them in NVS |
 
 A device with `console_url` and no `scale:` block only forwards NFC events.
 `type: remote` isn't valid there: a device that pushes to a console can't
