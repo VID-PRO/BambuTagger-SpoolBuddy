@@ -331,6 +331,14 @@ globals:
     type: int
     restore_value: no
     initial_value: '6'
+  - id: home_tap_generation  # bumped by the Home nav button while already on Home
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: home_spool_collapsed # 1 while the current spool is shown in Home's card instead of the NFC overlay
+    type: int
+    restore_value: no
+    initial_value: '0'
   - id: inv_modal_spool      # spool ID shown in the Inventory detail card (0 = none)
     type: int
     restore_value: no
@@ -3357,8 +3365,23 @@ script:
           static int  nfc_return_tab     = -1;
           static bool nfc_episode_active = false;
           static bool nfc_ep_saw_content = false;  // episode showed a panel at least once
+          static int  prev_home_tap_gen  = 0;
+          // Tapping Home while already on Home with the spool popup open
+          // collapses the overlay into Home's current-spool card for the rest
+          // of this spool's TTL, and drops the pending hop-back so Home stays
+          // on the dashboard once the timer runs out.
+          if (id(home_tap_generation) != prev_home_tap_gen) {
+            prev_home_tap_gen = id(home_tap_generation);
+            if (id(active_tab) == 6 && s.spool_selected) {
+              id(home_spool_collapsed) = 1;
+              nfc_episode_active = false;
+              nfc_return_tab = -1;
+            }
+          }
+          if (!s.spool_selected) id(home_spool_collapsed) = 0;
           if (s.nfc_scan_generation != prev_switch_scan_gen) {
             prev_switch_scan_gen = s.nfc_scan_generation;
+            id(home_spool_collapsed) = 0;
             // A new scan re-arms the unlinked panel: the user may have discarded it,
             // removed the tag, then placed it again while the sticky TTL kept
             // nfc_state PRESENT (so the tag-removal clear never fired).
@@ -4243,8 +4266,12 @@ script:
             }
           }
           // The old scan/spool flow overlays the Home dashboard only while
-          // there is a tag or spool to show; otherwise Home shows its dashboard.
-          lv_obj_set_hidden(id(nfc_flow), !(id(active_tab) == 6 && nfc_has_content));
+          // there is a tag or spool to show; when the user tapped Home the
+          // spool info stays in the dashboard's card and the overlay stays
+          // closed until a new scan or the TTL ends.
+          bool nfc_overlay = id(active_tab) == 6 && nfc_has_content &&
+                             !(s.spool_selected && id(home_spool_collapsed));
+          lv_obj_set_hidden(id(nfc_flow), !nfc_overlay);
 
           // ---- Spool picker: populate grid when recent_spools changes ----
           {
@@ -4866,6 +4893,27 @@ script:
                 det += fi.storage_location;
               }
               lv_label_set_text(id(home_spool_detail), det.c_str());
+
+              // TTL countdown, matching the NFC spool popup's nfc_ttl.
+              static int prev_home_ttl = -1;
+              int ttl_s = 0;
+              if (s.spool_assign_expiry_ms > 0) {
+                uint32_t now_ms = millis();
+                ttl_s = (s.spool_assign_expiry_ms > now_ms)
+                        ? (int)((s.spool_assign_expiry_ms - now_ms + 999) / 1000)
+                        : 0;
+              }
+              if (ttl_s != prev_home_ttl) {
+                prev_home_ttl = ttl_s;
+                if (ttl_s > 0) {
+                  char ttlbuf[16];
+                  snprintf(ttlbuf, sizeof(ttlbuf), "%ds", ttl_s);
+                  lv_label_set_text(id(home_spool_ttl), ttlbuf);
+                  lv_obj_set_hidden(id(home_spool_ttl), false);
+                } else {
+                  lv_obj_set_hidden(id(home_spool_ttl), true);
+                }
+              }
             } else if (state == 3) {
               lv_label_set_text(id(home_newtag_uid), s.last_tag_uid.c_str());
               char wb[32] = "";

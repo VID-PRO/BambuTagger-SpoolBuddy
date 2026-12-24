@@ -2201,7 +2201,11 @@ lvgl:
                                 pad_row: 1
                               on_click:
                                 then:
-                                  - lambda: id(active_tab) = 6;
+                                  - lambda: |-
+                                      // Tapping Home while already on Home with the
+                                      // spool popup open collapses it into the card.
+                                      if (id(active_tab) == 6) id(home_tap_generation)++;
+                                      id(active_tab) = 6;
                                   - script.execute: apply_tab
                               widgets:
                                 - label:
