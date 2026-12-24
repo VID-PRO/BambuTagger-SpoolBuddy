@@ -1371,11 +1371,15 @@ script:
               lv_obj_set_style_pad_row(cell, 2, 0);
               lv_obj_set_style_radius(cell, 8, 0);
               if (active) {
-                // Active highlight uses the background tint + dot only. A
-                // border here would consume 2 px of the cell's content box
-                // and push the fill bar lower than on the other slots.
-                lv_obj_set_style_bg_color(cell, lv_color_hex(0x00AE42), 0);
-                lv_obj_set_style_bg_opa(cell, LV_OPA_10, 0);
+                // Active highlight uses a solid dark-green fill + bright
+                // outline (drawn outside the content box, so the fill bar
+                // stays aligned with the other slots) instead of a border.
+                lv_obj_set_style_bg_color(cell, lv_color_hex(0x1A4D2E), 0);
+                lv_obj_set_style_bg_opa(cell, LV_OPA_COVER, 0);
+                lv_obj_set_style_outline_color(cell, lv_color_hex(0x00C64D), 0);
+                lv_obj_set_style_outline_width(cell, 2, 0);
+                lv_obj_set_style_outline_opa(cell, LV_OPA_COVER, 0);
+                lv_obj_set_style_outline_pad(cell, 0, 0);
               }
 
               lv_obj_t *wrap = mk_base(cell, SPOOL, SPOOL + 4);
@@ -1402,9 +1406,9 @@ script:
                 lv_obj_align(shine, LV_ALIGN_TOP_MID, 0, 0);
                 lv_obj_remove_flag(shine, LV_OBJ_FLAG_CLICKABLE);
                 if (active) {
-                  lv_obj_t *dot = mk_base(wrap, 8, 8);
-                  lv_obj_set_style_radius(dot, 4, 0);
-                  lv_obj_set_style_bg_color(dot, lv_color_hex(0x00AE42), 0);
+                  lv_obj_t *dot = mk_base(wrap, 10, 10);
+                  lv_obj_set_style_radius(dot, 5, 0);
+                  lv_obj_set_style_bg_color(dot, lv_color_hex(0x00E676), 0);
                   lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
                   lv_obj_align(dot, LV_ALIGN_BOTTOM_MID, 0, 0);
                 }
@@ -1446,13 +1450,13 @@ script:
               // Slot number badge, top-right (ignored by the flex layout so
               // the explicit align actually positions it)
               lv_obj_t *badge = mk_base(cell, 16, 16);
-              lv_obj_set_style_bg_color(badge, lv_color_hex(0x3D3D3D), 0);
+              lv_obj_set_style_bg_color(badge, lv_color_hex(active ? 0x00AE42 : 0x3D3D3D), 0);
               lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
               lv_obj_set_style_radius(badge, 3, 0);
               lv_obj_add_flag(badge, LV_OBJ_FLAG_IGNORE_LAYOUT);
               lv_obj_align(badge, LV_ALIGN_TOP_RIGHT, 0, 0);
               char sb[4]; snprintf(sb, sizeof(sb), "%d", j + 1);
-              lv_obj_t *bl = mk_lbl(badge, sb, id(roboto_12), 0xA0A0A0);
+              lv_obj_t *bl = mk_lbl(badge, sb, id(roboto_12), active ? 0xFFFFFF : 0xA0A0A0);
               lv_obj_center(bl);
 
               unsigned d = ((unsigned) unit.id << 16) | (unsigned) (j & 0xFF);
@@ -1496,9 +1500,9 @@ script:
                                                     : (s.tray_now == unit.id * 4)));
 
             lv_obj_t *card = lv_obj_create(single_grid);
-            lv_obj_set_style_bg_color(card, lv_color_hex(0x2D2D2D), 0);
+            lv_obj_set_style_bg_color(card, lv_color_hex(active ? 0x1A4D2E : 0x2D2D2D), 0);
             lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-            lv_obj_set_style_border_color(card, lv_color_hex(active ? 0x00AE42 : 0x3D3D3D), 0);
+            lv_obj_set_style_border_color(card, lv_color_hex(active ? 0x00C64D : 0x3D3D3D), 0);
             lv_obj_set_style_border_width(card, active ? 2 : 1, 0);
             lv_obj_set_style_border_opa(card, LV_OPA_COVER, 0);
             lv_obj_set_style_radius(card, 12, 0);
@@ -1539,9 +1543,9 @@ script:
               lv_obj_align(shine, LV_ALIGN_CENTER, 0, 0);
               lv_obj_remove_flag(shine, LV_OBJ_FLAG_CLICKABLE);
               if (active) {
-                lv_obj_t *dot = mk_base(wrap, 6, 6);
-                lv_obj_set_style_radius(dot, 3, 0);
-                lv_obj_set_style_bg_color(dot, lv_color_hex(0x00AE42), 0);
+                lv_obj_t *dot = mk_base(wrap, 8, 8);
+                lv_obj_set_style_radius(dot, 4, 0);
+                lv_obj_set_style_bg_color(dot, lv_color_hex(0x00E676), 0);
                 lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
                 lv_obj_align(dot, LV_ALIGN_BOTTOM_MID, 0, 0);
               }
@@ -1565,7 +1569,7 @@ script:
             lv_obj_t *top = mk_row(info, id(roboto_12));
             lv_obj_set_style_pad_column(top, 4, 0);
             std::string nm = unit_name(unit);
-            lv_obj_t *nl = mk_lbl(top, nm.c_str(), id(roboto_12), 0xA0A0A0);
+            lv_obj_t *nl = mk_lbl(top, nm.c_str(), id(roboto_12), active ? 0x00E676 : 0xA0A0A0);
             lv_obj_set_style_max_width(nl, 90, 0);
             lv_label_set_long_mode(nl, LV_LABEL_LONG_DOT);
             if (s.dual_nozzle) add_nozzle_badge(top, unit.nozzle);
