@@ -2372,19 +2372,24 @@ script:
           lv_obj_set_style_pad_row(right, COMPACT ? 2 : 8, 0);
 
           const font::Font *rf = COMPACT ? id(roboto_12) : id(roboto_16);
-          const int icon_circle = COMPACT ? 34 : 56;
-          const font::Font *icon_font = COMPACT ? id(mdi_24) : id(mdi_48);
+          const int icon_circle = COMPACT ? 56 : 72;
+          const font::Font *icon_font = COMPACT ? id(mdi_48) : id(mdi_64);
           auto add_icon_circle = [&](const char *glyph, uint32_t fg, uint32_t bg, bool filled, int border_col) {
             lv_obj_t *c = mk_base(right, icon_circle, icon_circle);
-            lv_obj_set_style_radius(c, icon_circle / 2, 0);
-            if (filled) {
-              lv_obj_set_style_bg_color(c, lv_color_hex(bg), 0);
-              lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
-              lv_obj_set_style_border_width(c, 0, 0);
-            } else {
-              lv_obj_set_style_border_color(c, lv_color_hex(border_col), 0);
-              lv_obj_set_style_border_width(c, 2, 0);
-              lv_obj_set_style_border_opa(c, LV_OPA_COVER, 0);
+            // The plain NFC symbol is shown without its surrounding circle on
+            // the Write pages; status glyphs (check / close) keep their ring.
+            const bool is_nfc = strcmp(glyph, "\U000F0396") == 0;
+            if (!is_nfc) {
+              lv_obj_set_style_radius(c, icon_circle / 2, 0);
+              if (filled) {
+                lv_obj_set_style_bg_color(c, lv_color_hex(bg), 0);
+                lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+                lv_obj_set_style_border_width(c, 0, 0);
+              } else {
+                lv_obj_set_style_border_color(c, lv_color_hex(border_col), 0);
+                lv_obj_set_style_border_width(c, 2, 0);
+                lv_obj_set_style_border_opa(c, LV_OPA_COVER, 0);
+              }
             }
             lv_obj_t *il = lv_label_create(c);
             lv_label_set_text(il, glyph);

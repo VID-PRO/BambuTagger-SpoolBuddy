@@ -314,6 +314,13 @@ obj:
                       pad_row: 6
                     widgets:
                       - label:
+                          width: 56
+                          height: 56
+                          text: "\U000F0396"
+                          text_font: mdi_48
+                          text_color: 0x808080
+                          text_align: CENTER
+                      - label:
                           width: 100%
                           text: "Ready to scan"
                           text_font: roboto_20
