@@ -69,7 +69,7 @@ firmware talks to over the network — you'll need a
 
 ## Pick your console
 
-| | [WT32-SC01 Plus](docs/console-wt32sc01.md) | [Panda Touch](docs/console-pandatouch.md) ⭐ recommended | [Sunton ESP32-8048S043](docs/console-esp32-8048s043.md) | [Lite](docs/console-lite.md) |
+| | [WT32-SC01 Plus](docs/console-wt32sc01.md) | [Panda Touch](docs/console-pandatouch.md) | [Sunton ESP32-8048S043](docs/console-esp32-8048s043.md) | [Lite](docs/console-lite.md) |
 | --- | --- | --- | --- | --- |
 | Screen | 3.5″, 480×320 | 5″, 800×480 | 4.3″, 800×480 | 1.47″, 172×320 (Waveshare ESP32-S3-Touch-LCD-1.47) |
 | NFC built in | ✅ via an external PN532 on SPI | ✅ via an external PN532 on I²C | ✅ via an external PN532 on I²C | ✅ via an external PN532 on I²C |
