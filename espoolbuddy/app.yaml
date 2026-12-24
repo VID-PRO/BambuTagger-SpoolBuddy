@@ -4534,12 +4534,10 @@ script:
             }
           }
 
-          // ---- Printer page: selected printer + backend/AMS summary ----
+          // ---- Printer page: selected printer + job/loaded summary ----
           // Only repaints when an input changes, so the 400 ms tick costs a
-          // signature computation while the tab just sits there. Uptime is
-          // fed in at minute resolution for the same reason.
+          // signature computation while the tab just sits there.
           {
-            using bambuddy_api::BackendState;
             // Preview self-heal: refresh the cover while the Printer tab is
             // visible (every 10 s, plus immediately on job/state change below
             // and on tab entry from apply_tab). A new print can start before
@@ -4564,21 +4562,10 @@ script:
             }
             const int np   = (int) s.printers.size();
             const int nsel = s.selected_printer_idx;
-            int n_units = (int) s.ams_units.size();
-            int n_trays = 0;
-            for (const auto &u : s.ams_units)
-              for (const auto &tr : u.trays)
-                if (tr.present) n_trays++;
 
             uint32_t sig = (uint32_t)(np * 131 + (nsel + 1) * 17)
                          ^ ((uint32_t) s.printer_connected * 2654435761u)
-                         ^ ((uint32_t) s.backend_state * 40503u)
-                         ^ ((uint32_t) n_units * 6700417u)
-                         ^ ((uint32_t) n_trays * 15485863u)
                          ^ ((uint32_t) s.tray_now * 3266489917u)
-                         ^ ((uint32_t) s.awaiting_plate_clear * 2246822519u)
-                         ^ (s.ip_address.empty() ? 0u : 1u)
-                         ^ ((uint32_t)(s.uptime_s / 60) * 16777619u)
                          // Printer telemetry, rounded to what the page shows so
                          // sub-degree jitter doesn't repaint the tab.
                          ^ ((uint32_t) lroundf(s.nozzle_temp) * 2246822519u)
@@ -4640,27 +4627,6 @@ script:
                 lv_label_set_text(id(prn_state), "");
               }
 
-              // Backend link
-              const char *backend_txt = "Disconnected";
-              switch (s.backend_state) {
-                case BackendState::REGISTERED: backend_txt = "Registered"; break;
-                case BackendState::CONNECTING: backend_txt = "Connecting..."; break;
-                case BackendState::ERROR:      backend_txt = "Backend error"; break;
-                default:                       break;
-              }
-              lv_label_set_text(id(prn_v_backend), backend_txt);
-
-              lv_label_set_text(id(prn_v_ip),
-                  s.ip_address.empty() ? "-" : s.ip_address.c_str());
-
-              char upb[24];
-              int up = s.uptime_s;
-              if (up >= 3600)
-                snprintf(upb, sizeof(upb), "%dh %02dm", up / 3600, (up % 3600) / 60);
-              else
-                snprintf(upb, sizeof(upb), "%dm %02ds", up / 60, up % 60);
-              lv_label_set_text(id(prn_v_uptime), upb);
-
               // Nozzle / bed as "current / target °C".
               char tempb[32];
               snprintf(tempb, sizeof(tempb), "%.0f / %.0f \u00B0C",
@@ -4693,12 +4659,6 @@ script:
               lv_label_set_text(id(prn_v_job),
                   s.print_job.empty() ? "-" : s.print_job.c_str());
 
-              char amsb[40];
-              snprintf(amsb, sizeof(amsb), "%d unit%s, %d spool%s",
-                       n_units, n_units == 1 ? "" : "s",
-                       n_trays, n_trays == 1 ? "" : "s");
-              lv_label_set_text(id(prn_v_ams), amsb);
-
               // Currently loaded tray: 254 = external spool, 255 = none,
               // otherwise global id = ams_id * 4 + slot.
               std::string loaded = "None";
@@ -4717,13 +4677,6 @@ script:
                 }
               }
               lv_label_set_text(id(prn_v_loaded), loaded.c_str());
-
-              lv_label_set_text(id(prn_v_plate),
-                  s.awaiting_plate_clear ? "Waiting for clear" : "Ready");
-              lv_obj_set_style_text_color(id(prn_v_plate),
-                  s.awaiting_plate_clear ? lv_color_hex(0xE0A030)
-                                         : lv_color_hex(0xF5F5F5),
-                  LV_PART_MAIN);
             }
           }
 
