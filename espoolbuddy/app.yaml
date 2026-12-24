@@ -1363,9 +1363,9 @@ script:
               lv_obj_set_style_pad_row(cell, 2, 0);
               lv_obj_set_style_radius(cell, 8, 0);
               if (active) {
-                lv_obj_set_style_border_color(cell, lv_color_hex(0x00AE42), 0);
-                lv_obj_set_style_border_width(cell, 2, 0);
-                lv_obj_set_style_border_opa(cell, LV_OPA_COVER, 0);
+                // Active highlight uses the background tint + dot only. A
+                // border here would consume 2 px of the cell's content box
+                // and push the fill bar lower than on the other slots.
                 lv_obj_set_style_bg_color(cell, lv_color_hex(0x00AE42), 0);
                 lv_obj_set_style_bg_opa(cell, LV_OPA_10, 0);
               }

@@ -14,6 +14,7 @@ obj:
   styles: sty_panel
   scrollbar_mode: "OFF"
   pad_all: 8
+  pad_right: 2
   layout:
     type: flex
     flex_flow: column

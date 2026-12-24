@@ -116,6 +116,7 @@ obj:
               bg_opa: TRANSP
               border_width: 0
               pad_all: 8
+              pad_right: 2
               scrollbar_mode: "OFF"
               layout:
                 type: flex
