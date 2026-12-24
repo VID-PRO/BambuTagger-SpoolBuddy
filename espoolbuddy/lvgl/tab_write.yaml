@@ -2,8 +2,8 @@
 # CONTENT: WRITE TAG (Pi SpoolBuddy Write Tag page)
 #
 # Three equal tabs (Existing Spool / New Spool / Replace Tag) over a two-column
-# body: left panel with the searchable spool list or the New Spool form, right
-# panel with the NFC status and write/untag actions. Both panels are built
+# body: left panel with the searchable spool list or the New Spool form (68%),
+# right panel with the NFC status and write/untag actions (32%). Both panels are built
 # dynamically by the render_write script in app.yaml from DisplayState and the
 # write_* globals, so the page scales to both 480x320 and 800x480.
 # ============================================================================
@@ -125,7 +125,7 @@ obj:
           # Right: NFC status + actions (built by render_write)
           - obj:
               id: write_right
-              width: 40%
+              width: 32%
               height: 100%
               bg_color: 0x1A1A1A
               bg_opa: COVER
