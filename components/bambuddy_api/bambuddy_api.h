@@ -820,6 +820,10 @@ class BambuddyAPIComponent : public Component
   // currently stored key.
   bool configure_backend(const std::string &url, const std::string &api_key,
                          std::string &error);
+  // Runtime network hostname (mDNS/DHCP) persisted in NVS; defaults to esphome: name.
+  const std::string &get_network_hostname() const { return net_hostname_; }
+  bool configure_network_hostname(const std::string &hostname, std::string &error);
+  void apply_network_hostname_();
   // Display Settings > WiFi: scan nearby access points (runs on the HTTP task
   // so the LVGL main loop stays responsive).
   void request_wifi_scan();
@@ -1775,6 +1779,9 @@ class BambuddyAPIComponent : public Component
   uint32_t wifi_scan_started_ms_{0};
   std::string device_id_;
   std::string hostname_{"SpoolBuddy-ESP"};
+  std::string net_hostname_{"bambutagger-spoolbuddy"};
+  bool net_hostname_mdns_ok_{false};
+  uint32_t last_net_hostname_apply_ms_{0};
   uint32_t heartbeat_interval_ms_{10000};
   uint32_t scale_report_interval_ms_{1000};
   // Which inventory Bambuddy uses: false = its local DB, true = Spoolman. The two

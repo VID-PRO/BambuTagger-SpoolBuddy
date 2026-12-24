@@ -342,6 +342,30 @@ void BambuddyAPIComponent::request_wifi_scan() {
   ds.wifi_scan_generation++;
 }
 
+bool BambuddyAPIComponent::configure_network_hostname(const std::string &input, std::string &error) {
+  std::string clean;
+  for (char c : input) {
+    if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    clean += c;
+  }
+  if (clean.empty() || clean.size() > 31 ||
+      !((clean.front() >= 'a' && clean.front() <= 'z') || (clean.front() >= '0' && clean.front() <= '9')) ||
+      !((clean.back() >= 'a' && clean.back() <= 'z') || (clean.back() >= '0' && clean.back() <= '9'))) {
+    error = "Invalid hostname";
+    return false;
+  }
+  for (char c : clean) {
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) {
+      error = "Invalid hostname";
+      return false;
+    }
+  }
+  net_hostname_ = clean;
+  error.clear();
+  return true;
+}
+
 bool BambuddyAPIComponent::configure_backend(const std::string &url, const std::string &api_key,
                                              std::string &error) {
   if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {

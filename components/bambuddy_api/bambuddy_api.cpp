@@ -20,6 +20,9 @@
 #include "esp_system.h"     // esp_restart()
 #include "esp_heap_caps.h"  // heap_caps_malloc() for PSRAM task stack
 #include "esp_task_wdt.h"   // esp_task_wdt_add() / reset for HTTP task
+#ifdef USE_MDNS
+#include "mdns.h"
+#endif
 
 #include <cstring>
 #include <cmath>
@@ -41,6 +44,80 @@ static constexpr size_t MALLOC_EXTMEM_LIMIT = 4096;
 // in NVS on the device and restored on boot so GitHub OTA updates keep working.
 static const char *const PLACEHOLDER_BACKEND_URL = "http://192.168.1.100:5000";
 static const char *const PLACEHOLDER_API_KEY = "your-api-key-from-bambuddy-settings";
+static const char *const NVS_NET_HOSTNAME_NS = "spoolbuddy";
+static const char *const NVS_NET_HOSTNAME = "hostname";
+
+static bool normalize_network_hostname(const std::string &input, std::string &out, std::string &error) {
+  size_t a = 0, b = input.size();
+  auto is_space = [](unsigned char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+  while (a < b && is_space(static_cast<unsigned char>(input[a]))) a++;
+  while (b > a && is_space(static_cast<unsigned char>(input[b - 1]))) b--;
+  out.clear();
+  out.reserve(b - a);
+  for (size_t i = a; i < b; i++) {
+    char c = input[i];
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    out += c;
+  }
+  if (out.empty()) {
+    error = "Bitte einen Hostnamen angeben.";
+    return false;
+  }
+  if (out.size() > 31) {
+    error = "Hostname darf maximal 31 Zeichen lang sein.";
+    return false;
+  }
+  if (out.front() == '-' || out.back() == '-') {
+    error = "Hostname darf nicht mit - beginnen oder enden.";
+    return false;
+  }
+  for (char c : out) {
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) {
+      error = "Hostname: nur Kleinbuchstaben, Ziffern und - erlaubt.";
+      return false;
+    }
+  }
+  return true;
+}
+
+static bool load_network_hostname_nvs(std::string &out) {
+  nvs_handle_t h;
+  if (nvs_open(NVS_NET_HOSTNAME_NS, NVS_READONLY, &h) != ESP_OK) return false;
+  size_t len = 0;
+  bool have = nvs_get_str(h, NVS_NET_HOSTNAME, nullptr, &len) == ESP_OK && len > 1;
+  std::string raw;
+  if (have) {
+    raw.assign(len, '\0');
+    have = nvs_get_str(h, NVS_NET_HOSTNAME, &raw[0], &len) == ESP_OK;
+    if (have && !raw.empty() && raw.back() == '\0') raw.pop_back();
+  }
+  nvs_close(h);
+  if (!have) return false;
+  std::string clean, err;
+  if (!normalize_network_hostname(raw, clean, err)) return false;
+  out = clean;
+  return true;
+}
+
+static void save_network_hostname_nvs(const std::string &hostname) {
+  if (hostname.empty()) return;
+  nvs_handle_t h;
+  if (nvs_open(NVS_NET_HOSTNAME_NS, NVS_READWRITE, &h) != ESP_OK) return;
+  size_t len = 0;
+  bool same = false;
+  if (nvs_get_str(h, NVS_NET_HOSTNAME, nullptr, &len) == ESP_OK && len > 1) {
+    std::string old(len, '\0');
+    if (nvs_get_str(h, NVS_NET_HOSTNAME, &old[0], &len) == ESP_OK) {
+      if (!old.empty() && old.back() == '\0') old.pop_back();
+      same = old == hostname;
+    }
+  }
+  if (!same) {
+    nvs_set_str(h, NVS_NET_HOSTNAME, hostname.c_str());
+    nvs_commit(h);
+  }
+  nvs_close(h);
+}
 
 // ---------------------------------------------------------------------------
 // External spool slots
@@ -169,6 +246,42 @@ static bool read_req_body(httpd_req_t *req, std::string &out) {
   return true;
 }
 
+void BambuddyAPIComponent::apply_network_hostname_() {
+  if (net_hostname_.empty()) return;
+  esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  if (sta != nullptr) {
+    esp_err_t err = esp_netif_set_hostname(sta, net_hostname_.c_str());
+    if (err != ESP_OK && err != ESP_ERR_ESP_NETIF_IF_NOT_READY) {
+      ESP_LOGW(TAG, "esp_netif_set_hostname(%s) failed: %s", net_hostname_.c_str(), esp_err_to_name(err));
+    }
+  }
+#ifdef USE_MDNS
+  if (!net_hostname_mdns_ok_) {
+    esp_err_t err = mdns_hostname_set(net_hostname_.c_str());
+    if (err == ESP_OK) {
+      mdns_instance_name_set(net_hostname_.c_str());
+      net_hostname_mdns_ok_ = true;
+      ESP_LOGI(TAG, "mDNS hostname: %s.local", net_hostname_.c_str());
+    } else if (err != ESP_ERR_INVALID_STATE) {
+      ESP_LOGW(TAG, "mdns_hostname_set(%s) failed: %s", net_hostname_.c_str(), esp_err_to_name(err));
+    }
+  }
+#endif
+}
+
+bool BambuddyAPIComponent::configure_network_hostname(const std::string &hostname, std::string &error) {
+  std::string clean;
+  if (!normalize_network_hostname(hostname, clean, error)) return false;
+  error.clear();
+  if (clean == net_hostname_) return true;
+  net_hostname_ = clean;
+  save_network_hostname_nvs(clean);
+  net_hostname_mdns_ok_ = false;
+  apply_network_hostname_();
+  ESP_LOGI(TAG, "Network hostname changed to %s.local", clean.c_str());
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // Component lifecycle
 // ---------------------------------------------------------------------------
@@ -195,6 +308,9 @@ void BambuddyAPIComponent::setup() {
 
   ensure_device_id();
   display_state_.ip_address = get_ip_address();
+  net_hostname_ = App.get_name().c_str();
+  std::string saved_net_hostname;
+  if (load_network_hostname_nvs(saved_net_hostname)) net_hostname_ = saved_net_hostname;
 
   // Always create the state mutex — it guards display_state_ which is accessed
   // by both the main/LVGL task and the HTTP task (or the console receive server).
@@ -349,6 +465,14 @@ void BambuddyAPIComponent::loop() {
   save_ot3d_v2_nvs();
   save_backend_config_nvs();
   write_calibration_nvs();
+  {
+    const uint32_t now_ms = millis();
+    const uint32_t interval = net_hostname_mdns_ok_ ? 5000u : 1000u;
+    if (last_net_hostname_apply_ms_ == 0 || now_ms - last_net_hostname_apply_ms_ >= interval) {
+      last_net_hostname_apply_ms_ = now_ms;
+      apply_network_hostname_();
+    }
+  }
   if (scale_source_ != ScaleSource::LOCAL) return;
   if (local_have_value_ && !local_stable_ &&
       millis() - local_change_ms_ >= local_stable_after_ms_) {

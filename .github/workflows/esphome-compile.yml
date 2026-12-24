@@ -59,10 +59,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # One firmware version: the WT32-SC01 Plus all-in-one image.
-        # Local HX711 scale on SpoolEase Duo wiring + M220/CT221B picker.
+        # Release images: WT32-SC01 Plus and Panda Touch, each with both BLE
+        # label printers (M220 + CT221B picker). WT32 uses the local HX711
+        # scale on SpoolEase Duo wiring; Panda Touch uses its built-in NAU7802.
         include:
           - config: espoolbuddy_console_scale_hx711.yaml
+            label_printer: select
+          - config: espoolbuddy_console_pandatouch.yaml
             label_printer: select
     steps:
       - name: Checkout

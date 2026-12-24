@@ -1685,9 +1685,7 @@ script:
           #endif
           id(wifi_cfg_ssid) = ssid;
           id(wifi_cfg_pass) = pass;
-          #ifdef USE_SPOOLBUDDY_WEB
-          if (id(spoolbuddy_ui) != nullptr) id(hostname_cfg) = id(spoolbuddy_ui)->get_hostname();
-          #endif
+          id(hostname_cfg) = bambuddy->get_network_hostname();
           lv_obj_set_hidden(id(content_wifi), false);
           id(refresh_wifi_ui).execute();
 
@@ -1719,33 +1717,23 @@ script:
           lv_label_set_text(id(lbl_wifi_status), status.c_str());
           lv_label_set_text(id(lbl_wifi_ssid), id(wifi_cfg_ssid).empty() ? "-" : id(wifi_cfg_ssid).c_str());
           lv_label_set_text(id(lbl_wifi_pass), id(wifi_cfg_pass).empty() ? "(empty)" : "********");
-          #ifdef USE_SPOOLBUDDY_WEB
-          if (id(spoolbuddy_ui) != nullptr) {
-            const std::string &hn = id(spoolbuddy_ui)->get_hostname();
+          {
+            const std::string &hn = bambuddy->get_network_hostname();
             lv_label_set_text(id(lbl_wifi_hostname), hn.empty() ? "-" : (hn + ".local").c_str());
-          } else {
-            lv_label_set_text(id(lbl_wifi_hostname), "-");
           }
-          #else
-          lv_label_set_text(id(lbl_wifi_hostname), "-");
-          #endif
           id(render_wifi_scan).execute();
 
   - id: hostname_save
     then:
       - lambda: |-
           std::string err;
-          #ifdef USE_SPOOLBUDDY_WEB
-          if (id(spoolbuddy_ui) != nullptr && !id(spoolbuddy_ui)->configure_hostname(id(hostname_cfg), err)) {
+          if (!bambuddy->configure_network_hostname(id(hostname_cfg), err)) {
             lv_label_set_text(id(lbl_wifi_status), err.c_str());
             return;
           }
-          if (id(spoolbuddy_ui) != nullptr) id(hostname_cfg) = id(spoolbuddy_ui)->get_hostname();
+          id(hostname_cfg) = bambuddy->get_network_hostname();
           id(refresh_wifi_ui).execute();
           lv_label_set_text(id(lbl_wifi_status), "Hostname saved");
-          #else
-          lv_label_set_text(id(lbl_wifi_status), "Hostname not available");
-          #endif
 
   - id: wifi_save
     then:
