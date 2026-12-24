@@ -703,9 +703,10 @@ script:
               base + "/api/v1/printers/" + s.selected_printer_id + "/cover");
           id(img_printer_cover)->update();
 
-  # Home dashboard printer badges: one pill per configured printer with an
-  # online/offline dot, rebuilt whenever the printer list or online flags
-  # change (same dynamic-row pattern as the inventory list).
+  # Home dashboard printer badges: full-width pill per configured printer with
+  # an online/offline dot, rebuilt whenever the printer list or online flags
+  # change. The selected printer's pill shows a small progress bar between the
+  # name and the estimated end clock time while it is printing.
   - id: render_home_printers
     then:
       - lambda: |-
@@ -714,18 +715,29 @@ script:
           auto snap = bambuddy->snapshot();
           for (size_t i = 0; i < snap.printers.size(); i++) {
             const auto &p = snap.printers[i];
+            // PrinterInfo.online falls back to the backend's is_active flag
+            // (the list endpoint has no live online field), so the selected
+            // printer uses the live connection flag from the status poll.
+            bool is_sel = (p.id == snap.selected_printer_id);
+            bool online = p.online;
+            if (is_sel) online = snap.printer_connected;
+            const std::string &st = snap.print_state;
+            bool printing = is_sel && online && (st == "RUNNING" || st == "PAUSE");
+
             lv_obj_t *badge = lv_obj_create(parent);
-            lv_obj_set_width(badge, 180);
+            lv_obj_set_width(badge, lv_pct(100));
             lv_obj_set_height(badge, 28);
-            lv_obj_set_style_bg_color(badge, lv_color_hex(0x3A3A3A), 0);
+            lv_obj_set_style_bg_color(badge, lv_color_hex(printing ? 0x263D2E : 0x3A3A3A), 0);
             lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
-            lv_obj_set_style_border_width(badge, 0, 0);
+            lv_obj_set_style_border_width(badge, printing ? 1 : 0, 0);
+            lv_obj_set_style_border_color(badge, lv_color_hex(0x00AE42), 0);
             lv_obj_set_style_radius(badge, 14, 0);
             lv_obj_set_style_pad_all(badge, 0, 0);
             lv_obj_set_style_pad_left(badge, 10, 0);
             lv_obj_set_style_pad_right(badge, 10, 0);
             lv_obj_set_flex_flow(badge, LV_FLEX_FLOW_ROW);
-            lv_obj_set_flex_align(badge, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_flex_align(badge, LV_FLEX_ALIGN_START,
+                                  LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
             lv_obj_set_style_pad_column(badge, 6, 0);
             lv_obj_set_scrollable(badge, false);
             lv_obj_add_flag(badge, LV_OBJ_FLAG_CLICKABLE);
@@ -739,12 +751,6 @@ script:
               id(active_tab) = 5;
               id(apply_tab).execute();
             }, LV_EVENT_CLICKED, (void*)(intptr_t) i);
-
-            // PrinterInfo.online falls back to the backend's is_active flag
-            // (the list endpoint has no live online field), so the selected
-            // printer uses the live connection flag from the status poll.
-            bool online = p.online;
-            if (p.id == snap.selected_printer_id) online = snap.printer_connected;
 
             lv_obj_t *dot = lv_obj_create(badge);
             lv_obj_set_width(dot, 8);
@@ -763,6 +769,58 @@ script:
             lv_label_set_text(lbl, p.name.c_str());
             lv_obj_set_style_text_font(lbl, id(roboto_12), 0);
             lv_obj_set_style_text_color(lbl, lv_color_hex(0xF5F5F5), 0);
+
+            if (printing) {
+              // Small progress bar between the printer name and the end time.
+              int pct = (int) lroundf(snap.print_progress);
+              if (pct < 0) pct = 0;
+              if (pct > 100) pct = 100;
+              lv_obj_t *track = lv_obj_create(badge);
+              lv_obj_set_width(track, 46);
+              lv_obj_set_height(track, 4);
+              lv_obj_set_style_bg_color(track, lv_color_hex(0x4A4A4A), 0);
+              lv_obj_set_style_bg_opa(track, LV_OPA_COVER, 0);
+              lv_obj_set_style_border_width(track, 0, 0);
+              lv_obj_set_style_radius(track, 2, 0);
+              lv_obj_set_style_pad_all(track, 0, 0);
+              lv_obj_set_scrollable(track, false);
+              lv_obj_remove_flag(track, LV_OBJ_FLAG_CLICKABLE);
+              lv_obj_t *fill = lv_obj_create(track);
+              lv_obj_set_width(fill, lv_pct(pct));
+              lv_obj_set_height(fill, 4);
+              lv_obj_set_style_bg_color(fill, lv_color_hex(0x00C64D), 0);
+              lv_obj_set_style_bg_opa(fill, LV_OPA_COVER, 0);
+              lv_obj_set_style_border_width(fill, 0, 0);
+              lv_obj_set_style_radius(fill, 2, 0);
+              lv_obj_set_style_pad_all(fill, 0, 0);
+              lv_obj_set_scrollable(fill, false);
+              lv_obj_remove_flag(fill, LV_OBJ_FLAG_CLICKABLE);
+              lv_obj_align(fill, LV_ALIGN_LEFT_MID, 0, 0);
+
+              // Estimated end clock time from the live countdown.
+              if (snap.remaining_time_min > 0) {
+                auto now_t = id(sntp_time).now();
+                if (now_t.is_valid()) {
+                  int total = now_t.hour * 60 + now_t.minute + snap.remaining_time_min;
+                  total %= 24 * 60;
+                  int eh = total / 60, em = total % 60;
+                  char eb[24];
+                  if (bambuddy->clock_24h()) {
+                    snprintf(eb, sizeof(eb), "%02d:%02d", eh, em);
+                  } else {
+                    int h12 = eh % 12;
+                    if (h12 == 0) h12 = 12;
+                    snprintf(eb, sizeof(eb), "%d:%02d %s",
+                             h12, em, eh < 12 ? "AM" : "PM");
+                  }
+                  lv_obj_t *end = lv_label_create(badge);
+                  lv_label_set_text(end, eb);
+                  lv_obj_set_style_text_font(end, id(roboto_12), 0);
+                  lv_obj_set_style_text_color(end, lv_color_hex(0x00E676), 0);
+                  lv_obj_remove_flag(end, LV_OBJ_FLAG_CLICKABLE);
+                }
+              }
+            }
           }
 
   # Build the Pi SpoolBuddy style Inventory page: filter pills and a
@@ -4802,7 +4860,9 @@ script:
               }
             }
 
-            // Printer badges: rebuild when the printer list/online state changes
+            // Printer badges: rebuild when the printer list/online state,
+            // the selected printer's print telemetry, or the clock minute
+            // driving the end-time label changes.
             {
               uint32_t p_sig = (uint32_t) s.printers.size() * 2654435761u
                              ^ ((uint32_t) s.printer_connected * 40503u)
@@ -4810,6 +4870,17 @@ script:
               for (const auto &p : s.printers) {
                 for (char c : p.name) p_sig = p_sig * 31u + (uint32_t)(uint8_t) c;
                 p_sig = p_sig * 37u + (p.online ? 1u : 0u);
+              }
+              bool p_printing = s.printer_connected &&
+                                (s.print_state == "RUNNING" || s.print_state == "PAUSE");
+              p_sig = p_sig * 31u + (uint32_t) lroundf(s.print_progress);
+              p_sig = p_sig * 31u + (uint32_t) s.remaining_time_min;
+              for (char c : s.print_state) p_sig = p_sig * 31u + (uint32_t)(uint8_t) c;
+              if (p_printing) {
+                auto now_t = id(sntp_time).now();
+                int pmin = now_t.is_valid() ? (now_t.hour * 60 + now_t.minute) : -1;
+                p_sig = p_sig * 31u + (uint32_t)(pmin + 2);
+                p_sig = p_sig * 31u + (bambuddy->clock_24h() ? 1u : 0u);
               }
               static uint32_t prev_p_sig = 0xFFFFFFFF;
               if (p_sig != prev_p_sig) {
