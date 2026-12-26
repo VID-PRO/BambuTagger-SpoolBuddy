@@ -560,15 +560,17 @@ export class MockBackend implements Backend {
           ? payload.urls.map((u) => String(u ?? ''))
           : [str('url') || str('buddysearch_url')];
         if (rawUrls.length > 8) return { ok: false, error: 'Maximal 8 BuddySearch-Geräte werden unterstützt.' };
-        const urls: string[] = [];
+        const hosts: string[] = [];
         for (const raw of rawUrls) {
-          const url = raw.trim().replace(/\/+$/, '');
-          if (!url) return { ok: false, error: 'Bitte eine BuddySearch-URL angeben.' };
-          if (!/^http:\/\//i.test(url)) return { ok: false, error: 'Die BuddySearch-URL muss mit http:// beginnen.' };
-          if (urls.includes(url)) return { ok: false, error: 'Jede BuddySearch-URL darf nur einmal vorkommen.' };
-          urls.push(url);
+          let host = raw.trim().replace(/\/+$/, '');
+          if (/^https?:\/\//i.test(host)) host = host.replace(/^https?:\/\//i, '');
+          else if (host.includes('://')) return { ok: false, error: 'Bitte nur den Hostnamen oder die IP-Adresse angeben.' };
+          if (!host) return { ok: false, error: 'Bitte einen BuddySearch-Hostnamen angeben.' };
+          if (/[\s/?#@]/.test(host)) return { ok: false, error: 'Bitte nur den Hostnamen oder die IP-Adresse angeben (ohne Pfad).' };
+          if (hosts.includes(host)) return { ok: false, error: 'Jede BuddySearch-Adresse darf nur einmal vorkommen.' };
+          hosts.push(host);
         }
-        this.buddysearchUrls = urls;
+        this.buddysearchUrls = hosts.map((host) => `http://${host}`);
         this.statusMessage = 'BuddySearch-Ziele gespeichert';
         break;
       }

@@ -2267,24 +2267,40 @@ static bool normalize_buddysearch_url_(const std::string &raw, std::string &out,
   while (a < b && (url[a] == ' ' || url[a] == '\t' || url[a] == '\r' || url[a] == '\n')) a++;
   while (b > a && (url[b - 1] == ' ' || url[b - 1] == '\t' || url[b - 1] == '\r' || url[b - 1] == '\n')) b--;
   url = url.substr(a, b - a);
+  if (url.empty()) {
+    error = "Bitte einen BuddySearch-Hostnamen angeben.";
+    return false;
+  }
+  // The Web UI asks for a hostname/IP only; http:// is added automatically.
+  // Keep accepting full http:// URLs for older clients and scripts.
+  std::string lower = url;
+  for (char &c : lower) {
+    if (c >= 'A' && c <= 'Z') c = (char) (c - 'A' + 'a');
+  }
+  if (lower.rfind("http://", 0) == 0) {
+    url = url.substr(7);
+  } else if (lower.rfind("https://", 0) == 0) {
+    error = "Bitte nur den Hostnamen oder die IP-Adresse angeben (BuddySearch nutzt HTTP).";
+    return false;
+  } else if (url.find("://") != std::string::npos) {
+    error = "Bitte nur den Hostnamen oder die IP-Adresse angeben.";
+    return false;
+  }
   while (!url.empty() && url.back() == '/') url.pop_back();
   if (url.empty()) {
-    error = "Bitte eine BuddySearch-URL angeben.";
-    return false;
-  }
-  if (url.rfind("http://", 0) != 0) {
-    error = "Die BuddySearch-URL muss mit http:// beginnen.";
-    return false;
-  }
-  if (url.size() > 180) {
-    error = "Die BuddySearch-URL ist zu lang.";
+    error = "Bitte einen BuddySearch-Hostnamen angeben.";
     return false;
   }
   for (char c : url) {
-    if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
-      error = "Die BuddySearch-URL enthaelt ungueltige Zeichen.";
+    if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '/' || c == '?' || c == '#' || c == '@') {
+      error = "Bitte nur den Hostnamen oder die IP-Adresse angeben (ohne Pfad).";
       return false;
     }
+  }
+  url = "http://" + url;
+  if (url.size() > 180) {
+    error = "Die BuddySearch-Adresse ist zu lang.";
+    return false;
   }
   out = url;
   return true;

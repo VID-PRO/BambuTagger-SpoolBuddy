@@ -6,6 +6,8 @@ import { formatBytes, formatUptime } from '../lib/format';
 import { useSpoolBuddy } from '../lib/store';
 import { TIMEZONE_OPTIONS } from '../lib/timezones';
 
+const buddyHost = (url: string) => url.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+
 export function SystemPage() {
   const k = useSpoolBuddy();
   const s = k.status;
@@ -25,7 +27,7 @@ export function SystemPage() {
   const [timezone, setTimezone] = useState('Europe/Berlin');
   const [tzSaving, setTzSaving] = useState(false);
   const storedBuddyUrls = s?.buddysearch_urls ?? (s?.buddysearch_url ? [s.buddysearch_url] : []);
-  const storedBuddyKey = storedBuddyUrls.join('\n');
+  const storedBuddyKey = storedBuddyUrls.map(buddyHost).join('\n');
 
   useEffect(() => {
     if (s?.backend_url) setBackendUrl(s.backend_url);
@@ -78,15 +80,16 @@ export function SystemPage() {
       k.toast('Maximal 8 BuddySearch-Geräte werden unterstützt.', 'error');
       return;
     }
-    const urls = buddyUrls.map((u) => u.trim().replace(/\/+$/, '')).filter(Boolean);
-    if (urls.some((u) => !/^http:\/\//i.test(u))) {
-      k.toast('Die BuddySearch-URL muss mit http:// beginnen.', 'error');
+    const hosts = buddyUrls.map(buddyHost).filter(Boolean);
+    if (hosts.some((h) => /[\s/?#@]/.test(h) || h.includes('://'))) {
+      k.toast('Bitte nur Hostname oder IP-Adresse angeben (ohne Pfad).', 'error');
       return;
     }
-    if (new Set(urls).size !== urls.length) {
-      k.toast('Jede BuddySearch-URL darf nur einmal vorkommen.', 'error');
+    if (new Set(hosts).size !== hosts.length) {
+      k.toast('Jede BuddySearch-Adresse darf nur einmal vorkommen.', 'error');
       return;
     }
+    const urls = hosts.map((h) => `http://${h}`);
     setBuddySaving(true);
     const ok = await k.act(
       '/api/actions/buddysearch-config',
@@ -97,7 +100,7 @@ export function SystemPage() {
           ? 'BuddySearch-Ziel gespeichert'
           : `${urls.length} BuddySearch-Ziele gespeichert`,
     );
-    if (ok) setBuddyUrls(urls.length ? urls : ['']);
+    if (ok) setBuddyUrls(hosts.length ? hosts : ['']);
     setBuddySaving(false);
   };
 
@@ -266,20 +269,20 @@ export function SystemPage() {
           {buddyUrls.map((url, i) => (
             <div className="buddy-url-row" key={i}>
               <TextField
-                label={`BuddySearch-URL ${i + 1}`}
+                label={`BuddySearch-Host ${i + 1}`}
                 value={url}
                 onChange={(e) => {
                   const value = e.target.value;
                   setBuddyUrls((list) => list.map((item, idx) => (idx === i ? value : item)));
                 }}
-                placeholder="http://192.168.1.125"
+                placeholder="bambutagger-buddysearch.local"
                 autoComplete="off"
                 spellCheck={false}
               />
               <Button
                 variant="outline"
                 icon={<Trash2 size={15} />}
-                aria-label={`BuddySearch-URL ${i + 1} entfernen`}
+                aria-label={`BuddySearch-Host ${i + 1} entfernen`}
                 title="Entfernen"
                 onClick={() =>
                   setBuddyUrls((list) =>
@@ -309,10 +312,11 @@ export function SystemPage() {
           </Button>
         </div>
         <p className="field-hint">
-          Basisadresse der BuddySearch-Geräte (Port 80), z. B. <code>http://192.168.1.125</code> oder{' '}
-          <code>http://bambutagger-buddysearch.local</code>. Die Suche sendet die aktuell gefundenen
-          Spulen-IDs per <code>POST /api/search</code> an alle eingetragenen Geräte; leerst du die Suche,
-          wird die Markierung auf allen Geräten aufgehoben. Eine leere Liste deaktiviert die Weiterleitung.
+          Nur Hostname oder IP-Adresse der BuddySearch-Geräte, z. B. <code>192.168.1.125</code> oder{' '}
+          <code>bambutagger-buddysearch.local</code>; <code>http://</code> wird automatisch ergänzt (Port 80).
+          Die Suche sendet die aktuell gefundenen Spulen-IDs per <code>POST /api/search</code> an alle
+          eingetragenen Geräte; leerst du die Suche, wird die Markierung auf allen Geräten aufgehoben.
+          Eine leere Liste deaktiviert die Weiterleitung.
         </p>
       </Card>
 

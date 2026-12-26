@@ -93,13 +93,15 @@ locate spools in the cabinet:
   `{"query":"","ids":[]}`.
 
 Configuration: open the SpoolBuddy web UI → **System → BuddySearch** and add
-up to 8 BuddySearch base URLs, for example `http://192.168.1.125`,
-`http://192.168.1.126` or the default `http://bambutagger-buddysearch.local`
-(mDNS). The list is stored in NVS (namespace `spoolbuddy`, keys `bs_count` and
-`bs_url_0` … `bs_url_7`; the legacy single key `buddysearch_url` is migrated
-automatically) and survives OTA updates. A new search is broadcast to every
-configured device; the list may also be left empty to disable forwarding. No
-extra wiring is needed beyond all devices sharing the same network.
+up to 8 BuddySearch hosts. Enter only the hostname or IP address, for example
+`192.168.1.125`, `192.168.1.126` or `bambutagger-buddysearch.local` (mDNS);
+`http://` is added automatically (full `http://...` URLs are still accepted
+for scripts/compatibility). The list is stored in NVS (namespace `spoolbuddy`,
+keys `bs_count` and `bs_url_0` … `bs_url_7`; the legacy single key
+`buddysearch_url` is migrated automatically) and survives OTA updates. A new
+search is broadcast to every configured device; the list may also be left
+empty to disable forwarding. No extra wiring is needed beyond all devices
+sharing the same network.
 
 ---
 
@@ -180,7 +182,7 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 | **Drucker** | Selected printer telemetry, AMS units/trays with assign/remove spool, smart plug toggles |
 | **Inventar** | Active spools with remaining filament, tag write / weigh / untag / archive, new-spool form, storage locations with tag linking; searches are forwarded to BuddySearch |
 | **Netzwerk** | WiFi status and credentials, hotspot/captive-portal info |
-| **System** | Device/firmware info, memory, active tag-write status, Bambuddy and BuddySearch URL settings, GitHub-release & local OTA update (status and progress shown on the console display), reboot |
+| **System** | Device/firmware info, memory, active tag-write status, Bambuddy and BuddySearch hostname settings, GitHub-release & local OTA update (status and progress shown on the console display), reboot |
 
 The UI sources live in `web/` (React + Vite) and are embedded as gzip-compressed
 assets by `scripts/embed_web_spoolbuddy.py` into
