@@ -24,6 +24,17 @@ const EMPTY_FORM: NewSpoolForm = {
   label_weight: '1000',
 };
 
+function filterSpools(spools: InventorySpool[], search: string): InventorySpool[] {
+  const q = search.trim().toLowerCase();
+  if (!q) return spools;
+  return spools.filter((sp) =>
+    [String(sp.id), sp.material, sp.subtype, sp.brand, sp.color_name, sp.location, sp.tag_uid, sp.slicer_filament]
+      .join(' ')
+      .toLowerCase()
+      .includes(q),
+  );
+}
+
 export function InventoryPage() {
   const k = useSpoolBuddy();
   const s = k.status;
@@ -42,18 +53,28 @@ export function InventoryPage() {
     }
   }, [inv?.created_spool_id, inv?.inventory_spools_generation, createOpen]);
 
+  // Forward the current inventory search result IDs to BuddySearch (debounced)
+  // so its shelf LEDs mark exactly the spools found here. An empty search sends
+  // an empty ID list and clears the BuddySearch highlight.
+  const forwardInventorySearch = k.forwardInventorySearch;
+  const invGen = inv?.inventory_spools_generation ?? -1;
+  const matchedIds = inv ? filterSpools(inv.inventory_spools, search).map((sp) => sp.id) : [];
+  const matchedKey = matchedIds.join(',');
+  useEffect(() => {
+    if (!inv) return;
+    const q = search.trim();
+    const ids = q ? (matchedKey ? matchedKey.split(',').map(Number) : []) : [];
+    const timer = window.setTimeout(() => {
+      void forwardInventorySearch(q, ids);
+    }, 250);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, matchedKey, invGen, forwardInventorySearch]);
+
   if (!s || !inv) return <PageLoading />;
 
   const spools = inv.inventory_spools;
-  const q = search.trim().toLowerCase();
-  const filtered = q
-    ? spools.filter((sp) =>
-        [String(sp.id), sp.material, sp.subtype, sp.brand, sp.color_name, sp.location, sp.tag_uid, sp.slicer_filament]
-          .join(' ')
-          .toLowerCase()
-          .includes(q),
-      )
-    : spools;
+  const filtered = filterSpools(spools, search);
   const scaleReady = s.weight.has_scale && s.weight.ok && s.weight.grams > 0;
   const linkedLocations = s.storage_locations.filter((l) => l.identifier).length;
   const taggedCount = spools.filter((sp) => sp.tagged).length;

@@ -140,6 +140,7 @@ export class MockBackend implements Backend {
   ];
   private selectedPrinterId = 'p1';
   private backendUrl = 'http://192.168.1.100:8000';
+  private buddysearchUrl = 'http://bambutagger-buddysearch.local';
   private hostname = 'bambutagger-spoolbuddy';
   private apiKeySet = true;
   private printer = {
@@ -295,6 +296,7 @@ export class MockBackend implements Backend {
       printers: this.printers.map((p) => ({ ...p })),
       backend_url: this.backendUrl,
       backend_api_key_set: this.apiKeySet,
+      buddysearch_url: this.buddysearchUrl,
       printer: { ...this.printer },
       ams_units: this.amsUnits.map((u) => ({ ...u, trays: u.trays.map((t) => ({ ...t })) })),
       storage_locations: this.locations.map((l) => ({ ...l })),
@@ -550,6 +552,15 @@ export class MockBackend implements Backend {
         break;
       case '/api/actions/dismiss-plate-clear':
         this.awaitingPlateClear = false;
+        break;
+      case '/api/actions/buddysearch-config': {
+        const url = str('url').trim().replace(/\/+$/, '');
+        if (!/^http:\/\//i.test(url)) return { ok: false, error: 'Die BuddySearch-URL muss mit http:// beginnen.' };
+        this.buddysearchUrl = url;
+        this.statusMessage = 'BuddySearch-URL gespeichert';
+        break;
+      }
+      case '/api/actions/buddysearch-search':
         break;
       case '/api/actions/hostname': {
         const host = str('hostname').trim().toLowerCase();

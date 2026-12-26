@@ -821,7 +821,13 @@ class BambuddyAPIComponent : public Component
   bool configure_backend(const std::string &url, const std::string &api_key,
                          std::string &error);
   // Runtime network hostname (mDNS/DHCP) persisted in NVS; defaults to esphome: name.
-  const std::string &get_network_hostname() const { return net_hostname_; }
+  // Runtime network hostname (Settings > WiFi / NVS) is what Bambuddy sees;
+  // the compile-time `hostname` option is only a fallback if it is empty.
+  std::string get_network_hostname() const { return net_hostname_; }
+  std::string report_hostname() const {
+    if (!net_hostname_.empty()) return net_hostname_;
+    return hostname_.empty() ? std::string("SpoolBuddy-ESP") : hostname_;
+  }
   bool configure_network_hostname(const std::string &hostname, std::string &error);
   void apply_network_hostname_();
   // Display Settings > WiFi: scan nearby access points (runs on the HTTP task

@@ -48,6 +48,9 @@ actions, and smart plug toggles.
 
 Active spools with remaining filament and fill bars, tag write / weigh / untag
 / archive actions, the new-spool form, and storage locations with tag linking.
+The search field forwards the matching spool IDs to the BuddySearch device
+(configured under **System → BuddySearch**), which marks those spools on the
+shelf LEDs; clearing the search clears the BuddySearch highlight.
 
 ## Network
 

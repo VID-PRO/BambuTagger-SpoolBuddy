@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CloudDownload, Cpu, Database, FileUp, HardDrive, RefreshCw, RotateCcw, Server, Tag } from 'lucide-react';
+import { CloudDownload, Cpu, Database, FileUp, HardDrive, RefreshCw, RotateCcw, Save, Server, Tag } from 'lucide-react';
 import { PageHeader, PageLoading } from '../components/PageHeader';
 import { Badge, Button, Callout, Card, MetaRow, Modal, ProgressBar, TextField } from '../components/ui';
 import { formatBytes, formatUptime } from '../lib/format';
@@ -19,10 +19,16 @@ export function SystemPage() {
   const [backendUrl, setBackendUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [backendSaving, setBackendSaving] = useState(false);
+  const [buddyUrl, setBuddyUrl] = useState('');
+  const [buddySaving, setBuddySaving] = useState(false);
 
   useEffect(() => {
     if (s?.backend_url) setBackendUrl(s.backend_url);
   }, [s?.backend_url]);
+
+  useEffect(() => {
+    if (s?.buddysearch_url) setBuddyUrl(s.buddysearch_url);
+  }, [s?.buddysearch_url]);
 
   if (!s) return <PageLoading />;
   const m = s.meta;
@@ -49,6 +55,18 @@ export function SystemPage() {
     const ok = await k.act('/api/actions/backend-config', payload, 'Bambuddy-Verbindung gespeichert \u2013 Verbindung wird hergestellt');
     if (ok) setApiKey('');
     setBackendSaving(false);
+  };
+
+  const saveBuddySearch = async () => {
+    const url = buddyUrl.trim().replace(/\/+$/, '');
+    if (!/^http:\/\//i.test(url)) {
+      k.toast('Die BuddySearch-URL muss mit http:// beginnen.', 'error');
+      return;
+    }
+    setBuddySaving(true);
+    const ok = await k.act('/api/actions/buddysearch-config', { url }, 'BuddySearch-URL gespeichert');
+    if (ok) setBuddyUrl(url);
+    setBuddySaving(false);
   };
 
   const checkGh = async () => {
@@ -200,6 +218,34 @@ export function SystemPage() {
         {s.status_message && s.backend_state !== 'registered' && (
           <p className="field-hint">{s.status_message}</p>
         )}
+      </Card>
+
+      <Card
+        eyebrow="BUDDYSEARCH"
+        title="Regal-Markierung"
+        subtitle="Die Suche im Inventory leitet die gefundenen Spulen an BuddySearch weiter. Dort markieren die LEDs die passenden Spulen im Regal."
+        action={<Badge tone="accent" dot>Weiterleitung aktiv</Badge>}
+      >
+        <div className="sd-form-grid">
+          <TextField
+            label="BuddySearch-URL"
+            value={buddyUrl}
+            onChange={(e) => setBuddyUrl(e.target.value)}
+            placeholder="http://bambutagger-buddysearch.local"
+            hint="Basisadresse des BuddySearch-Geräts (Port 80), z. B. http://192.168.1.125 oder http://bambutagger-buddysearch.local."
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </div>
+        <div className="sd-printer-actions">
+          <Button icon={<Save size={16} />} loading={buddySaving} disabled={!buddyUrl.trim() || buddySaving} onClick={() => void saveBuddySearch()}>
+            BuddySearch-URL speichern
+          </Button>
+        </div>
+        <p className="field-hint">
+          Die Suche im Inventory sendet die aktuell gefundenen Spulen-IDs an diese Adresse
+          (<code>POST /api/search</code>). Leerst du die Suche, wird die Markierung in BuddySearch aufgehoben.
+        </p>
       </Card>
 
       <div className="two-col">

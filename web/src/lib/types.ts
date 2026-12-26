@@ -237,6 +237,7 @@ export interface StatusResponse {
   printers: PrinterInfo[];
   backend_url: string;
   backend_api_key_set: boolean;
+  buddysearch_url: string;
   printer: PrinterTelemetry;
   ams_units: AmsUnit[];
   storage_locations: StorageLocation[];
@@ -266,4 +267,4 @@ export interface ActionResponse {
   message?: string;
 }
 
-export type JsonObject = Record<string, string | number | boolean | undefined>;
+export type JsonObject = Record<string, unknown>;

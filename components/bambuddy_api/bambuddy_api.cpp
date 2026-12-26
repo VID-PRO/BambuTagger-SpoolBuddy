@@ -2165,7 +2165,7 @@ void BambuddyAPIComponent::enqueue_factor_report(float factor) {
 // ---------------------------------------------------------------------------
 
 bool BambuddyAPIComponent::api_register_device() {
-  std::string hostname = hostname_.empty() ? "SpoolBuddy-ESP" : hostname_;
+  std::string hostname = report_hostname();
   std::string ip = get_ip_address();
 
   std::ostringstream js;
@@ -4533,11 +4533,12 @@ void BambuddyAPIComponent::api_scale_push_weight(float grams, bool stable) {
   // post_to_consoles() adds capture_done (a tare/calibrate finished, and
   // these values are its result) and capture_error (why one was given up on)
   // per console, so each console gets each result exactly once.
+  std::string report_host = report_hostname();
   char body[300];
   snprintf(body, sizeof(body),
            "{\"weight_grams\":%.2f,\"stable\":%s,\"hostname\":\"%s\","
            "\"tare_offset\":%.2f,\"calibration_factor\":%.6f}",
-           net, stable ? "true" : "false", esc(hostname_).c_str(),
+           net, stable ? "true" : "false", esc(report_host).c_str(),
            tare, factor);
 
   // Queued, not sent: each console's sender retries it on its own.
@@ -4552,9 +4553,10 @@ void BambuddyAPIComponent::api_scale_push_heartbeat() {
   // sensor_ok lets the console tell "scale device online but its load cell
   // is dead/unplugged" (or a satellite without a load cell) from a working
   // scale, instead of showing a frozen weight as connected.
+  std::string report_host = report_hostname();
   char body[160];
   snprintf(body, sizeof(body), "{\"hostname\":\"%s\",\"sensor_ok\":%s}",
-           esc(hostname_).c_str(), bool_str(scale_connected()).c_str());
+           esc(report_host).c_str(), bool_str(scale_connected()).c_str());
   post_to_consoles(ConsolePush::HEARTBEAT, "/scale/heartbeat", body);
 }
 
