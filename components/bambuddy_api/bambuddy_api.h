@@ -740,7 +740,7 @@ struct LocationsSyncStatus {
 // Results of the local BuddySearch device search (System > BuddySearch).
 struct BuddySearchDiscoveryResult {
   std::string host;       // host to save: IPv4 (with :port when not 80) or mDNS hostname
-  std::string hostname;   // friendly mDNS hostname / instance name
+  std::string hostname;   // resolved mDNS name including .local (empty if none)
   std::string ip;         // IPv4 address, empty when only a hostname was resolved
   std::string version;    // /api/meta version
   std::string chip;       // /api/meta chip

@@ -3382,8 +3382,16 @@ void BambuddyAPIComponent::run_buddysearch_discovery_() {
   };
   std::vector<DiscoveryCandidate> candidates;
   for (mdns_result_t *r = results; r != nullptr; r = r->next) {
-    std::string hostname = r->hostname ? r->hostname : "";
-    while (!hostname.empty() && hostname.back() == '.') hostname.pop_back();
+    std::string host_label = r->hostname ? r->hostname : "";
+    while (!host_label.empty() && host_label.back() == '.') host_label.pop_back();
+    // espressif/mdns exposes r->hostname as the label without ".local"; normalize
+    // to the full mDNS name for display/HTTP and keep the label for mdns_query_a.
+    std::string lhost = lower_ascii_(host_label);
+    if (lhost.size() > 6 && lhost.compare(lhost.size() - 6, 6, ".local") == 0) {
+      host_label = host_label.substr(0, host_label.size() - 6);
+      lhost = lhost.substr(0, lhost.size() - 6);
+    }
+    const std::string hostname = host_label.empty() ? std::string() : (host_label + ".local");
     const std::string instance = r->instance_name ? r->instance_name : "";
     std::string ip;
     for (mdns_ip_addr_t *a = r->addr; a != nullptr; a = a->next) {
@@ -3392,9 +3400,9 @@ void BambuddyAPIComponent::run_buddysearch_discovery_() {
         break;
       }
     }
-    if (ip.empty() && !hostname.empty()) {
+    if (ip.empty() && !host_label.empty()) {
       esp_ip4_addr_t a4 = {};
-      if (mdns_query_a(hostname.c_str(), 500, &a4) == ESP_OK) ip = ipv4_to_string_(a4);
+      if (mdns_query_a(host_label.c_str(), 500, &a4) == ESP_OK) ip = ipv4_to_string_(a4);
     }
     if (ip.empty() && hostname.empty()) continue;
     DiscoveryCandidate c;
@@ -3441,7 +3449,7 @@ void BambuddyAPIComponent::run_buddysearch_discovery_() {
     BuddySearchDiscoveryResult item;
     item.host = host;
     item.ip = c.ip;
-    item.hostname = !c.hostname.empty() ? c.hostname : (!c.instance.empty() ? c.instance : host);
+    item.hostname = c.hostname;
     item.version = doc["version"] | "";
     item.chip = doc["chip"] | "";
     item.mac = doc["mac"] | "";

@@ -128,8 +128,9 @@ BuddySearch devices:
 Local BuddySearch device search: the **System → BuddySearch** card has a
 **BuddySearch-Geräte suchen** button. SpoolBuddy browses mDNS (`_http._tcp`),
 verifies candidates through `GET /api/meta` and lists hostname, IP, version and
-chip with a **Hinzufügen** button that inserts the discovered host into the list
-(up to 8). State and results are in `/api/status` (`buddysearch_discovery`) and
+chip with a **Hinzufügen** button that inserts the discovered device's mDNS name
+(`<hostname>.local`, falling back to the IP only when no mDNS hostname was
+resolved) into the list (up to 8). State and results are in `/api/status` (`buddysearch_discovery`) and
 the scan is triggered via `POST /api/actions/buddysearch-scan`. mDNS discovers
 devices in the same local network segment; devices in routed subnets must be
 added manually.

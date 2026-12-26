@@ -8,6 +8,16 @@ import { TIMEZONE_OPTIONS } from '../lib/timezones';
 
 const buddyHost = (url: string) => url.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
 
+// Discovered devices are saved by their mDNS name (e.g. "bambutagger-buddysearch.local").
+// Keep a non-default port from the probed host; fall back to the IP/host only when no
+// mDNS hostname was resolved.
+const discoveredBuddyHost = (d: { host: string; hostname: string }) => {
+  if (!d.hostname) return buddyHost(d.host);
+  const portMatch = d.host.match(/:(\d+)$/);
+  const port = portMatch && portMatch[1] !== '80' ? `:${portMatch[1]}` : '';
+  return `${buddyHost(d.hostname)}${port}`;
+};
+
 export function SystemPage() {
   const k = useSpoolBuddy();
   const s = k.status;
@@ -364,11 +374,13 @@ export function SystemPage() {
                   <div className="discovery-list">
                     {discovery.results.map((d) => {
                       const host = buddyHost(d.host);
+                      const importHost = discoveredBuddyHost(d);
                       const already = buddyUrls.some((u) => {
                         const bu = buddyHost(u).toLowerCase();
                         if (!bu) return false;
                         return (
                           bu === host.toLowerCase() ||
+                          bu === importHost.toLowerCase() ||
                           (d.ip && bu === d.ip.toLowerCase()) ||
                           (d.hostname && bu === buddyHost(d.hostname).toLowerCase())
                         );
@@ -384,15 +396,15 @@ export function SystemPage() {
                       return (
                         <div className="discovery-row" key={`${d.host}-${d.mac}`}>
                           <div className="discovery-info">
-                            <strong>{d.hostname || host}</strong>
+                            <strong>{d.hostname || d.host}</strong>
                             <span className="discovery-meta">{meta}</span>
                           </div>
                           <Button
                             variant="outline"
                             size="sm"
                             icon={<Plus size={14} />}
-                            disabled={already || full || !host}
-                            onClick={() => addBuddySearchHost(host)}
+                            disabled={already || full || !importHost}
+                            onClick={() => addBuddySearchHost(importHost)}
                           >
                             {already ? 'Bereits eingetragen' : full ? 'Max. 8 Geräte' : 'Hinzufügen'}
                           </Button>
@@ -400,6 +412,12 @@ export function SystemPage() {
                       );
                     })}
                   </div>
+                )}
+                {discovery.results.length > 0 && (
+                  <p className="field-hint">
+                    Gefundene Geräte werden mit ihrem mDNS-Namen (z. B. <code>…local</code>) übernommen; falls kein
+                    mDNS-Name aufgelöst wurde, mit IP-Adresse.
+                  </p>
                 )}
               </>
             )}

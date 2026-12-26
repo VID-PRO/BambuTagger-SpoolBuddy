@@ -82,7 +82,8 @@ reboot. Firmware updates (GitHub release or local upload) also show their
 status and progress on the console display while they run. The page also
 configures the BuddySearch host list (up to 8 hostnames/IPs) including
 **BuddySearch-Geräte suchen** (local mDNS discovery verified via `/api/meta`,
-with one-click add to the list) and the timezone.
+with one-click add of the mDNS name (`*.local`, IP fallback) to the list) and
+the timezone.
 
 ## Embedding & API
 
