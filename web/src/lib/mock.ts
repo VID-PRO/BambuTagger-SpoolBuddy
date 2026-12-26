@@ -140,7 +140,7 @@ export class MockBackend implements Backend {
   ];
   private selectedPrinterId = 'p1';
   private backendUrl = 'http://192.168.1.100:8000';
-  private buddysearchUrl = 'http://bambutagger-buddysearch.local';
+  private buddysearchUrls = ['http://bambutagger-buddysearch.local'];
   private hostname = 'bambutagger-spoolbuddy';
   private apiKeySet = true;
   private printer = {
@@ -296,7 +296,8 @@ export class MockBackend implements Backend {
       printers: this.printers.map((p) => ({ ...p })),
       backend_url: this.backendUrl,
       backend_api_key_set: this.apiKeySet,
-      buddysearch_url: this.buddysearchUrl,
+      buddysearch_url: this.buddysearchUrls[0] ?? '',
+      buddysearch_urls: [...this.buddysearchUrls],
       timezone: 'Europe/Berlin',
       printer: { ...this.printer },
       ams_units: this.amsUnits.map((u) => ({ ...u, trays: u.trays.map((t) => ({ ...t })) })),
@@ -555,10 +556,20 @@ export class MockBackend implements Backend {
         this.awaitingPlateClear = false;
         break;
       case '/api/actions/buddysearch-config': {
-        const url = str('url').trim().replace(/\/+$/, '');
-        if (!/^http:\/\//i.test(url)) return { ok: false, error: 'Die BuddySearch-URL muss mit http:// beginnen.' };
-        this.buddysearchUrl = url;
-        this.statusMessage = 'BuddySearch-URL gespeichert';
+        const rawUrls = Array.isArray(payload.urls)
+          ? payload.urls.map((u) => String(u ?? ''))
+          : [str('url') || str('buddysearch_url')];
+        if (rawUrls.length > 8) return { ok: false, error: 'Maximal 8 BuddySearch-Geräte werden unterstützt.' };
+        const urls: string[] = [];
+        for (const raw of rawUrls) {
+          const url = raw.trim().replace(/\/+$/, '');
+          if (!url) return { ok: false, error: 'Bitte eine BuddySearch-URL angeben.' };
+          if (!/^http:\/\//i.test(url)) return { ok: false, error: 'Die BuddySearch-URL muss mit http:// beginnen.' };
+          if (urls.includes(url)) return { ok: false, error: 'Jede BuddySearch-URL darf nur einmal vorkommen.' };
+          urls.push(url);
+        }
+        this.buddysearchUrls = urls;
+        this.statusMessage = 'BuddySearch-Ziele gespeichert';
         break;
       }
       case '/api/actions/buddysearch-search':

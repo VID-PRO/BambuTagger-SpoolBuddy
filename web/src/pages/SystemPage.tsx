@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CloudDownload, Cpu, Database, FileUp, HardDrive, RefreshCw, RotateCcw, Save, Server, Tag } from 'lucide-react';
+import { CloudDownload, Cpu, Database, FileUp, HardDrive, Plus, RefreshCw, RotateCcw, Save, Server, Tag, Trash2 } from 'lucide-react';
 import { PageHeader, PageLoading } from '../components/PageHeader';
 import { Badge, Button, Callout, Card, MetaRow, Modal, ProgressBar, TextField } from '../components/ui';
 import { formatBytes, formatUptime } from '../lib/format';
@@ -20,18 +20,20 @@ export function SystemPage() {
   const [backendUrl, setBackendUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [backendSaving, setBackendSaving] = useState(false);
-  const [buddyUrl, setBuddyUrl] = useState('');
+  const [buddyUrls, setBuddyUrls] = useState<string[]>(['']);
   const [buddySaving, setBuddySaving] = useState(false);
   const [timezone, setTimezone] = useState('Europe/Berlin');
   const [tzSaving, setTzSaving] = useState(false);
+  const storedBuddyUrls = s?.buddysearch_urls ?? (s?.buddysearch_url ? [s.buddysearch_url] : []);
+  const storedBuddyKey = storedBuddyUrls.join('\n');
 
   useEffect(() => {
     if (s?.backend_url) setBackendUrl(s.backend_url);
   }, [s?.backend_url]);
 
   useEffect(() => {
-    if (s?.buddysearch_url) setBuddyUrl(s.buddysearch_url);
-  }, [s?.buddysearch_url]);
+    setBuddyUrls(storedBuddyKey ? storedBuddyKey.split('\n') : ['']);
+  }, [storedBuddyKey]);
 
   useEffect(() => {
     if (s?.timezone) setTimezone(s.timezone);
@@ -72,14 +74,30 @@ export function SystemPage() {
   };
 
   const saveBuddySearch = async () => {
-    const url = buddyUrl.trim().replace(/\/+$/, '');
-    if (!/^http:\/\//i.test(url)) {
+    if (buddyUrls.length > 8) {
+      k.toast('Maximal 8 BuddySearch-Geräte werden unterstützt.', 'error');
+      return;
+    }
+    const urls = buddyUrls.map((u) => u.trim().replace(/\/+$/, '')).filter(Boolean);
+    if (urls.some((u) => !/^http:\/\//i.test(u))) {
       k.toast('Die BuddySearch-URL muss mit http:// beginnen.', 'error');
       return;
     }
+    if (new Set(urls).size !== urls.length) {
+      k.toast('Jede BuddySearch-URL darf nur einmal vorkommen.', 'error');
+      return;
+    }
     setBuddySaving(true);
-    const ok = await k.act('/api/actions/buddysearch-config', { url }, 'BuddySearch-URL gespeichert');
-    if (ok) setBuddyUrl(url);
+    const ok = await k.act(
+      '/api/actions/buddysearch-config',
+      { urls },
+      urls.length === 0
+        ? 'BuddySearch-Weiterleitung deaktiviert'
+        : urls.length === 1
+          ? 'BuddySearch-Ziel gespeichert'
+          : `${urls.length} BuddySearch-Ziele gespeichert`,
+    );
+    if (ok) setBuddyUrls(urls.length ? urls : ['']);
     setBuddySaving(false);
   };
 
@@ -237,28 +255,64 @@ export function SystemPage() {
       <Card
         eyebrow="BUDDYSEARCH"
         title="Regal-Markierung"
-        subtitle="Die Suche im Inventory leitet die gefundenen Spulen an BuddySearch weiter. Dort markieren die LEDs die passenden Spulen im Regal."
-        action={<Badge tone="accent" dot>Weiterleitung aktiv</Badge>}
+        subtitle="Die Suche im Inventory leitet die gefundenen Spulen an bis zu 8 BuddySearch-Geräte weiter. Jedes Gerät markiert nur die Spulen auf seinen eigenen Regalen."
+        action={
+          <Badge tone={buddyUrls.some((u) => u.trim()) ? 'accent' : 'muted'} dot>
+            {buddyUrls.some((u) => u.trim()) ? 'Weiterleitung aktiv' : 'Deaktiviert'}
+          </Badge>
+        }
       >
-        <div className="sd-form-grid">
-          <TextField
-            label="BuddySearch-URL"
-            value={buddyUrl}
-            onChange={(e) => setBuddyUrl(e.target.value)}
-            placeholder="http://bambutagger-buddysearch.local"
-            hint="Basisadresse des BuddySearch-Geräts (Port 80), z. B. http://192.168.1.125 oder http://bambutagger-buddysearch.local."
-            autoComplete="off"
-            spellCheck={false}
-          />
+        <div className="buddy-urls">
+          {buddyUrls.map((url, i) => (
+            <div className="buddy-url-row" key={i}>
+              <TextField
+                label={`BuddySearch-URL ${i + 1}`}
+                value={url}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setBuddyUrls((list) => list.map((item, idx) => (idx === i ? value : item)));
+                }}
+                placeholder="http://192.168.1.125"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <Button
+                variant="outline"
+                icon={<Trash2 size={15} />}
+                aria-label={`BuddySearch-URL ${i + 1} entfernen`}
+                title="Entfernen"
+                onClick={() =>
+                  setBuddyUrls((list) =>
+                    list.length <= 1 ? [''] : list.filter((_, idx) => idx !== i),
+                  )
+                }
+              />
+            </div>
+          ))}
         </div>
         <div className="sd-printer-actions">
-          <Button icon={<Save size={16} />} loading={buddySaving} disabled={!buddyUrl.trim() || buddySaving} onClick={() => void saveBuddySearch()}>
-            BuddySearch-URL speichern
+          <Button
+            variant="outline"
+            icon={<Plus size={15} />}
+            disabled={buddyUrls.length >= 8}
+            onClick={() => setBuddyUrls((list) => [...list, ''])}
+          >
+            Weiteres Gerät hinzufügen
+          </Button>
+          <Button
+            icon={<Save size={16} />}
+            loading={buddySaving}
+            disabled={buddySaving}
+            onClick={() => void saveBuddySearch()}
+          >
+            BuddySearch-Ziele speichern
           </Button>
         </div>
         <p className="field-hint">
-          Die Suche im Inventory sendet die aktuell gefundenen Spulen-IDs an diese Adresse
-          (<code>POST /api/search</code>). Leerst du die Suche, wird die Markierung in BuddySearch aufgehoben.
+          Basisadresse der BuddySearch-Geräte (Port 80), z. B. <code>http://192.168.1.125</code> oder{' '}
+          <code>http://bambutagger-buddysearch.local</code>. Die Suche sendet die aktuell gefundenen
+          Spulen-IDs per <code>POST /api/search</code> an alle eingetragenen Geräte; leerst du die Suche,
+          wird die Markierung auf allen Geräten aufgehoben. Eine leere Liste deaktiviert die Weiterleitung.
         </p>
       </Card>
 

@@ -831,11 +831,12 @@ class BambuddyAPIComponent : public Component
   bool configure_network_hostname(const std::string &hostname, std::string &error);
   void apply_network_hostname_();
   // BuddySearch integration: forward the Inventory search result spool IDs
-  // (and a label) to the configured BuddySearch device. Runs asynchronously on
-  // a dedicated worker task; the URL lives in NVS (namespace "spoolbuddy").
+  // (and a label) to all configured BuddySearch devices (up to 8). Runs
+  // asynchronously on a dedicated worker task; the URL list lives in NVS
+  // (namespace "spoolbuddy").
   void forward_search_to_buddysearch(const std::string &query, const std::vector<int> &ids);
-  std::string get_buddysearch_url();
-  bool configure_buddysearch_url(const std::string &url, std::string &error);
+  std::vector<std::string> get_buddysearch_urls();
+  bool configure_buddysearch_urls(const std::vector<std::string> &urls, std::string &error);
   // Display Settings > WiFi: scan nearby access points (runs on the HTTP task
   // so the LVGL main loop stays responsive).
   void request_wifi_scan();
@@ -1796,7 +1797,7 @@ class BambuddyAPIComponent : public Component
   uint32_t last_net_hostname_apply_ms_{0};
   SemaphoreHandle_t buddysearch_mutex_{nullptr};
   SemaphoreHandle_t buddysearch_wake_{nullptr};
-  std::string buddysearch_url_;
+  std::vector<std::string> buddysearch_urls_;
   std::string buddysearch_payload_;
   bool buddysearch_pending_{false};
   static void buddysearch_worker_trampoline_(void *arg);

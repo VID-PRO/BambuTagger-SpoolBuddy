@@ -238,6 +238,7 @@ export interface StatusResponse {
   backend_url: string;
   backend_api_key_set: boolean;
   buddysearch_url: string;
+  buddysearch_urls: string[];
   timezone: string;
   printer: PrinterTelemetry;
   ams_units: AmsUnit[];

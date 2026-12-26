@@ -897,8 +897,10 @@ void BambuddyAPIComponent::sim_scale_offline() {
 }
 
 void BambuddyAPIComponent::forward_search_to_buddysearch(const std::string &, const std::vector<int> &) {}
-std::string BambuddyAPIComponent::get_buddysearch_url() { return "http://bambutagger-buddysearch.local"; }
-bool BambuddyAPIComponent::configure_buddysearch_url(const std::string &, std::string &error) {
+std::vector<std::string> BambuddyAPIComponent::get_buddysearch_urls() {
+  return {"http://bambutagger-buddysearch.local"};
+}
+bool BambuddyAPIComponent::configure_buddysearch_urls(const std::vector<std::string> &, std::string &error) {
   error = "Not available on host";
   return false;
 }

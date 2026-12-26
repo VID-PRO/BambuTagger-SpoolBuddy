@@ -79,23 +79,27 @@ locate spools in the cabinet:
 
 - Type a search or pick a filter in the **Inventory** page (web UI, or the
   Inventory tab on the full touch console). SpoolBuddy forwards the matching
-  Bambuddy spool IDs to BuddySearch.
-- BuddySearch marks exactly those spools on the shelf: placed spools light up
-  on the matching WS2812B LEDs and the search is shown on its display. Spools
-  without a shelf location are simply ignored by the LEDs.
+  Bambuddy spool IDs to all configured BuddySearch devices (up to 8).
+- Each BuddySearch marks exactly those spools that are placed on its own
+  shelves (max. 4 shelves per device): placed spools light up on the matching
+  WS2812B LEDs and the search is shown on its display. Spools on other
+  BuddySearch cabinets or without a shelf location are ignored by its LEDs.
 - Clearing the search/filter (or showing the unfiltered inventory) sends an
-  empty result list and removes the highlight in BuddySearch again.
+  empty result list and removes the highlight on all BuddySearch devices again.
 - Forwarding runs on a small worker task with coalescing, so typing in the
   search field never blocks the SpoolBuddy UI. The HTTP call is
   `POST <buddysearch-url>/api/search` with body
-  `{"query":"…","ids":[…]}`, cleared with
+  `{"query":"…","ids":[…]}` per device, cleared with
   `{"query":"","ids":[]}`.
 
-Configuration: open the SpoolBuddy web UI → **System → BuddySearch** and set
-the BuddySearch base URL, for example `http://192.168.1.125` or the default
-`http://bambutagger-buddysearch.local` (mDNS). The URL is stored in NVS
-(namespace `spoolbuddy`, key `buddysearch_url`) and survives OTA updates. No
-extra wiring is needed beyond both devices sharing the same network.
+Configuration: open the SpoolBuddy web UI → **System → BuddySearch** and add
+up to 8 BuddySearch base URLs, for example `http://192.168.1.125`,
+`http://192.168.1.126` or the default `http://bambutagger-buddysearch.local`
+(mDNS). The list is stored in NVS (namespace `spoolbuddy`, keys `bs_count` and
+`bs_url_0` … `bs_url_7`; the legacy single key `buddysearch_url` is migrated
+automatically) and survives OTA updates. A new search is broadcast to every
+configured device; the list may also be left empty to disable forwarding. No
+extra wiring is needed beyond all devices sharing the same network.
 
 ---
 

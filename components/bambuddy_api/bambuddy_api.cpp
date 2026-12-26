@@ -26,6 +26,7 @@
 
 #include <cstring>
 #include <cmath>
+#include <cstdio>
 #include <sstream>
 #include <algorithm>
 #include <iomanip>
@@ -46,29 +47,70 @@ static const char *const PLACEHOLDER_BACKEND_URL = "http://192.168.1.100:5000";
 static const char *const PLACEHOLDER_API_KEY = "your-api-key-from-bambuddy-settings";
 static const char *const NVS_NET_HOSTNAME_NS = "spoolbuddy";
 static const char *const NVS_NET_HOSTNAME = "hostname";
-static const char *const NVS_BUDDYSEARCH_URL = "buddysearch_url";
+static const char *const NVS_BUDDYSEARCH_URL = "buddysearch_url";  // legacy single-URL key
+static const char *const NVS_BUDDYSEARCH_COUNT = "bs_count";
 static const char *const DEFAULT_BUDDYSEARCH_URL = "http://bambutagger-buddysearch.local";
+static constexpr int BUDDYSEARCH_MAX_TARGETS = 8;
 
-static std::string load_buddysearch_url_nvs() {
-  std::string out;
-  nvs_handle_t h;
-  if (nvs_open(NVS_NET_HOSTNAME_NS, NVS_READONLY, &h) == ESP_OK) {
-    size_t len = 0;
-    if (nvs_get_str(h, NVS_BUDDYSEARCH_URL, nullptr, &len) == ESP_OK && len > 1) {
-      out.resize(len);
-      if (nvs_get_str(h, NVS_BUDDYSEARCH_URL, &out[0], &len) != ESP_OK) out.clear();
-      else if (!out.empty() && out.back() == '\0') out.pop_back();
-    }
-    nvs_close(h);
+static bool read_nvs_string_(nvs_handle_t h, const char *key, std::string &out) {
+  out.clear();
+  size_t len = 0;
+  if (nvs_get_str(h, key, nullptr, &len) != ESP_OK || len <= 1) return false;
+  out.resize(len);
+  if (nvs_get_str(h, key, &out[0], &len) != ESP_OK) {
+    out.clear();
+    return false;
   }
-  if (out.empty()) out = DEFAULT_BUDDYSEARCH_URL;
+  if (!out.empty() && out.back() == '\0') out.pop_back();
+  return !out.empty();
+}
+
+static std::vector<std::string> load_buddysearch_urls_nvs() {
+  std::vector<std::string> out;
+  nvs_handle_t h;
+  if (nvs_open(NVS_NET_HOSTNAME_NS, NVS_READONLY, &h) != ESP_OK) {
+    out.push_back(DEFAULT_BUDDYSEARCH_URL);
+    return out;
+  }
+  uint8_t count = 0;
+  const bool has_list = (nvs_get_u8(h, NVS_BUDDYSEARCH_COUNT, &count) == ESP_OK);
+  if (has_list) {
+    if (count > BUDDYSEARCH_MAX_TARGETS) count = BUDDYSEARCH_MAX_TARGETS;
+    for (uint8_t i = 0; i < count; i++) {
+      char key[16];
+      snprintf(key, sizeof(key), "bs_url_%u", (unsigned) i);
+      std::string url;
+      if (read_nvs_string_(h, key, url)) out.push_back(url);
+    }
+  } else {
+    // Migrate the previous single-URL key.
+    std::string legacy;
+    if (read_nvs_string_(h, NVS_BUDDYSEARCH_URL, legacy)) out.push_back(legacy);
+  }
+  nvs_close(h);
+  if (!has_list && out.empty()) out.push_back(DEFAULT_BUDDYSEARCH_URL);
   return out;
 }
 
-static void save_buddysearch_url_nvs(const std::string &url) {
+static void save_buddysearch_urls_nvs(const std::vector<std::string> &urls) {
   nvs_handle_t h;
   if (nvs_open(NVS_NET_HOSTNAME_NS, NVS_READWRITE, &h) != ESP_OK) return;
-  if (nvs_set_str(h, NVS_BUDDYSEARCH_URL, url.c_str()) == ESP_OK) nvs_commit(h);
+  const uint8_t count = (uint8_t) (urls.size() > (size_t) BUDDYSEARCH_MAX_TARGETS ? (size_t) BUDDYSEARCH_MAX_TARGETS
+                                                                                 : urls.size());
+  bool ok = (nvs_set_u8(h, NVS_BUDDYSEARCH_COUNT, count) == ESP_OK);
+  for (int i = 0; i < BUDDYSEARCH_MAX_TARGETS; i++) {
+    char key[16];
+    snprintf(key, sizeof(key), "bs_url_%d", i);
+    if (i < (int) count) {
+      if (nvs_set_str(h, key, urls[(size_t) i].c_str()) != ESP_OK) ok = false;
+    } else {
+      nvs_erase_key(h, key);
+    }
+  }
+  // Keep the legacy single-URL key in sync for older firmware.
+  if (count > 0) nvs_set_str(h, NVS_BUDDYSEARCH_URL, urls[0].c_str());
+  else nvs_erase_key(h, NVS_BUDDYSEARCH_URL);
+  if (ok) nvs_commit(h);
   nvs_close(h);
 }
 
@@ -343,7 +385,7 @@ void BambuddyAPIComponent::setup() {
   job_mutex_   = xSemaphoreCreateMutex();
 
   // ---- BuddySearch forwarder (Inventory search -> BuddySearch /api/search) --
-  buddysearch_url_ = load_buddysearch_url_nvs();
+  buddysearch_urls_ = load_buddysearch_urls_nvs();
   buddysearch_mutex_ = xSemaphoreCreateMutex();
   buddysearch_wake_ = xSemaphoreCreateBinary();
   if (buddysearch_mutex_ == nullptr || buddysearch_wake_ == nullptr ||
@@ -351,7 +393,13 @@ void BambuddyAPIComponent::setup() {
                               "buddysearch_fwd", 8192, this, 1, nullptr, 1) != pdPASS) {
     ESP_LOGW(TAG, "BuddySearch forwarder task could not be started");
   } else {
-    ESP_LOGI(TAG, "BuddySearch forwarding -> %s", buddysearch_url_.c_str());
+    if (buddysearch_urls_.empty()) {
+      ESP_LOGI(TAG, "BuddySearch forwarding disabled");
+    } else {
+      for (const auto &url : buddysearch_urls_) {
+        ESP_LOGI(TAG, "BuddySearch forwarding -> %s", url.c_str());
+      }
+    }
   }
 
   // ---- Local load cell ----------------------------------------------------
@@ -2205,15 +2253,15 @@ void BambuddyAPIComponent::enqueue_factor_report(float factor) {
 // BuddySearch forwarding
 // ---------------------------------------------------------------------------
 
-std::string BambuddyAPIComponent::get_buddysearch_url() {
-  if (buddysearch_mutex_ == nullptr) return buddysearch_url_;
+std::vector<std::string> BambuddyAPIComponent::get_buddysearch_urls() {
+  if (buddysearch_mutex_ == nullptr) return buddysearch_urls_;
   xSemaphoreTake(buddysearch_mutex_, portMAX_DELAY);
-  std::string url = buddysearch_url_;
+  std::vector<std::string> urls = buddysearch_urls_;
   xSemaphoreGive(buddysearch_mutex_);
-  return url;
+  return urls;
 }
 
-bool BambuddyAPIComponent::configure_buddysearch_url(const std::string &raw, std::string &error) {
+static bool normalize_buddysearch_url_(const std::string &raw, std::string &out, std::string &error) {
   std::string url = raw;
   size_t a = 0, b = url.size();
   while (a < b && (url[a] == ' ' || url[a] == '\t' || url[a] == '\r' || url[a] == '\n')) a++;
@@ -2238,15 +2286,51 @@ bool BambuddyAPIComponent::configure_buddysearch_url(const std::string &raw, std
       return false;
     }
   }
+  out = url;
+  return true;
+}
+
+bool BambuddyAPIComponent::configure_buddysearch_urls(const std::vector<std::string> &urls, std::string &error) {
+  if (urls.size() > (size_t) BUDDYSEARCH_MAX_TARGETS) {
+    error = "Maximal 8 BuddySearch-Geraete werden unterstuetzt.";
+    return false;
+  }
+  std::vector<std::string> cleaned;
+  cleaned.reserve(urls.size());
+  for (const auto &raw : urls) {
+    std::string url;
+    if (!normalize_buddysearch_url_(raw, url, error)) return false;
+    bool dup = false;
+    for (const auto &u : cleaned) {
+      if (u == url) {
+        dup = true;
+        break;
+      }
+    }
+    if (dup) {
+      error = "Jede BuddySearch-URL darf nur einmal vorkommen.";
+      return false;
+    }
+    cleaned.push_back(std::move(url));
+  }
   if (buddysearch_mutex_ != nullptr) {
     xSemaphoreTake(buddysearch_mutex_, portMAX_DELAY);
-    buddysearch_url_ = url;
+    buddysearch_urls_ = cleaned;
     xSemaphoreGive(buddysearch_mutex_);
   } else {
-    buddysearch_url_ = url;
+    buddysearch_urls_ = cleaned;
   }
-  save_buddysearch_url_nvs(url);
-  ESP_LOGI(TAG, "BuddySearch URL set to %s", url.c_str());
+  save_buddysearch_urls_nvs(cleaned);
+  if (cleaned.empty()) {
+    ESP_LOGI(TAG, "BuddySearch forwarding disabled");
+  } else {
+    std::string joined;
+    for (size_t i = 0; i < cleaned.size(); i++) {
+      if (i) joined += ", ";
+      joined += cleaned[i];
+    }
+    ESP_LOGI(TAG, "BuddySearch targets (%u): %s", (unsigned) cleaned.size(), joined.c_str());
+  }
   return true;
 }
 
@@ -2281,7 +2365,7 @@ void BambuddyAPIComponent::post_to_buddysearch_(const std::string &url, const st
   esp_http_client_config_t cfg = {};
   cfg.url = endpoint.c_str();
   cfg.method = HTTP_METHOD_POST;
-  cfg.timeout_ms = 2500;
+  cfg.timeout_ms = 1500;
   cfg.buffer_size = 512;
   cfg.buffer_size_tx = 512;
   esp_http_client_handle_t c = esp_http_client_init(&cfg);
@@ -2300,19 +2384,36 @@ void BambuddyAPIComponent::post_to_buddysearch_(const std::string &url, const st
 void BambuddyAPIComponent::buddysearch_worker_loop_() {
   for (;;) {
     if (xSemaphoreTake(buddysearch_wake_, portMAX_DELAY) != pdTRUE) continue;
-    vTaskDelay(pdMS_TO_TICKS(120));  // coalesce rapid search edits
-    std::string url, payload;
-    xSemaphoreTake(buddysearch_mutex_, portMAX_DELAY);
-    if (!buddysearch_pending_) {
+    // Broadcast one coalesced payload to all configured BuddySearch targets.
+    // If a newer search arrives while broadcasting, stop sending the stale
+    // payload and restart with the latest one.
+    for (;;) {
+      vTaskDelay(pdMS_TO_TICKS(120));  // coalesce rapid search edits
+      std::string payload;
+      std::vector<std::string> urls;
+      xSemaphoreTake(buddysearch_mutex_, portMAX_DELAY);
+      if (!buddysearch_pending_) {
+        xSemaphoreGive(buddysearch_mutex_);
+        break;
+      }
+      buddysearch_pending_ = false;
+      payload = buddysearch_payload_;
+      urls = buddysearch_urls_;
       xSemaphoreGive(buddysearch_mutex_);
-      continue;
+      if (payload.empty() || urls.empty()) break;
+      bool superseded = false;
+      for (const auto &url : urls) {
+        xSemaphoreTake(buddysearch_mutex_, portMAX_DELAY);
+        const bool newer = buddysearch_pending_;
+        xSemaphoreGive(buddysearch_mutex_);
+        if (newer) {
+          superseded = true;
+          break;
+        }
+        post_to_buddysearch_(url, payload);
+      }
+      if (!superseded) break;
     }
-    buddysearch_pending_ = false;
-    url = buddysearch_url_;
-    payload = buddysearch_payload_;
-    xSemaphoreGive(buddysearch_mutex_);
-    if (url.empty() || payload.empty()) continue;
-    post_to_buddysearch_(url, payload);
   }
 }
 

@@ -486,6 +486,48 @@ static bool json_get_string(const std::string &body, const char *key, std::strin
   return false;
 }
 
+static bool json_get_string_array(const std::string &body, const char *key, std::vector<std::string> &out) {
+  out.clear();
+  size_t pos;
+  if (!find_json_value(body, key, pos) || body[pos] != '[') return false;
+  pos++;
+  while (pos < body.size()) {
+    while (pos < body.size()) {
+      char c = body[pos];
+      if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == ',') pos++;
+      else break;
+    }
+    if (pos >= body.size()) return false;
+    if (body[pos] == ']') return true;
+    if (body[pos] != '"') return false;
+    pos++;
+    std::string s;
+    bool closed = false;
+    while (pos < body.size()) {
+      char c = body[pos++];
+      if (c == '"') {
+        closed = true;
+        break;
+      }
+      if (c == '\\' && pos < body.size()) {
+        char e = body[pos++];
+        switch (e) {
+          case 'n': s += '\n'; break;
+          case 'r': s += '\r'; break;
+          case 't': s += '\t'; break;
+          default: s += e; break;
+        }
+      } else {
+        s += c;
+      }
+    }
+    if (!closed) return false;
+    out.push_back(std::move(s));
+    if (out.size() > 32) return false;
+  }
+  return false;
+}
+
 static bool json_get_number(const std::string &body, const char *key, double &out) {
   size_t pos;
   if (!find_json_value(body, key, pos)) return false;
@@ -1705,8 +1747,17 @@ void SpoolBuddyWeb::build_status_json_(std::string &out) {
   root.raw("wifi_scan", wifi_scan.done());
   root.str("backend_url", this->api_->get_backend_url());
   root.boolean("backend_api_key_set", !this->api_->get_api_key().empty());
-  root.str("buddysearch_url",
-           this->api_ != nullptr ? this->api_->get_buddysearch_url() : std::string());
+  std::vector<std::string> buddy_urls =
+      this->api_ != nullptr ? this->api_->get_buddysearch_urls() : std::vector<std::string>{};
+  std::vector<std::string> buddy_urls_json;
+  buddy_urls_json.reserve(buddy_urls.size());
+  for (const auto &u : buddy_urls) {
+    std::string e;
+    js_escape(e, u);
+    buddy_urls_json.push_back(std::move(e));
+  }
+  root.raw("buddysearch_urls", arr(buddy_urls_json));
+  root.str("buddysearch_url", buddy_urls.empty() ? std::string() : buddy_urls.front());
   root.str("timezone", this->timezone_name_);
   root.raw("printer", printer.done());
   root.raw("ams_units", arr(units));
@@ -2004,13 +2055,18 @@ bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &b
     return true;
   }
   if (path == "/api/actions/buddysearch-config") {
-    std::string url;
-    if (!json_get_string(body, "url", url) && !json_get_string(body, "buddysearch_url", url)) {
-      error = "Bitte eine BuddySearch-URL angeben.";
-      return false;
+    std::vector<std::string> urls;
+    if (!json_get_string_array(body, "urls", urls)) {
+      std::string url;
+      if (json_get_string(body, "url", url) || json_get_string(body, "buddysearch_url", url)) {
+        urls.push_back(url);
+      } else {
+        error = "Bitte BuddySearch-URLs angeben.";
+        return false;
+      }
     }
     std::string msg;
-    if (!this->api_->configure_buddysearch_url(url, msg)) {
+    if (!this->api_->configure_buddysearch_urls(urls, msg)) {
       error = msg.empty() ? "Ungueltige BuddySearch-URL." : msg;
       return false;
     }

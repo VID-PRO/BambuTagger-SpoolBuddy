@@ -3432,6 +3432,24 @@ select.input {
   margin: 12px 0;
 }
 
+.buddy-urls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.buddy-url-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.buddy-url-row .field {
+  flex: 1;
+  min-width: 0;
+}
+
 .sd-form-grid .field {
   margin: 0;
 }
