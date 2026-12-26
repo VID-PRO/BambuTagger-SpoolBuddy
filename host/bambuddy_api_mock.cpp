@@ -896,6 +896,13 @@ void BambuddyAPIComponent::sim_scale_offline() {
   display_state_.weight_grams = 0.0f;
 }
 
+void BambuddyAPIComponent::forward_search_to_buddysearch(const std::string &, const std::vector<int> &) {}
+std::string BambuddyAPIComponent::get_buddysearch_url() { return "http://bambutagger-buddysearch.local"; }
+bool BambuddyAPIComponent::configure_buddysearch_url(const std::string &, std::string &error) {
+  error = "Not available on host";
+  return false;
+}
+
 }  // namespace bambuddy_api
 }  // namespace esphome
 

@@ -24,13 +24,6 @@ class SpoolBuddyWeb : public Component, public AsyncWebHandler {
   void handleRequest(AsyncWebServerRequest *request) override;
   void handleBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) override;
 
-  // BuddySearch integration: forward found spool IDs (and the search label) to
-  // the BuddySearch device via its POST /api/search {query, ids:[...]} endpoint.
-  // The HTTP request runs on a small worker task so the UI is never blocked.
-  void forward_search_to_buddysearch(const std::string &query, const std::vector<int> &ids);
-  std::string get_buddysearch_url();
-  bool configure_buddysearch_url(const std::string &url, std::string &error);
-
  protected:
   void finish_request_(int code, std::string content_type, std::string body);
   void send_json_(AsyncWebServerRequest *request, int code, const std::string &body);
@@ -50,9 +43,6 @@ class SpoolBuddyWeb : public Component, public AsyncWebHandler {
   void build_meta_json_(std::string &out);
   void build_status_json_(std::string &out);
   void build_inventory_json_(std::string &out);
-  static void buddysearch_worker_trampoline_(void *arg);
-  void buddysearch_worker_loop_();
-  void post_to_buddysearch_(const std::string &url, const std::string &payload);
 
   bambuddy_api::BambuddyAPIComponent *api_{nullptr};
   web_server_base::WebServerBase *base_{nullptr};
@@ -67,11 +57,6 @@ class SpoolBuddyWeb : public Component, public AsyncWebHandler {
   volatile bool reboot_pending_{false};
   volatile uint32_t reboot_at_ms_{0};
   uint32_t last_wifi_sync_ms_{0};
-  SemaphoreHandle_t buddysearch_mutex_{nullptr};
-  SemaphoreHandle_t buddysearch_wake_{nullptr};
-  std::string buddysearch_url_;
-  std::string buddysearch_payload_;
-  bool buddysearch_pending_{false};
 };
 
 }  // namespace spoolbuddy_web

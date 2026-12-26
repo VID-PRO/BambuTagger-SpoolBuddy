@@ -830,6 +830,12 @@ class BambuddyAPIComponent : public Component
   }
   bool configure_network_hostname(const std::string &hostname, std::string &error);
   void apply_network_hostname_();
+  // BuddySearch integration: forward the Inventory search result spool IDs
+  // (and a label) to the configured BuddySearch device. Runs asynchronously on
+  // a dedicated worker task; the URL lives in NVS (namespace "spoolbuddy").
+  void forward_search_to_buddysearch(const std::string &query, const std::vector<int> &ids);
+  std::string get_buddysearch_url();
+  bool configure_buddysearch_url(const std::string &url, std::string &error);
   // Display Settings > WiFi: scan nearby access points (runs on the HTTP task
   // so the LVGL main loop stays responsive).
   void request_wifi_scan();
@@ -1788,6 +1794,14 @@ class BambuddyAPIComponent : public Component
   std::string net_hostname_{"bambutagger-spoolbuddy"};
   bool net_hostname_mdns_ok_{false};
   uint32_t last_net_hostname_apply_ms_{0};
+  SemaphoreHandle_t buddysearch_mutex_{nullptr};
+  SemaphoreHandle_t buddysearch_wake_{nullptr};
+  std::string buddysearch_url_;
+  std::string buddysearch_payload_;
+  bool buddysearch_pending_{false};
+  static void buddysearch_worker_trampoline_(void *arg);
+  void buddysearch_worker_loop_();
+  void post_to_buddysearch_(const std::string &url, const std::string &payload);
   uint32_t heartbeat_interval_ms_{10000};
   uint32_t scale_report_interval_ms_{1000};
   // Which inventory Bambuddy uses: false = its local DB, true = Spoolman. The two

@@ -1013,7 +1013,6 @@ script:
           // Forward the current Inventory result set to BuddySearch so it
           // highlights exactly these spool IDs on the shelf LEDs. Clearing the
           // search/filter sends an empty query + ID list and clears BuddySearch.
-          #ifdef USE_SPOOLBUDDY_WEB
           {
             std::string buddy_label;
             if (!id(inv_search).empty()) buddy_label = id(inv_search);
@@ -1024,9 +1023,8 @@ script:
               buddy_ids.reserve(list.size());
               for (const auto *bsp : list) buddy_ids.push_back(bsp->id);
             }
-            id(sb_web)->forward_search_to_buddysearch(buddy_label, buddy_ids);
+            bambuddy->forward_search_to_buddysearch(buddy_label, buddy_ids);
           }
-          #endif
           if (s.inventory_spools.empty()) {
             lv_label_set_text(empty, s.inventory_spools_loading ? "Loading..." : "No spools in inventory");
             lv_obj_set_hidden(empty, false);

@@ -46,6 +46,31 @@ static const char *const PLACEHOLDER_BACKEND_URL = "http://192.168.1.100:5000";
 static const char *const PLACEHOLDER_API_KEY = "your-api-key-from-bambuddy-settings";
 static const char *const NVS_NET_HOSTNAME_NS = "spoolbuddy";
 static const char *const NVS_NET_HOSTNAME = "hostname";
+static const char *const NVS_BUDDYSEARCH_URL = "buddysearch_url";
+static const char *const DEFAULT_BUDDYSEARCH_URL = "http://bambutagger-buddysearch.local";
+
+static std::string load_buddysearch_url_nvs() {
+  std::string out;
+  nvs_handle_t h;
+  if (nvs_open(NVS_NET_HOSTNAME_NS, NVS_READONLY, &h) == ESP_OK) {
+    size_t len = 0;
+    if (nvs_get_str(h, NVS_BUDDYSEARCH_URL, nullptr, &len) == ESP_OK && len > 1) {
+      out.resize(len);
+      if (nvs_get_str(h, NVS_BUDDYSEARCH_URL, &out[0], &len) != ESP_OK) out.clear();
+      else if (!out.empty() && out.back() == '\0') out.pop_back();
+    }
+    nvs_close(h);
+  }
+  if (out.empty()) out = DEFAULT_BUDDYSEARCH_URL;
+  return out;
+}
+
+static void save_buddysearch_url_nvs(const std::string &url) {
+  nvs_handle_t h;
+  if (nvs_open(NVS_NET_HOSTNAME_NS, NVS_READWRITE, &h) != ESP_OK) return;
+  if (nvs_set_str(h, NVS_BUDDYSEARCH_URL, url.c_str()) == ESP_OK) nvs_commit(h);
+  nvs_close(h);
+}
 
 static bool normalize_network_hostname(const std::string &input, std::string &out, std::string &error) {
   size_t a = 0, b = input.size();
@@ -316,6 +341,18 @@ void BambuddyAPIComponent::setup() {
   // by both the main/LVGL task and the HTTP task (or the console receive server).
   state_mutex_ = xSemaphoreCreateMutex();
   job_mutex_   = xSemaphoreCreateMutex();
+
+  // ---- BuddySearch forwarder (Inventory search -> BuddySearch /api/search) --
+  buddysearch_url_ = load_buddysearch_url_nvs();
+  buddysearch_mutex_ = xSemaphoreCreateMutex();
+  buddysearch_wake_ = xSemaphoreCreateBinary();
+  if (buddysearch_mutex_ == nullptr || buddysearch_wake_ == nullptr ||
+      xTaskCreatePinnedToCore(&BambuddyAPIComponent::buddysearch_worker_trampoline_,
+                              "buddysearch_fwd", 8192, this, 1, nullptr, 1) != pdPASS) {
+    ESP_LOGW(TAG, "BuddySearch forwarder task could not be started");
+  } else {
+    ESP_LOGI(TAG, "BuddySearch forwarding -> %s", buddysearch_url_.c_str());
+  }
 
   // ---- Local load cell ----------------------------------------------------
   // Tare and calibration factor live in NVS on the device that owns the load
@@ -2163,6 +2200,121 @@ void BambuddyAPIComponent::enqueue_factor_report(float factor) {
 // ---------------------------------------------------------------------------
 // API methods — mirror the SpoolBuddy Python daemon's endpoint structure
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// BuddySearch forwarding
+// ---------------------------------------------------------------------------
+
+std::string BambuddyAPIComponent::get_buddysearch_url() {
+  if (buddysearch_mutex_ == nullptr) return buddysearch_url_;
+  xSemaphoreTake(buddysearch_mutex_, portMAX_DELAY);
+  std::string url = buddysearch_url_;
+  xSemaphoreGive(buddysearch_mutex_);
+  return url;
+}
+
+bool BambuddyAPIComponent::configure_buddysearch_url(const std::string &raw, std::string &error) {
+  std::string url = raw;
+  size_t a = 0, b = url.size();
+  while (a < b && (url[a] == ' ' || url[a] == '\t' || url[a] == '\r' || url[a] == '\n')) a++;
+  while (b > a && (url[b - 1] == ' ' || url[b - 1] == '\t' || url[b - 1] == '\r' || url[b - 1] == '\n')) b--;
+  url = url.substr(a, b - a);
+  while (!url.empty() && url.back() == '/') url.pop_back();
+  if (url.empty()) {
+    error = "Bitte eine BuddySearch-URL angeben.";
+    return false;
+  }
+  if (url.rfind("http://", 0) != 0) {
+    error = "Die BuddySearch-URL muss mit http:// beginnen.";
+    return false;
+  }
+  if (url.size() > 180) {
+    error = "Die BuddySearch-URL ist zu lang.";
+    return false;
+  }
+  for (char c : url) {
+    if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+      error = "Die BuddySearch-URL enthaelt ungueltige Zeichen.";
+      return false;
+    }
+  }
+  if (buddysearch_mutex_ != nullptr) {
+    xSemaphoreTake(buddysearch_mutex_, portMAX_DELAY);
+    buddysearch_url_ = url;
+    xSemaphoreGive(buddysearch_mutex_);
+  } else {
+    buddysearch_url_ = url;
+  }
+  save_buddysearch_url_nvs(url);
+  ESP_LOGI(TAG, "BuddySearch URL set to %s", url.c_str());
+  return true;
+}
+
+void BambuddyAPIComponent::forward_search_to_buddysearch(const std::string &query,
+                                                         const std::vector<int> &ids) {
+  if (buddysearch_mutex_ == nullptr || buddysearch_wake_ == nullptr) return;
+  std::string payload = "{\"query\":\"" + esc(query) + "\",\"ids\":[";
+  for (size_t i = 0; i < ids.size() && i < 512; i++) {
+    if (i) payload += ',';
+    payload += std::to_string(ids[i]);
+  }
+  payload += "]}";
+  xSemaphoreTake(buddysearch_mutex_, portMAX_DELAY);
+  if (payload == buddysearch_payload_) {
+    xSemaphoreGive(buddysearch_mutex_);
+    return;
+  }
+  buddysearch_payload_ = payload;
+  buddysearch_pending_ = true;
+  xSemaphoreGive(buddysearch_mutex_);
+  xSemaphoreGive(buddysearch_wake_);
+}
+
+void BambuddyAPIComponent::buddysearch_worker_trampoline_(void *arg) {
+  static_cast<BambuddyAPIComponent *>(arg)->buddysearch_worker_loop_();
+}
+
+void BambuddyAPIComponent::post_to_buddysearch_(const std::string &url, const std::string &payload) {
+  std::string endpoint = url;
+  while (!endpoint.empty() && endpoint.back() == '/') endpoint.pop_back();
+  endpoint += "/api/search";
+  esp_http_client_config_t cfg = {};
+  cfg.url = endpoint.c_str();
+  cfg.method = HTTP_METHOD_POST;
+  cfg.timeout_ms = 2500;
+  cfg.buffer_size = 512;
+  cfg.buffer_size_tx = 512;
+  esp_http_client_handle_t c = esp_http_client_init(&cfg);
+  if (c == nullptr) return;
+  esp_http_client_set_header(c, "Content-Type", "application/json");
+  esp_http_client_set_post_field(c, payload.c_str(), (int) payload.size());
+  esp_err_t err = esp_http_client_perform(c);
+  int code = esp_http_client_get_status_code(c);
+  esp_http_client_cleanup(c);
+  if (err != ESP_OK || code != 200) {
+    ESP_LOGW(TAG, "BuddySearch POST %s failed (%s, HTTP %d)", endpoint.c_str(),
+             esp_err_to_name(err), code);
+  }
+}
+
+void BambuddyAPIComponent::buddysearch_worker_loop_() {
+  for (;;) {
+    if (xSemaphoreTake(buddysearch_wake_, portMAX_DELAY) != pdTRUE) continue;
+    vTaskDelay(pdMS_TO_TICKS(120));  // coalesce rapid search edits
+    std::string url, payload;
+    xSemaphoreTake(buddysearch_mutex_, portMAX_DELAY);
+    if (!buddysearch_pending_) {
+      xSemaphoreGive(buddysearch_mutex_);
+      continue;
+    }
+    buddysearch_pending_ = false;
+    url = buddysearch_url_;
+    payload = buddysearch_payload_;
+    xSemaphoreGive(buddysearch_mutex_);
+    if (url.empty() || payload.empty()) continue;
+    post_to_buddysearch_(url, payload);
+  }
+}
 
 bool BambuddyAPIComponent::api_register_device() {
   std::string hostname = report_hostname();
