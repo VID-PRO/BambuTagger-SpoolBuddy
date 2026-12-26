@@ -20,7 +20,6 @@
 #include "esp_system.h"     // esp_restart()
 #include "esp_heap_caps.h"  // heap_caps_malloc() for PSRAM task stack
 #include "esp_task_wdt.h"   // esp_task_wdt_add() / reset for HTTP task
-#include <Arduino.h>
 #include "ArduinoJson.h"
 #ifdef USE_MDNS
 #include "mdns.h"
@@ -370,9 +369,9 @@ static std::string serialize_locations_nvs_(const std::string &format,
       s["x"] = sh.pixels_per_spool;
     }
   }
-  String out;
+  std::string out;
   serializeJson(doc, out);
-  return std::string(out.c_str(), out.length());
+  return out;
 }
 
 static bool load_locations_nvs_(std::string &format, std::vector<LocationTargetConfig> &targets) {
@@ -517,9 +516,9 @@ static bool http_locations_request_(esp_http_client_method_t method, const std::
 static std::string make_bambuddy_put_body_(const std::string &format) {
   JsonDocument doc;
   doc["locationFormat"] = format.c_str();
-  String out;
+  std::string out;
   serializeJson(doc, out);
-  return std::string(out.c_str(), out.length());
+  return out;
 }
 
 static std::string make_led_put_body_(const std::vector<LocationShelfConfig> &shelves) {
@@ -534,9 +533,9 @@ static std::string make_led_put_body_(const std::vector<LocationShelfConfig> &sh
     o["cols"] = sh.cols;
     o["pixelsPerSpool"] = sh.pixels_per_spool;
   }
-  String out;
+  std::string out;
   serializeJson(doc, out);
-  return std::string(out.c_str(), out.length());
+  return out;
 }
 
 // Decode a hex string ("0A1B…") into raw bytes; a trailing odd nibble is ignored.
