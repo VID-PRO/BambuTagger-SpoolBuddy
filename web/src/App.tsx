@@ -7,6 +7,7 @@ import {
   Info,
   LayoutDashboard,
   Link2,
+  MapPin,
   Plug,
   Printer,
   TriangleAlert,
@@ -18,17 +19,19 @@ import { ConnectionPill, SpoolBuddyRail } from './components/SpoolBuddyRail';
 import { Button, Modal, TextField } from './components/ui';
 import { useSpoolBuddy } from './lib/store';
 import { InventoryPage } from './pages/InventoryPage';
+import { LocationsPage } from './pages/LocationsPage';
 import { NetworkPage } from './pages/NetworkPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { PrinterPage } from './pages/PrinterPage';
 import { SystemPage } from './pages/SystemPage';
 
-type Route = 'overview' | 'printer' | 'inventory' | 'network' | 'system';
+type Route = 'overview' | 'printer' | 'inventory' | 'locations' | 'network' | 'system';
 
 const ROUTES: { id: Route; label: string; icon: React.ReactNode; hash: string }[] = [
   { id: 'overview', label: 'Übersicht', icon: <LayoutDashboard size={18} />, hash: '#/' },
   { id: 'printer', label: 'Drucker', icon: <Printer size={18} />, hash: '#/printer' },
   { id: 'inventory', label: 'Inventar', icon: <Database size={18} />, hash: '#/inventory' },
+  { id: 'locations', label: 'Lagerorte', icon: <MapPin size={18} />, hash: '#/locations' },
   { id: 'network', label: 'Netzwerk', icon: <Wifi size={18} />, hash: '#/network' },
   { id: 'system', label: 'System', icon: <Cpu size={18} />, hash: '#/system' },
 ];
@@ -239,6 +242,8 @@ export default function App() {
       <PrinterPage />
     ) : route === 'inventory' ? (
       <InventoryPage />
+    ) : route === 'locations' ? (
+      <LocationsPage />
     ) : route === 'network' ? (
       <NetworkPage />
     ) : route === 'system' ? (

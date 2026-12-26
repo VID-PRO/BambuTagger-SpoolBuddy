@@ -20,6 +20,8 @@
 #include "esp_system.h"     // esp_restart()
 #include "esp_heap_caps.h"  // heap_caps_malloc() for PSRAM task stack
 #include "esp_task_wdt.h"   // esp_task_wdt_add() / reset for HTTP task
+#include <Arduino.h>
+#include "ArduinoJson.h"
 #ifdef USE_MDNS
 #include "mdns.h"
 #endif
@@ -250,6 +252,293 @@ static std::string esc(const std::string &s) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// Central locations config helpers (Location-Format + shelf config)
+// ---------------------------------------------------------------------------
+static const char *const NVS_LOCATIONS_CONFIG = "loc_cfg";
+static const char *const DEFAULT_LOCATION_FORMAT = "{shelf} Row {row} Col {col}";
+static const int LOCATION_FALLBACK_PINS[] = {10, 11, 12, 13, 14, 17, 18};
+static constexpr size_t LOCATIONS_NVS_MAX_LEN = 3900;
+
+static std::string trim_copy_(const std::string &s) {
+  size_t a = 0, b = s.size();
+  auto is_space = [](unsigned char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+  while (a < b && is_space(static_cast<unsigned char>(s[a]))) a++;
+  while (b > a && is_space(static_cast<unsigned char>(s[b - 1]))) b--;
+  return s.substr(a, b - a);
+}
+
+static std::string lower_ascii_(std::string s) {
+  for (char &c : s) {
+    if (c >= 'A' && c <= 'Z') c = (char) (c - 'A' + 'a');
+  }
+  return s;
+}
+
+static bool valid_location_format_(const std::string &fmt) {
+  if (fmt.empty() || fmt.size() >= 64) return false;
+  for (char c : fmt) {
+    if ((unsigned char) c < 0x20) return false;
+  }
+  int shelf = 0, row = 0, col = 0;
+  for (size_t i = 0; i < fmt.size();) {
+    char c = fmt[i];
+    if (c == '{') {
+      size_t end = i + 1;
+      while (end < fmt.size() && fmt[end] != '}') end++;
+      if (end >= fmt.size()) return false;
+      size_t tl = end - i - 1;
+      const char *t = fmt.c_str() + i + 1;
+      if (tl == 5 && strncmp(t, "shelf", 5) == 0) shelf++;
+      else if (tl == 3 && strncmp(t, "row", 3) == 0) row++;
+      else if (tl == 3 && strncmp(t, "col", 3) == 0) col++;
+      else return false;
+      i = end + 1;
+    } else if (c == '}') {
+      return false;
+    } else {
+      i++;
+    }
+  }
+  return shelf == 1 && row == 1 && col == 1;
+}
+
+static bool pin_in_list_(int pin, const std::vector<int> &pins) {
+  for (int p : pins) {
+    if (p == pin) return true;
+  }
+  return false;
+}
+
+static bool location_pin_allowed_(int pin, const std::vector<int> &allowed) {
+  if (!allowed.empty()) return pin_in_list_(pin, allowed);
+  for (int p : LOCATION_FALLBACK_PINS) {
+    if (p == pin) return true;
+  }
+  return false;
+}
+
+static std::string location_allowed_label_(const std::vector<int> &allowed) {
+  std::string out;
+  if (!allowed.empty()) {
+    for (size_t i = 0; i < allowed.size(); i++) {
+      if (i) out += ", ";
+      out += std::to_string(allowed[i]);
+    }
+    return out;
+  }
+  for (size_t i = 0; i < sizeof(LOCATION_FALLBACK_PINS) / sizeof(LOCATION_FALLBACK_PINS[0]); i++) {
+    if (i) out += ", ";
+    out += std::to_string(LOCATION_FALLBACK_PINS[i]);
+  }
+  return out;
+}
+
+static std::vector<LocationShelfConfig> default_unloaded_shelves_() {
+  std::vector<LocationShelfConfig> out;
+  static const int pins[4] = {10, 11, 12, 13};
+  for (int i = 0; i < 4; i++) {
+    LocationShelfConfig sh;
+    sh.pin = pins[i];
+    sh.enabled = false;
+    sh.rows = 4;
+    sh.cols = 5;
+    sh.pixels_per_spool = 2;
+    out.push_back(sh);
+  }
+  return out;
+}
+
+static std::string serialize_locations_nvs_(const std::string &format,
+                                            const std::vector<LocationTargetConfig> &targets) {
+  JsonDocument doc;
+  doc["f"] = format.c_str();
+  JsonArray arr = doc["t"].to<JsonArray>();
+  for (const auto &t : targets) {
+    JsonObject o = arr.add<JsonObject>();
+    o["u"] = t.url.c_str();
+    JsonArray pins = o["p"].to<JsonArray>();
+    for (int p : t.allowed_pins) pins.add(p);
+    JsonArray shelves = o["s"].to<JsonArray>();
+    for (const auto &sh : t.shelves) {
+      JsonObject s = shelves.add<JsonObject>();
+      s["n"] = sh.name.c_str();
+      s["g"] = sh.pin;
+      s["e"] = sh.enabled;
+      s["r"] = sh.rows;
+      s["c"] = sh.cols;
+      s["x"] = sh.pixels_per_spool;
+    }
+  }
+  String out;
+  serializeJson(doc, out);
+  return std::string(out.c_str(), out.length());
+}
+
+static bool load_locations_nvs_(std::string &format, std::vector<LocationTargetConfig> &targets) {
+  targets.clear();
+  std::string json;
+  nvs_handle_t h;
+  if (nvs_open(NVS_NET_HOSTNAME_NS, NVS_READONLY, &h) != ESP_OK) return false;
+  const bool got = read_nvs_string_(h, NVS_LOCATIONS_CONFIG, json);
+  nvs_close(h);
+  if (!got) return false;
+  JsonDocument doc;
+  if (deserializeJson(doc, json.c_str()) != DeserializationError::Ok || !doc.is<JsonObject>()) return false;
+  std::string f = trim_copy_(doc["f"] | "");
+  if (!valid_location_format_(f)) return false;
+  std::vector<LocationTargetConfig> parsed;
+  if (doc["t"].is<JsonArray>()) {
+    for (JsonVariant tv : doc["t"].as<JsonArray>()) {
+      JsonObject o = tv.as<JsonObject>();
+      if (o.isNull()) continue;
+      LocationTargetConfig t;
+      t.url = o["u"] | "";
+      if (t.url.empty()) continue;
+      t.loaded = true;
+      if (o["p"].is<JsonArray>()) {
+        for (JsonVariant v : o["p"].as<JsonArray>()) {
+          if (v.is<int>()) t.allowed_pins.push_back(v.as<int>());
+        }
+      }
+      if (o["s"].is<JsonArray>()) {
+        for (JsonVariant sv : o["s"].as<JsonArray>()) {
+          JsonObject s = sv.as<JsonObject>();
+          if (s.isNull() || t.shelves.size() >= 4) continue;
+          LocationShelfConfig sh;
+          sh.name = s["n"] | "";
+          sh.pin = s["g"] | 0;
+          sh.enabled = s["e"] | false;
+          sh.rows = s["r"] | 4;
+          sh.cols = s["c"] | 5;
+          sh.pixels_per_spool = s["x"] | 2;
+          t.shelves.push_back(sh);
+        }
+      }
+      while (t.shelves.size() < 4) t.shelves.push_back(LocationShelfConfig{});
+      parsed.push_back(std::move(t));
+    }
+  }
+  format = f;
+  targets = std::move(parsed);
+  return true;
+}
+
+static bool parse_device_config_json_(const std::string &url, const std::string &body,
+                                      LocationTargetConfig &target, std::string &device_format,
+                                      std::string &error) {
+  JsonDocument doc;
+  if (deserializeJson(doc, body.c_str()) != DeserializationError::Ok || !doc.is<JsonObject>()) {
+    error = "Antwort des Geraets ist kein gueltiges JSON";
+    return false;
+  }
+  JsonObject cfg = doc["config"].as<JsonObject>();
+  if (cfg.isNull()) {
+    error = "Antwort enthaelt keine Konfiguration";
+    return false;
+  }
+  JsonObject led = cfg["led"].as<JsonObject>();
+  if (led.isNull() || !led["shelves"].is<JsonArray>()) {
+    error = "Konfiguration enthaelt keine Regal-Daten";
+    return false;
+  }
+  target = {};
+  target.url = url;
+  target.loaded = true;
+  if (led["allowedPins"].is<JsonArray>()) {
+    for (JsonVariant v : led["allowedPins"].as<JsonArray>()) {
+      if (v.is<int>()) target.allowed_pins.push_back(v.as<int>());
+    }
+  }
+  for (JsonVariant sv : led["shelves"].as<JsonArray>()) {
+    JsonObject s = sv.as<JsonObject>();
+    if (s.isNull()) continue;
+    if (target.shelves.size() >= 4) break;
+    LocationShelfConfig sh;
+    sh.name = s["name"] | "";
+    sh.pin = s["pin"] | -1;
+    sh.enabled = s["enabled"] | false;
+    sh.rows = s["rows"] | 4;
+    sh.cols = s["cols"] | 5;
+    sh.pixels_per_spool = s["pixelsPerSpool"] | 2;
+    target.shelves.push_back(sh);
+  }
+  if (target.shelves.size() != 4) {
+    error = "Geraet liefert nicht genau 4 Regale";
+    return false;
+  }
+  JsonObject b = cfg["bambuddy"].as<JsonObject>();
+  device_format = b.isNull() ? std::string() : std::string(b["locationFormat"] | "");
+  return true;
+}
+
+static bool http_locations_request_(esp_http_client_method_t method, const std::string &url,
+                                    const std::string &body, std::string &response,
+                                    std::string &error) {
+  HttpContext ctx;
+  esp_http_client_config_t cfg = {};
+  cfg.url = url.c_str();
+  cfg.method = method;
+  cfg.timeout_ms = 2000;
+  cfg.buffer_size = 1024;
+  cfg.buffer_size_tx = 1024;
+  cfg.event_handler = http_event_handler;
+  cfg.user_data = &ctx;
+  esp_http_client_handle_t c = esp_http_client_init(&cfg);
+  if (c == nullptr) {
+    error = "HTTP-Client konnte nicht gestartet werden";
+    return false;
+  }
+  if (!body.empty()) {
+    esp_http_client_set_header(c, "Content-Type", "application/json");
+    esp_http_client_set_post_field(c, body.c_str(), (int) body.size());
+  }
+  esp_err_t err = esp_http_client_perform(c);
+  int code = esp_http_client_get_status_code(c);
+  esp_http_client_cleanup(c);
+  response = std::move(ctx.body);
+  if (err != ESP_OK) {
+    error = std::string("Verbindung fehlgeschlagen (") + esp_err_to_name(err) + ")";
+    return false;
+  }
+  if (code != 200) {
+    std::string detail;
+    JsonDocument doc;
+    if (deserializeJson(doc, response.c_str()) == DeserializationError::Ok) {
+      detail = doc["error"] | "";
+    }
+    error = "HTTP " + std::to_string(code);
+    if (!detail.empty()) error += ": " + detail;
+    return false;
+  }
+  return true;
+}
+
+static std::string make_bambuddy_put_body_(const std::string &format) {
+  JsonDocument doc;
+  doc["locationFormat"] = format.c_str();
+  String out;
+  serializeJson(doc, out);
+  return std::string(out.c_str(), out.length());
+}
+
+static std::string make_led_put_body_(const std::vector<LocationShelfConfig> &shelves) {
+  JsonDocument doc;
+  JsonArray arr = doc["shelves"].to<JsonArray>();
+  for (const auto &sh : shelves) {
+    JsonObject o = arr.add<JsonObject>();
+    o["name"] = sh.name.c_str();
+    o["pin"] = sh.pin;
+    o["enabled"] = sh.enabled;
+    o["rows"] = sh.rows;
+    o["cols"] = sh.cols;
+    o["pixelsPerSpool"] = sh.pixels_per_spool;
+  }
+  String out;
+  serializeJson(doc, out);
+  return std::string(out.c_str(), out.length());
+}
+
 // Decode a hex string ("0A1B…") into raw bytes; a trailing odd nibble is ignored.
 static std::vector<uint8_t> hex_to_bytes(const std::string &hex) {
   std::vector<uint8_t> out;
@@ -400,6 +689,21 @@ void BambuddyAPIComponent::setup() {
         ESP_LOGI(TAG, "BuddySearch forwarding -> %s", url.c_str());
       }
     }
+  }
+
+  // ---- Central locations config (Location-Format + shelves) --------------
+  locations_mutex_ = xSemaphoreCreateMutex();
+  locations_wake_ = xSemaphoreCreateBinary();
+  locations_format_ = DEFAULT_LOCATION_FORMAT;
+  locations_targets_.clear();
+  locations_saved_ = load_locations_nvs_(locations_format_, locations_targets_);
+  if (locations_mutex_ == nullptr || locations_wake_ == nullptr ||
+      xTaskCreatePinnedToCore(&BambuddyAPIComponent::locations_worker_trampoline_,
+                              "loc_sync", 9216, this, 1, nullptr, 1) != pdPASS) {
+    ESP_LOGW(TAG, "Locations sync task could not be started");
+  } else {
+    ESP_LOGI(TAG, "Locations config: %u stored target(s), format %s",
+             (unsigned) locations_targets_.size(), locations_format_.c_str());
   }
 
   // ---- Local load cell ----------------------------------------------------
@@ -2337,6 +2641,7 @@ bool BambuddyAPIComponent::configure_buddysearch_urls(const std::vector<std::str
     buddysearch_urls_ = cleaned;
   }
   save_buddysearch_urls_nvs(cleaned);
+  prune_locations_targets_(cleaned);
   if (cleaned.empty()) {
     ESP_LOGI(TAG, "BuddySearch forwarding disabled");
   } else {
@@ -2430,6 +2735,481 @@ void BambuddyAPIComponent::buddysearch_worker_loop_() {
       }
       if (!superseded) break;
     }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Central locations config (Location-Format + shelves) -> all BuddySearch
+// ---------------------------------------------------------------------------
+
+std::string BambuddyAPIComponent::get_location_format() {
+  if (locations_mutex_ == nullptr) return locations_format_;
+  xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+  std::string fmt = locations_format_;
+  xSemaphoreGive(locations_mutex_);
+  return fmt;
+}
+
+bool BambuddyAPIComponent::get_locations_config_saved() {
+  if (locations_mutex_ == nullptr) return locations_saved_;
+  xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+  const bool saved = locations_saved_;
+  xSemaphoreGive(locations_mutex_);
+  return saved;
+}
+
+std::vector<LocationTargetConfig> BambuddyAPIComponent::get_location_targets() {
+  const std::vector<std::string> urls = get_buddysearch_urls();
+  std::vector<LocationTargetConfig> stored;
+  if (locations_mutex_ != nullptr) {
+    xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+    stored = locations_targets_;
+    xSemaphoreGive(locations_mutex_);
+  } else {
+    stored = locations_targets_;
+  }
+  std::vector<LocationTargetConfig> out;
+  out.reserve(urls.size());
+  for (const auto &url : urls) {
+    LocationTargetConfig t;
+    bool found = false;
+    for (const auto &st : stored) {
+      if (st.url == url) {
+        t = st;
+        found = true;
+        break;
+      }
+    }
+    t.url = url;
+    if (found) {
+      t.loaded = true;
+      while (t.shelves.size() < 4) t.shelves.push_back(LocationShelfConfig{});
+      if (t.shelves.size() > 4) t.shelves.resize(4);
+      for (auto &sh : t.shelves) {
+        if (sh.pin < 0) sh.pin = 0;
+        if (sh.rows < 1) sh.rows = 4;
+        if (sh.cols < 1) sh.cols = 5;
+        if (sh.pixels_per_spool < 1) sh.pixels_per_spool = 2;
+      }
+    } else {
+      t.loaded = false;
+      t.allowed_pins.clear();
+      t.shelves = default_unloaded_shelves_();
+    }
+    out.push_back(std::move(t));
+  }
+  return out;
+}
+
+LocationsSyncStatus BambuddyAPIComponent::get_locations_sync_status() {
+  if (locations_mutex_ == nullptr) return locations_sync_;
+  xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+  LocationsSyncStatus st = locations_sync_;
+  xSemaphoreGive(locations_mutex_);
+  return st;
+}
+
+void BambuddyAPIComponent::persist_locations_nvs_locked_() {
+  const std::string json = serialize_locations_nvs_(locations_format_, locations_targets_);
+  if (json.size() > LOCATIONS_NVS_MAX_LEN) {
+    ESP_LOGW(TAG, "Locations config too large for NVS (%u bytes)", (unsigned) json.size());
+    return;
+  }
+  nvs_handle_t h;
+  if (nvs_open(NVS_NET_HOSTNAME_NS, NVS_READWRITE, &h) != ESP_OK) return;
+  if (nvs_set_str(h, NVS_LOCATIONS_CONFIG, json.c_str()) == ESP_OK) nvs_commit(h);
+  nvs_close(h);
+}
+
+void BambuddyAPIComponent::prune_locations_targets_(const std::vector<std::string> &urls) {
+  if (locations_mutex_ == nullptr) return;
+  xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+  bool changed = false;
+  for (auto it = locations_targets_.begin(); it != locations_targets_.end();) {
+    bool keep = false;
+    for (const auto &u : urls) {
+      if (u == it->url) {
+        keep = true;
+        break;
+      }
+    }
+    if (!keep) {
+      it = locations_targets_.erase(it);
+      changed = true;
+    } else {
+      ++it;
+    }
+  }
+  // The target list is part of the locations key; invalidate any in-flight
+  // pull/push that was started against the previous list.
+  locations_config_generation_++;
+  if (changed) persist_locations_nvs_locked_();
+  xSemaphoreGive(locations_mutex_);
+}
+
+bool BambuddyAPIComponent::configure_locations(const std::string &location_format,
+                                               const std::vector<LocationTargetConfig> &targets,
+                                               std::string &error) {
+  const std::string fmt = trim_copy_(location_format);
+  if (!valid_location_format_(fmt)) {
+    error = "Location-Format muss {shelf}, {row} und {col} je einmal enthalten (maximal 63 Zeichen).";
+    return false;
+  }
+  const std::vector<std::string> urls = get_buddysearch_urls();
+  if (urls.empty()) {
+    error = "Keine BuddySearch-Geraete konfiguriert.";
+    return false;
+  }
+  std::vector<LocationTargetConfig> stored;
+  if (locations_mutex_ != nullptr) {
+    xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+    stored = locations_targets_;
+    xSemaphoreGive(locations_mutex_);
+  } else {
+    stored = locations_targets_;
+  }
+  for (const auto &t : targets) {
+    bool known = false;
+    for (const auto &u : urls) {
+      if (u == t.url) {
+        known = true;
+        break;
+      }
+    }
+    if (!known) {
+      error = "Unbekanntes BuddySearch-Geraet: " + t.url;
+      return false;
+    }
+  }
+  std::vector<LocationTargetConfig> cleaned;
+  cleaned.reserve(urls.size());
+  std::vector<std::string> enabled_names;
+  for (const auto &url : urls) {
+    const LocationTargetConfig *provided = nullptr;
+    for (const auto &t : targets) {
+      if (t.url == url) {
+        provided = &t;
+        break;
+      }
+    }
+    const LocationTargetConfig *old = nullptr;
+    for (const auto &t : stored) {
+      if (t.url == url) {
+        old = &t;
+        break;
+      }
+    }
+    LocationTargetConfig next;
+    next.url = url;
+    next.allowed_pins = old ? old->allowed_pins : std::vector<int>{};
+    if (provided != nullptr) {
+      next.shelves = provided->shelves;
+    } else if (old != nullptr && old->shelves.size() == 4) {
+      next.shelves = old->shelves;
+    } else {
+      error = "Fuer " + url + " fehlt die Regal-Konfiguration.";
+      return false;
+    }
+    if (next.shelves.size() != 4) {
+      error = "Jedes BuddySearch-Geraet braucht genau 4 Regal-Eintraege.";
+      return false;
+    }
+    next.loaded = true;
+    int enabled_count = 0;
+    std::vector<int> used_pins;
+    for (size_t i = 0; i < next.shelves.size(); i++) {
+      LocationShelfConfig &sh = next.shelves[i];
+      sh.name = trim_copy_(sh.name);
+      const std::string where = "Regal " + std::to_string(i + 1) + " (" + url + "): ";
+      if (sh.name.size() > 31) {
+        error = where + "Name darf maximal 31 Zeichen lang sein.";
+        return false;
+      }
+      if (!location_pin_allowed_(sh.pin, next.allowed_pins)) {
+        error = where + "GPIO " + std::to_string(sh.pin) + " ist nicht erlaubt (erlaubt: " +
+                location_allowed_label_(next.allowed_pins) + ").";
+        return false;
+      }
+      if (sh.rows < 1 || sh.rows > 12 || sh.cols < 1 || sh.cols > 12 || sh.pixels_per_spool < 1 ||
+          sh.pixels_per_spool > 8) {
+        error = where + "ungueltiges Raster (1-12 Reihen/Spalten, 1-8 Pixel pro Spule).";
+        return false;
+      }
+      if ((long) sh.rows * sh.cols * sh.pixels_per_spool > 300) {
+        error = where + "zu viele LEDs (maximal 300).";
+        return false;
+      }
+      if (!sh.enabled) continue;
+      if (sh.name.empty()) {
+        error = where + "Bitte einen Regalnamen eintragen.";
+        return false;
+      }
+      const std::string key = lower_ascii_(sh.name);
+      bool dup = false;
+      for (const auto &n : enabled_names) {
+        if (n == key) {
+          dup = true;
+          break;
+        }
+      }
+      if (dup) {
+        error = "Regalname \"" + sh.name + "\" wird doppelt verwendet.";
+        return false;
+      }
+      if (pin_in_list_(sh.pin, used_pins)) {
+        error = where + "GPIO " + std::to_string(sh.pin) + " wird von mehreren Regalen verwendet.";
+        return false;
+      }
+      enabled_names.push_back(key);
+      used_pins.push_back(sh.pin);
+      enabled_count++;
+    }
+    if (enabled_count == 0) {
+      error = "Mindestens ein Regal muss bei " + url + " aktiviert sein.";
+      return false;
+    }
+    cleaned.push_back(std::move(next));
+  }
+  const std::string json = serialize_locations_nvs_(fmt, cleaned);
+  if (json.size() > LOCATIONS_NVS_MAX_LEN) {
+    error = "Die Locations-Konfiguration ist zu gross fuer den Geraetespeicher.";
+    return false;
+  }
+  if (locations_mutex_ != nullptr) {
+    xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+    locations_format_ = fmt;
+    locations_targets_ = cleaned;
+    locations_saved_ = true;
+    locations_config_generation_++;
+    locations_pull_pending_ = false;
+    locations_pull_include_format_ = false;
+    locations_push_pending_ = true;
+    persist_locations_nvs_locked_();
+    xSemaphoreGive(locations_mutex_);
+  } else {
+    locations_format_ = fmt;
+    locations_targets_ = cleaned;
+    locations_saved_ = true;
+    locations_config_generation_++;
+    locations_pull_pending_ = false;
+    locations_pull_include_format_ = false;
+    locations_push_pending_ = true;
+    persist_locations_nvs_locked_();
+  }
+  if (locations_wake_ != nullptr) xSemaphoreGive(locations_wake_);
+  ESP_LOGI(TAG, "Locations config saved (%u device(s)), push queued", (unsigned) cleaned.size());
+  return true;
+}
+
+void BambuddyAPIComponent::request_locations_pull(bool include_format) {
+  if (locations_mutex_ == nullptr || locations_wake_ == nullptr) return;
+  xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+  locations_pull_pending_ = true;
+  locations_pull_include_format_ = include_format;
+  xSemaphoreGive(locations_mutex_);
+  xSemaphoreGive(locations_wake_);
+}
+
+void BambuddyAPIComponent::locations_worker_trampoline_(void *arg) {
+  static_cast<BambuddyAPIComponent *>(arg)->locations_worker_loop_();
+}
+
+void BambuddyAPIComponent::locations_worker_loop_() {
+  for (;;) {
+    if (xSemaphoreTake(locations_wake_, portMAX_DELAY) != pdTRUE) continue;
+    for (;;) {
+      bool do_push = false, do_pull = false, include_format = false;
+      xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+      if (locations_push_pending_) {
+        locations_push_pending_ = false;
+        do_push = true;
+      } else if (locations_pull_pending_) {
+        locations_pull_pending_ = false;
+        do_pull = true;
+        include_format = locations_pull_include_format_;
+        locations_pull_include_format_ = false;
+      } else {
+        xSemaphoreGive(locations_mutex_);
+        break;
+      }
+      xSemaphoreGive(locations_mutex_);
+      if (do_push) run_locations_push_();
+      else if (do_pull) run_locations_pull_(include_format);
+    }
+  }
+}
+
+void BambuddyAPIComponent::run_locations_pull_(bool include_format) {
+  const std::vector<std::string> urls = get_buddysearch_urls();
+  uint32_t gen = 0;
+  if (locations_mutex_ != nullptr) {
+    xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+    gen = locations_config_generation_;
+    locations_sync_ = LocationsSyncStatus{};
+    locations_sync_.running = true;
+    locations_sync_.mode = "pull";
+    locations_sync_.total = (int) urls.size();
+    xSemaphoreGive(locations_mutex_);
+  } else {
+    gen = locations_config_generation_;
+    locations_sync_ = LocationsSyncStatus{};
+    locations_sync_.running = true;
+    locations_sync_.mode = "pull";
+    locations_sync_.total = (int) urls.size();
+  }
+  std::vector<LocationTargetConfig> pulled;
+  std::string pulled_format;
+  bool have_format = false;
+  int done = 0;
+  for (const auto &url : urls) {
+    std::string endpoint = url;
+    while (!endpoint.empty() && endpoint.back() == '/') endpoint.pop_back();
+    endpoint += "/api/config";
+    std::string resp, err;
+    LocationTargetConfig target;
+    std::string dev_format;
+    bool ok = false;
+    if (http_locations_request_(HTTP_METHOD_GET, endpoint, "", resp, err)) {
+      if (parse_device_config_json_(url, resp, target, dev_format, err)) {
+        if (!have_format && valid_location_format_(dev_format)) {
+          pulled_format = dev_format;
+          have_format = true;
+        }
+        pulled.push_back(std::move(target));
+        ok = true;
+      }
+    }
+    if (!ok) {
+      if (err.empty()) err = "Unbekannter Fehler";
+      ESP_LOGW(TAG, "BuddySearch config pull %s failed: %s", url.c_str(), err.c_str());
+    } else {
+      ESP_LOGI(TAG, "BuddySearch config pulled from %s", url.c_str());
+    }
+    done++;
+    if (locations_mutex_ != nullptr) {
+      xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+      LocationSyncResult r;
+      r.url = url;
+      r.ok = ok;
+      r.message = ok ? std::string() : err;
+      locations_sync_.results.push_back(std::move(r));
+      locations_sync_.done = done;
+      xSemaphoreGive(locations_mutex_);
+    }
+  }
+  if (locations_mutex_ != nullptr) {
+    xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+    if (gen == locations_config_generation_) {
+      std::vector<LocationTargetConfig> merged;
+      merged.reserve(urls.size());
+      bool applied = false;
+      for (const auto &url : urls) {
+        const LocationTargetConfig *fresh = nullptr;
+        for (const auto &t : pulled) {
+          if (t.url == url) {
+            fresh = &t;
+            break;
+          }
+        }
+        const LocationTargetConfig *old = nullptr;
+        for (const auto &t : locations_targets_) {
+          if (t.url == url) {
+            old = &t;
+            break;
+          }
+        }
+        if (fresh != nullptr) {
+          merged.push_back(*fresh);
+          applied = true;
+        } else if (old != nullptr) {
+          merged.push_back(*old);
+        }
+      }
+      if (applied) {
+        locations_targets_ = std::move(merged);
+        if (include_format && have_format) locations_format_ = pulled_format;
+        locations_saved_ = true;
+        persist_locations_nvs_locked_();
+        ESP_LOGI(TAG, "Locations config updated from %u BuddySearch device(s)", (unsigned) pulled.size());
+      }
+    } else {
+      ESP_LOGW(TAG, "Discarding stale BuddySearch config pull results");
+    }
+    locations_sync_.running = false;
+    locations_sync_.mode = "pull";
+    xSemaphoreGive(locations_mutex_);
+  }
+}
+
+void BambuddyAPIComponent::run_locations_push_() {
+  const std::vector<std::string> urls = get_buddysearch_urls();
+  std::string fmt;
+  std::vector<LocationTargetConfig> cfg;
+  if (locations_mutex_ != nullptr) {
+    xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+    fmt = locations_format_;
+    cfg = locations_targets_;
+    locations_sync_ = LocationsSyncStatus{};
+    locations_sync_.running = true;
+    locations_sync_.mode = "push";
+    locations_sync_.total = (int) urls.size();
+    xSemaphoreGive(locations_mutex_);
+  } else {
+    fmt = locations_format_;
+    cfg = locations_targets_;
+    locations_sync_ = LocationsSyncStatus{};
+    locations_sync_.running = true;
+    locations_sync_.mode = "push";
+    locations_sync_.total = (int) urls.size();
+  }
+  const std::string fmt_body = make_bambuddy_put_body_(fmt);
+  int done = 0;
+  for (const auto &url : urls) {
+    const LocationTargetConfig *target = nullptr;
+    for (const auto &t : cfg) {
+      if (t.url == url) {
+        target = &t;
+        break;
+      }
+    }
+    std::string base = url;
+    while (!base.empty() && base.back() == '/') base.pop_back();
+    bool ok = false;
+    std::string msg;
+    if (target == nullptr || target->shelves.size() != 4) {
+      msg = "Keine Regal-Konfiguration fuer dieses Geraet gespeichert.";
+    } else {
+      std::string resp, err;
+      if (!http_locations_request_(HTTP_METHOD_PUT, base + "/api/config/bambuddy", fmt_body, resp, err)) {
+        msg = "Location-Format: " + err;
+      } else {
+        const std::string led_body = make_led_put_body_(target->shelves);
+        if (!http_locations_request_(HTTP_METHOD_PUT, base + "/api/config/led", led_body, resp, err)) {
+          msg = "Regale: " + err;
+        } else {
+          ok = true;
+        }
+      }
+    }
+    if (ok) ESP_LOGI(TAG, "Locations config pushed to %s", url.c_str());
+    else ESP_LOGW(TAG, "Locations config push %s failed: %s", url.c_str(), msg.c_str());
+    done++;
+    if (locations_mutex_ != nullptr) {
+      xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+      LocationSyncResult r;
+      r.url = url;
+      r.ok = ok;
+      r.message = msg;
+      locations_sync_.results.push_back(std::move(r));
+      locations_sync_.done = done;
+      xSemaphoreGive(locations_mutex_);
+    }
+  }
+  if (locations_mutex_ != nullptr) {
+    xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+    locations_sync_.running = false;
+    locations_sync_.mode = "push";
+    xSemaphoreGive(locations_mutex_);
   }
 }
 

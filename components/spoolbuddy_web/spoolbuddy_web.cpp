@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "ArduinoJson.h"
+
 #include <esp_chip_info.h>
 #include <esp_crt_bundle.h>
 #include <esp_heap_caps.h>
@@ -406,6 +408,65 @@ static std::string arr(const std::vector<std::string> &items) {
   }
   o += ']';
   return o;
+}
+
+static std::string location_shelf_json(const bambuddy_api::LocationShelfConfig &sh) {
+  Obj o;
+  o.str("name", sh.name);
+  o.num("pin", sh.pin);
+  o.boolean("enabled", sh.enabled);
+  o.num("rows", sh.rows);
+  o.num("cols", sh.cols);
+  o.num("pixelsPerSpool", sh.pixels_per_spool);
+  return o.done();
+}
+
+static std::string locations_target_json(const bambuddy_api::LocationTargetConfig &t) {
+  Obj o;
+  o.str("url", t.url);
+  o.boolean("loaded", t.loaded);
+  std::vector<std::string> pins;
+  pins.reserve(t.allowed_pins.size());
+  for (int p : t.allowed_pins) pins.push_back(std::to_string(p));
+  o.raw("allowedPins", arr(pins));
+  std::vector<std::string> shelves;
+  shelves.reserve(t.shelves.size());
+  for (const auto &sh : t.shelves) shelves.push_back(location_shelf_json(sh));
+  o.raw("shelves", arr(shelves));
+  return o.done();
+}
+
+static std::string locations_config_json(bambuddy_api::BambuddyAPIComponent *api) {
+  Obj o;
+  o.str("locationFormat", api != nullptr ? api->get_location_format() : std::string());
+  o.boolean("saved", api != nullptr && api->get_locations_config_saved());
+  std::vector<std::string> targets;
+  if (api != nullptr) {
+    for (const auto &t : api->get_location_targets()) targets.push_back(locations_target_json(t));
+  }
+  o.raw("targets", arr(targets));
+  return o.done();
+}
+
+static std::string locations_sync_json(bambuddy_api::BambuddyAPIComponent *api) {
+  const bambuddy_api::LocationsSyncStatus st =
+      api != nullptr ? api->get_locations_sync_status() : bambuddy_api::LocationsSyncStatus{};
+  Obj o;
+  o.boolean("running", st.running);
+  o.str("mode", st.mode);
+  o.num("done", st.done);
+  o.num("total", st.total);
+  std::vector<std::string> results;
+  results.reserve(st.results.size());
+  for (const auto &r : st.results) {
+    Obj ro;
+    ro.str("url", r.url);
+    ro.boolean("ok", r.ok);
+    ro.str("message", r.message);
+    results.push_back(ro.done());
+  }
+  o.raw("results", arr(results));
+  return o.done();
 }
 
 static const char *backend_state_name(bambuddy_api::BackendState s) {
@@ -1758,6 +1819,8 @@ void SpoolBuddyWeb::build_status_json_(std::string &out) {
   }
   root.raw("buddysearch_urls", arr(buddy_urls_json));
   root.str("buddysearch_url", buddy_urls.empty() ? std::string() : buddy_urls.front());
+  root.raw("locations_config", locations_config_json(this->api_));
+  root.raw("locations_sync", locations_sync_json(this->api_));
   root.str("timezone", this->timezone_name_);
   root.raw("printer", printer.done());
   root.raw("ams_units", arr(units));
@@ -2081,6 +2144,66 @@ bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &b
       return false;
     }
     this->api_->forward_search_to_buddysearch(query, ids);
+    return true;
+  }
+  if (path == "/api/actions/locations-config") {
+    JsonDocument doc;
+    DeserializationError jerr = deserializeJson(doc, body.c_str());
+    if (jerr || !doc.is<JsonObject>()) {
+      error = "Ungueltiger Konfigurations-JSON.";
+      return false;
+    }
+    JsonObject root = doc.as<JsonObject>();
+    if (!root["targets"].is<JsonArray>()) {
+      error = "targets muss eine Liste sein.";
+      return false;
+    }
+    const std::string fmt = root["locationFormat"] | "";
+    std::vector<bambuddy_api::LocationTargetConfig> targets;
+    for (JsonVariant tv : root["targets"].as<JsonArray>()) {
+      JsonObject t = tv.as<JsonObject>();
+      if (t.isNull()) {
+        error = "Ungueltiger Target-Eintrag.";
+        return false;
+      }
+      bambuddy_api::LocationTargetConfig tc;
+      tc.url = t["url"] | "";
+      if (tc.url.empty()) {
+        error = "Target-URL fehlt.";
+        return false;
+      }
+      if (!t["shelves"].is<JsonArray>()) {
+        error = "shelves muss eine Liste sein.";
+        return false;
+      }
+      for (JsonVariant sv : t["shelves"].as<JsonArray>()) {
+        JsonObject s = sv.as<JsonObject>();
+        if (s.isNull()) {
+          error = "Ungueltiger Regal-Eintrag.";
+          return false;
+        }
+        bambuddy_api::LocationShelfConfig sh;
+        sh.name = s["name"] | "";
+        sh.pin = s["pin"] | -1;
+        sh.enabled = s["enabled"] | false;
+        sh.rows = s["rows"] | -1;
+        sh.cols = s["cols"] | -1;
+        sh.pixels_per_spool = s["pixelsPerSpool"] | -1;
+        tc.shelves.push_back(std::move(sh));
+      }
+      targets.push_back(std::move(tc));
+    }
+    std::string msg;
+    if (!this->api_->configure_locations(fmt, targets, msg)) {
+      error = msg.empty() ? "Locations-Konfiguration ungueltig." : msg;
+      return false;
+    }
+    return true;
+  }
+  if (path == "/api/actions/locations-pull") {
+    bool include_format = false;
+    json_get_bool(body, "includeFormat", include_format);
+    this->api_->request_locations_pull(include_format);
     return true;
   }
   if (path == "/api/actions/timezone") {

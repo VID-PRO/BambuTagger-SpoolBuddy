@@ -203,6 +203,42 @@ export interface RecentSpool {
   color_hex: string;
 }
 
+export interface LocationShelfConfig {
+  name: string;
+  pin: number;
+  enabled: boolean;
+  rows: number;
+  cols: number;
+  pixelsPerSpool: number;
+}
+
+export interface LocationTargetConfig {
+  url: string;
+  loaded: boolean;
+  allowedPins: number[];
+  shelves: LocationShelfConfig[];
+}
+
+export interface LocationsConfig {
+  locationFormat: string;
+  saved: boolean;
+  targets: LocationTargetConfig[];
+}
+
+export interface LocationSyncResult {
+  url: string;
+  ok: boolean;
+  message: string;
+}
+
+export interface LocationsSyncStatus {
+  running: boolean;
+  mode: '' | 'pull' | 'push';
+  done: number;
+  total: number;
+  results: LocationSyncResult[];
+}
+
 export interface StatusResponse {
   meta: DeviceMeta;
   backend_state: 'disconnected' | 'connecting' | 'registered' | 'error';
@@ -240,6 +276,8 @@ export interface StatusResponse {
   buddysearch_url: string;
   buddysearch_urls: string[];
   timezone: string;
+  locations_config: LocationsConfig;
+  locations_sync: LocationsSyncStatus;
   printer: PrinterTelemetry;
   ams_units: AmsUnit[];
   storage_locations: StorageLocation[];

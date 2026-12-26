@@ -103,6 +103,26 @@ search is broadcast to every configured device; the list may also be left
 empty to disable forwarding. No extra wiring is needed beyond all devices
 sharing the same network.
 
+### Central location & shelf config
+
+The SpoolBuddy web UI page **Lagerorte** (`#/locations`) manages the
+Location-Format and the shelf configuration (4 slots per BuddySearch device:
+name, LED GPIO, enabled, rows, cols, pixels per spool) once for all configured
+BuddySearch devices:
+
+- **Von Geräten laden** pulls the current configuration (`GET /api/config`,
+  including the device's `allowedPins`) from every BuddySearch host; on first
+  open this happens automatically for targets without a stored configuration.
+- **Speichern & an alle Geräte verteilen** stores the configuration in NVS
+  (namespace `spoolbuddy`, key `loc_cfg`) and pushes it asynchronously to every
+  target: `PUT <host>/api/config/bambuddy` with `locationFormat` and
+  `PUT <host>/api/config/led` with the 4 shelves. LED appearance (brightness,
+  highlight colour, pulse, spool colour) stays per device. Shelf names must be
+  unique across all devices; each device keeps its own 4-shelf limit.
+- Sync progress and per-device errors are included in `/api/status`
+  (`locations_config`, `locations_sync`); actions are
+  `/api/actions/locations-config` and `/api/actions/locations-pull`.
+
 ---
 
 ## Pick your console
@@ -181,6 +201,7 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 | **Übersicht** | Backend/printer/NFC/scale health, live weight with tare & calibration, current NFC tag/spool with link/create/write/unlink actions, plate-clear & archive prompts |
 | **Drucker** | Selected printer telemetry, AMS units/trays with assign/remove spool, smart plug toggles |
 | **Inventar** | Active spools with remaining filament, tag write / weigh / untag / archive, new-spool form, storage locations with tag linking; searches are forwarded to BuddySearch |
+| **Lagerorte** | Central Location-Format and shelf configuration (name, GPIO, raster) for all BuddySearch devices (up to 8); load from devices and distribute to every device |
 | **Netzwerk** | WiFi status and credentials, hotspot/captive-portal info |
 | **System** | Device/firmware info, memory, active tag-write status, Bambuddy and BuddySearch hostname settings, GitHub-release & local OTA update (status and progress shown on the console display), reboot |
 

@@ -696,6 +696,38 @@ struct DisplayState {
   int power_plug_id{0};
 };
 
+// Central location format + shelf configuration managed in SpoolBuddy and
+// pushed to all configured BuddySearch devices (up to 8 devices x 4 shelves).
+struct LocationShelfConfig {
+  std::string name;
+  int pin = 0;
+  bool enabled = false;
+  int rows = 4;
+  int cols = 5;
+  int pixels_per_spool = 2;
+};
+
+struct LocationTargetConfig {
+  std::string url;                            // normalized http://host
+  std::vector<LocationShelfConfig> shelves;   // always 4 entries
+  std::vector<int> allowed_pins;              // learned from the device (pull); empty = unknown
+  bool loaded = false;                        // false: nothing stored for this target yet
+};
+
+struct LocationSyncResult {
+  std::string url;
+  bool ok = false;
+  std::string message;
+};
+
+struct LocationsSyncStatus {
+  bool running = false;
+  std::string mode;                           // "pull" | "push" | ""
+  int done = 0;
+  int total = 0;
+  std::vector<LocationSyncResult> results;
+};
+
 /**
  * BambuddyAPIComponent
  *
@@ -837,6 +869,16 @@ class BambuddyAPIComponent : public Component
   void forward_search_to_buddysearch(const std::string &query, const std::vector<int> &ids);
   std::vector<std::string> get_buddysearch_urls();
   bool configure_buddysearch_urls(const std::vector<std::string> &urls, std::string &error);
+  // Central location settings (Location-Format + shelf config), stored in
+  // NVS and distributed to all BuddySearch targets asynchronously.
+  std::string get_location_format();
+  bool get_locations_config_saved();
+  std::vector<LocationTargetConfig> get_location_targets();
+  LocationsSyncStatus get_locations_sync_status();
+  bool configure_locations(const std::string &location_format,
+                           const std::vector<LocationTargetConfig> &targets,
+                           std::string &error);
+  void request_locations_pull(bool include_format);
   // Display Settings > WiFi: scan nearby access points (runs on the HTTP task
   // so the LVGL main loop stays responsive).
   void request_wifi_scan();
@@ -1803,6 +1845,22 @@ class BambuddyAPIComponent : public Component
   static void buddysearch_worker_trampoline_(void *arg);
   void buddysearch_worker_loop_();
   void post_to_buddysearch_(const std::string &url, const std::string &payload);
+  SemaphoreHandle_t locations_mutex_{nullptr};
+  SemaphoreHandle_t locations_wake_{nullptr};
+  std::string locations_format_{"{shelf} Row {row} Col {col}"};
+  std::vector<LocationTargetConfig> locations_targets_;
+  bool locations_saved_{false};
+  bool locations_push_pending_{false};
+  bool locations_pull_pending_{false};
+  bool locations_pull_include_format_{false};
+  uint32_t locations_config_generation_{0};
+  LocationsSyncStatus locations_sync_;
+  static void locations_worker_trampoline_(void *arg);
+  void locations_worker_loop_();
+  void run_locations_pull_(bool include_format);
+  void run_locations_push_();
+  void persist_locations_nvs_locked_();
+  void prune_locations_targets_(const std::vector<std::string> &urls);
   uint32_t heartbeat_interval_ms_{10000};
   uint32_t scale_report_interval_ms_{1000};
   // Which inventory Bambuddy uses: false = its local DB, true = Spoolman. The two

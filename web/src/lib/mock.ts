@@ -8,10 +8,27 @@ import type {
   InventoryResponse,
   InventorySpool,
   JsonObject,
+  LocationShelfConfig,
+  LocationsSyncStatus,
+  LocationTargetConfig,
   PrinterInfo,
   StatusResponse,
   TagFilamentInfo,
 } from './types';
+
+const DEFAULT_LOCATION_PINS = [10, 11, 12, 13, 14, 17, 18];
+const DEFAULT_SHELF_PINS = [10, 11, 12, 13];
+
+function defaultLocationShelves(): LocationShelfConfig[] {
+  return DEFAULT_SHELF_PINS.map((pin) => ({
+    name: '',
+    pin,
+    enabled: false,
+    rows: 4,
+    cols: 5,
+    pixelsPerSpool: 2,
+  }));
+}
 
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
@@ -141,6 +158,10 @@ export class MockBackend implements Backend {
   private selectedPrinterId = 'p1';
   private backendUrl = 'http://192.168.1.100:8000';
   private buddysearchUrls = ['http://bambutagger-buddysearch.local'];
+  private locationsFormat = '{shelf} Row {row} Col {col}';
+  private locationsSaved = false;
+  private locationTargets: LocationTargetConfig[] = [];
+  private locationsSync: LocationsSyncStatus = { running: false, mode: '', done: 0, total: 0, results: [] };
   private hostname = 'bambutagger-spoolbuddy';
   private apiKeySet = true;
   private printer = {
@@ -299,6 +320,25 @@ export class MockBackend implements Backend {
       buddysearch_url: this.buddysearchUrls[0] ?? '',
       buddysearch_urls: [...this.buddysearchUrls],
       timezone: 'Europe/Berlin',
+      locations_config: {
+        locationFormat: this.locationsFormat,
+        saved: this.locationsSaved,
+        targets: this.buddysearchUrls.map((url) => {
+          const existing = this.locationTargets.find((t) => t.url === url);
+          if (existing) {
+            return {
+              ...existing,
+              allowedPins: [...existing.allowedPins],
+              shelves: existing.shelves.map((s) => ({ ...s })),
+            };
+          }
+          return { url, loaded: false, allowedPins: [], shelves: defaultLocationShelves() };
+        }),
+      },
+      locations_sync: {
+        ...this.locationsSync,
+        results: this.locationsSync.results.map((r) => ({ ...r })),
+      },
       printer: { ...this.printer },
       ams_units: this.amsUnits.map((u) => ({ ...u, trays: u.trays.map((t) => ({ ...t })) })),
       storage_locations: this.locations.map((l) => ({ ...l })),
@@ -576,6 +616,74 @@ export class MockBackend implements Backend {
       }
       case '/api/actions/buddysearch-search':
         break;
+      case '/api/actions/locations-pull': {
+        const includeFormat = Boolean(payload.includeFormat);
+        this.locationTargets = this.buddysearchUrls.map((url, idx) => {
+          const existing = this.locationTargets.find((t) => t.url === url);
+          if (existing) return existing;
+          const shelves = defaultLocationShelves();
+          shelves[0] = {
+            ...shelves[0],
+            name: `Billy-${String(idx * 4 + 1).padStart(2, '0')}`,
+            enabled: true,
+          };
+          return { url, loaded: true, allowedPins: [...DEFAULT_LOCATION_PINS], shelves };
+        });
+        if (includeFormat && !this.locationsSaved) {
+          this.locationsFormat = '{shelf} Row {row} Col {col}';
+        }
+        this.locationsSaved = true;
+        this.locationsSync = {
+          running: false,
+          mode: 'pull',
+          done: this.buddysearchUrls.length,
+          total: this.buddysearchUrls.length,
+          results: this.buddysearchUrls.map((url) => ({ url, ok: true, message: '' })),
+        };
+        this.statusMessage = 'Konfiguration von BuddySearch geladen';
+        break;
+      }
+      case '/api/actions/locations-config': {
+        this.locationsFormat = String(payload.locationFormat ?? '').trim() || this.locationsFormat;
+        const rawTargets = Array.isArray(payload.targets) ? payload.targets : [];
+        const cleaned: LocationTargetConfig[] = [];
+        for (const raw of rawTargets) {
+          if (!raw || typeof raw !== 'object') continue;
+          const t = raw as Record<string, unknown>;
+          const url = String(t.url ?? '');
+          if (!url) continue;
+          const existing = this.locationTargets.find((x) => x.url === url);
+          const rawShelves = Array.isArray(t.shelves) ? t.shelves : [];
+          const shelves: LocationShelfConfig[] = rawShelves.slice(0, 4).map((rs) => {
+            const s = (rs && typeof rs === 'object' ? rs : {}) as Record<string, unknown>;
+            return {
+              name: String(s.name ?? ''),
+              pin: Number(s.pin ?? 0),
+              enabled: Boolean(s.enabled),
+              rows: Number(s.rows ?? 4),
+              cols: Number(s.cols ?? 5),
+              pixelsPerSpool: Number(s.pixelsPerSpool ?? 2),
+            };
+          });
+          cleaned.push({
+            url,
+            loaded: true,
+            allowedPins: existing ? [...existing.allowedPins] : [...DEFAULT_LOCATION_PINS],
+            shelves,
+          });
+        }
+        this.locationTargets = cleaned;
+        this.locationsSaved = true;
+        this.locationsSync = {
+          running: false,
+          mode: 'push',
+          done: this.buddysearchUrls.length,
+          total: this.buddysearchUrls.length,
+          results: this.buddysearchUrls.map((url) => ({ url, ok: true, message: '' })),
+        };
+        this.statusMessage = 'Lagerort- und Regal-Konfiguration verteilt';
+        break;
+      }
       case '/api/actions/timezone':
         break;
       case '/api/actions/hostname': {

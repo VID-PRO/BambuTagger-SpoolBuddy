@@ -904,6 +904,35 @@ bool BambuddyAPIComponent::configure_buddysearch_urls(const std::vector<std::str
   error = "Not available on host";
   return false;
 }
+std::string BambuddyAPIComponent::get_location_format() {
+  return "{shelf} Row {row} Col {col}";
+}
+bool BambuddyAPIComponent::get_locations_config_saved() { return false; }
+std::vector<LocationTargetConfig> BambuddyAPIComponent::get_location_targets() {
+  std::vector<LocationTargetConfig> out;
+  for (const auto &url : get_buddysearch_urls()) {
+    LocationTargetConfig t;
+    t.url = url;
+    t.loaded = false;
+    static const int pins[4] = {10, 11, 12, 13};
+    for (int i = 0; i < 4; i++) {
+      LocationShelfConfig sh;
+      sh.pin = pins[i];
+      sh.enabled = false;
+      t.shelves.push_back(sh);
+    }
+    out.push_back(std::move(t));
+  }
+  return out;
+}
+LocationsSyncStatus BambuddyAPIComponent::get_locations_sync_status() { return {}; }
+bool BambuddyAPIComponent::configure_locations(const std::string &,
+                                               const std::vector<LocationTargetConfig> &,
+                                               std::string &error) {
+  error = "Not available on host";
+  return false;
+}
+void BambuddyAPIComponent::request_locations_pull(bool) {}
 
 }  // namespace bambuddy_api
 }  // namespace esphome
