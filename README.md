@@ -64,6 +64,38 @@ built into the console or provided by a separate **Scale** device:
 Bambuddy and your Bambu Lab printer are separate, existing projects this
 firmware talks to over the network — you'll need a
 [Bambuddy](https://github.com/maziggy/bambuddy) instance running first.
+SpoolBuddy registers with Bambuddy using its runtime network hostname (from
+**Settings → WiFi** / NVS, e.g. `bambutagger-spoolbuddy`); the YAML option
+`bambuddy_api.hostname` is only a fallback.
+
+---
+
+## BambuTagger-BuddySearch integration
+
+SpoolBuddy can work together with a
+**[BambuTagger-BuddySearch](https://github.com/VID-PRO/BambuTagger-BuddySearch)**
+device (touch display or headless ESP32-S3-N16R8 build) on the same LAN to
+locate spools in the cabinet:
+
+- Type a search or pick a filter in the **Inventory** page (web UI, or the
+  Inventory tab on the full touch console). SpoolBuddy forwards the matching
+  Bambuddy spool IDs to BuddySearch.
+- BuddySearch marks exactly those spools on the shelf: placed spools light up
+  on the matching WS2812B LEDs and the search is shown on its display. Spools
+  without a shelf location are simply ignored by the LEDs.
+- Clearing the search/filter (or showing the unfiltered inventory) sends an
+  empty result list and removes the highlight in BuddySearch again.
+- Forwarding runs on a small worker task with coalescing, so typing in the
+  search field never blocks the SpoolBuddy UI. The HTTP call is
+  `POST <buddysearch-url>/api/search` with body
+  `{"query":"…","ids":[…]}`, cleared with
+  `{"query":"","ids":[]}`.
+
+Configuration: open the SpoolBuddy web UI → **System → BuddySearch** and set
+the BuddySearch base URL, for example `http://192.168.1.125` or the default
+`http://bambutagger-buddysearch.local` (mDNS). The URL is stored in NVS
+(namespace `spoolbuddy`, key `buddysearch_url`) and survives OTA updates. No
+extra wiring is needed beyond both devices sharing the same network.
 
 ---
 
@@ -142,9 +174,9 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 | --- | --- |
 | **Übersicht** | Backend/printer/NFC/scale health, live weight with tare & calibration, current NFC tag/spool with link/create/write/unlink actions, plate-clear & archive prompts |
 | **Drucker** | Selected printer telemetry, AMS units/trays with assign/remove spool, smart plug toggles |
-| **Inventar** | Active spools with remaining filament, tag write / weigh / untag / archive, new-spool form, storage locations with tag linking |
+| **Inventar** | Active spools with remaining filament, tag write / weigh / untag / archive, new-spool form, storage locations with tag linking; searches are forwarded to BuddySearch |
 | **Netzwerk** | WiFi status and credentials, hotspot/captive-portal info |
-| **System** | Device/firmware info, memory, active tag-write status, GitHub-release & local OTA update (status and progress shown on the console display), reboot |
+| **System** | Device/firmware info, memory, active tag-write status, Bambuddy and BuddySearch URL settings, GitHub-release & local OTA update (status and progress shown on the console display), reboot |
 
 The UI sources live in `web/` (React + Vite) and are embedded as gzip-compressed
 assets by `scripts/embed_web_spoolbuddy.py` into
