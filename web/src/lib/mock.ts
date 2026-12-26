@@ -8,6 +8,7 @@ import type {
   InventoryResponse,
   InventorySpool,
   JsonObject,
+  LocationLedConfig,
   LocationShelfConfig,
   LocationsSyncStatus,
   LocationTargetConfig,
@@ -159,6 +160,7 @@ export class MockBackend implements Backend {
   private backendUrl = 'http://192.168.1.100:8000';
   private buddysearchUrls = ['http://bambutagger-buddysearch.local'];
   private locationsFormat = '{shelf} Row {row} Col {col}';
+  private locationLed: LocationLedConfig = { brightness: 75, highlightColor: '#00E676', pulse: true, spoolColor: false };
   private locationsSaved = false;
   private locationTargets: LocationTargetConfig[] = [];
   private locationsSync: LocationsSyncStatus = { running: false, mode: '', done: 0, total: 0, results: [] };
@@ -322,6 +324,7 @@ export class MockBackend implements Backend {
       timezone: 'Europe/Berlin',
       locations_config: {
         locationFormat: this.locationsFormat,
+        led: { ...this.locationLed },
         saved: this.locationsSaved,
         targets: this.buddysearchUrls.map((url) => {
           const existing = this.locationTargets.find((t) => t.url === url);
@@ -617,7 +620,7 @@ export class MockBackend implements Backend {
       case '/api/actions/buddysearch-search':
         break;
       case '/api/actions/locations-pull': {
-        const includeFormat = Boolean(payload.includeFormat);
+        const includeShared = Boolean(payload.includeShared ?? payload.includeFormat);
         this.locationTargets = this.buddysearchUrls.map((url, idx) => {
           const existing = this.locationTargets.find((t) => t.url === url);
           if (existing) return existing;
@@ -629,8 +632,9 @@ export class MockBackend implements Backend {
           };
           return { url, loaded: true, allowedPins: [...DEFAULT_LOCATION_PINS], shelves };
         });
-        if (includeFormat && !this.locationsSaved) {
+        if (includeShared && !this.locationsSaved) {
           this.locationsFormat = '{shelf} Row {row} Col {col}';
+          this.locationLed = { brightness: 75, highlightColor: '#00E676', pulse: true, spoolColor: false };
         }
         this.locationsSaved = true;
         this.locationsSync = {
@@ -645,6 +649,13 @@ export class MockBackend implements Backend {
       }
       case '/api/actions/locations-config': {
         this.locationsFormat = String(payload.locationFormat ?? '').trim() || this.locationsFormat;
+        const rawLed = payload.led && typeof payload.led === 'object' ? (payload.led as Record<string, unknown>) : {};
+        this.locationLed = {
+          brightness: Number(rawLed.brightness ?? this.locationLed.brightness),
+          highlightColor: String(rawLed.highlightColor ?? this.locationLed.highlightColor).trim().toUpperCase(),
+          pulse: typeof rawLed.pulse === 'boolean' ? rawLed.pulse : this.locationLed.pulse,
+          spoolColor: typeof rawLed.spoolColor === 'boolean' ? rawLed.spoolColor : this.locationLed.spoolColor,
+        };
         const rawTargets = Array.isArray(payload.targets) ? payload.targets : [];
         const cleaned: LocationTargetConfig[] = [];
         for (const raw of rawTargets) {

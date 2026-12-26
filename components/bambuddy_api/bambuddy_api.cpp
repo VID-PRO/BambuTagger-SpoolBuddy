@@ -302,6 +302,25 @@ static bool valid_location_format_(const std::string &fmt) {
   return shelf == 1 && row == 1 && col == 1;
 }
 
+static bool normalize_hex_color_(const std::string &raw, std::string &out) {
+  const std::string s = trim_copy_(raw);
+  if (s.size() != 7 || s[0] != '#') return false;
+  out = "#";
+  for (size_t i = 1; i < 7; i++) {
+    char c = s[i];
+    if (c >= '0' && c <= '9') {
+      out += c;
+    } else if (c >= 'a' && c <= 'f') {
+      out += (char) (c - 'a' + 'A');
+    } else if (c >= 'A' && c <= 'F') {
+      out += c;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
 static bool pin_in_list_(int pin, const std::vector<int> &pins) {
   for (int p : pins) {
     if (p == pin) return true;
@@ -349,9 +368,15 @@ static std::vector<LocationShelfConfig> default_unloaded_shelves_() {
 }
 
 static std::string serialize_locations_nvs_(const std::string &format,
+                                            const LocationLedConfig &led,
                                             const std::vector<LocationTargetConfig> &targets) {
   JsonDocument doc;
   doc["f"] = format.c_str();
+  JsonObject l = doc["l"].to<JsonObject>();
+  l["b"] = led.brightness;
+  l["h"] = led.highlight_color.c_str();
+  l["p"] = led.pulse;
+  l["s"] = led.spool_color;
   JsonArray arr = doc["t"].to<JsonArray>();
   for (const auto &t : targets) {
     JsonObject o = arr.add<JsonObject>();
@@ -374,8 +399,10 @@ static std::string serialize_locations_nvs_(const std::string &format,
   return out;
 }
 
-static bool load_locations_nvs_(std::string &format, std::vector<LocationTargetConfig> &targets) {
+static bool load_locations_nvs_(std::string &format, LocationLedConfig &led,
+                                std::vector<LocationTargetConfig> &targets) {
   targets.clear();
+  led = LocationLedConfig{};
   std::string json;
   nvs_handle_t h;
   if (nvs_open(NVS_NET_HOSTNAME_NS, NVS_READONLY, &h) != ESP_OK) return false;
@@ -386,6 +413,15 @@ static bool load_locations_nvs_(std::string &format, std::vector<LocationTargetC
   if (deserializeJson(doc, json.c_str()) != DeserializationError::Ok || !doc.is<JsonObject>()) return false;
   std::string f = trim_copy_(doc["f"] | "");
   if (!valid_location_format_(f)) return false;
+  if (doc["l"].is<JsonObject>()) {
+    JsonObject lo = doc["l"].as<JsonObject>();
+    const int b = lo["b"] | 75;
+    if (b >= 0 && b <= 100) led.brightness = b;
+    std::string color;
+    if (normalize_hex_color_(lo["h"] | "#00E676", color)) led.highlight_color = color;
+    if (lo["p"].is<bool>()) led.pulse = lo["p"].as<bool>();
+    if (lo["s"].is<bool>()) led.spool_color = lo["s"].as<bool>();
+  }
   std::vector<LocationTargetConfig> parsed;
   if (doc["t"].is<JsonArray>()) {
     for (JsonVariant tv : doc["t"].as<JsonArray>()) {
@@ -425,7 +461,8 @@ static bool load_locations_nvs_(std::string &format, std::vector<LocationTargetC
 
 static bool parse_device_config_json_(const std::string &url, const std::string &body,
                                       LocationTargetConfig &target, std::string &device_format,
-                                      std::string &error) {
+                                      LocationLedConfig &device_led, std::string &error) {
+  device_led = LocationLedConfig{};
   JsonDocument doc;
   if (deserializeJson(doc, body.c_str()) != DeserializationError::Ok || !doc.is<JsonObject>()) {
     error = "Antwort des Geraets ist kein gueltiges JSON";
@@ -444,6 +481,16 @@ static bool parse_device_config_json_(const std::string &url, const std::string 
   target = {};
   target.url = url;
   target.loaded = true;
+  if (led["brightness"].is<int>()) {
+    const int b = led["brightness"].as<int>();
+    if (b >= 0 && b <= 100) device_led.brightness = b;
+  }
+  if (led["highlightColor"].is<const char *>()) {
+    std::string color;
+    if (normalize_hex_color_(led["highlightColor"].as<const char *>(), color)) device_led.highlight_color = color;
+  }
+  if (led["pulse"].is<bool>()) device_led.pulse = led["pulse"].as<bool>();
+  if (led["spoolColor"].is<bool>()) device_led.spool_color = led["spoolColor"].as<bool>();
   if (led["allowedPins"].is<JsonArray>()) {
     for (JsonVariant v : led["allowedPins"].as<JsonArray>()) {
       if (v.is<int>()) target.allowed_pins.push_back(v.as<int>());
@@ -521,8 +568,13 @@ static std::string make_bambuddy_put_body_(const std::string &format) {
   return out;
 }
 
-static std::string make_led_put_body_(const std::vector<LocationShelfConfig> &shelves) {
+static std::string make_led_put_body_(const LocationLedConfig &led,
+                                      const std::vector<LocationShelfConfig> &shelves) {
   JsonDocument doc;
+  doc["brightness"] = led.brightness;
+  doc["highlightColor"] = led.highlight_color.c_str();
+  doc["pulse"] = led.pulse;
+  doc["spoolColor"] = led.spool_color;
   JsonArray arr = doc["shelves"].to<JsonArray>();
   for (const auto &sh : shelves) {
     JsonObject o = arr.add<JsonObject>();
@@ -694,8 +746,9 @@ void BambuddyAPIComponent::setup() {
   locations_mutex_ = xSemaphoreCreateMutex();
   locations_wake_ = xSemaphoreCreateBinary();
   locations_format_ = DEFAULT_LOCATION_FORMAT;
+  locations_led_ = LocationLedConfig{};
   locations_targets_.clear();
-  locations_saved_ = load_locations_nvs_(locations_format_, locations_targets_);
+  locations_saved_ = load_locations_nvs_(locations_format_, locations_led_, locations_targets_);
   if (locations_mutex_ == nullptr || locations_wake_ == nullptr ||
       xTaskCreatePinnedToCore(&BambuddyAPIComponent::locations_worker_trampoline_,
                               "loc_sync", 9216, this, 1, nullptr, 1) != pdPASS) {
@@ -2749,6 +2802,14 @@ std::string BambuddyAPIComponent::get_location_format() {
   return fmt;
 }
 
+LocationLedConfig BambuddyAPIComponent::get_location_led() {
+  if (locations_mutex_ == nullptr) return locations_led_;
+  xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+  LocationLedConfig led = locations_led_;
+  xSemaphoreGive(locations_mutex_);
+  return led;
+}
+
 bool BambuddyAPIComponent::get_locations_config_saved() {
   if (locations_mutex_ == nullptr) return locations_saved_;
   xSemaphoreTake(locations_mutex_, portMAX_DELAY);
@@ -2809,7 +2870,7 @@ LocationsSyncStatus BambuddyAPIComponent::get_locations_sync_status() {
 }
 
 void BambuddyAPIComponent::persist_locations_nvs_locked_() {
-  const std::string json = serialize_locations_nvs_(locations_format_, locations_targets_);
+  const std::string json = serialize_locations_nvs_(locations_format_, locations_led_, locations_targets_);
   if (json.size() > LOCATIONS_NVS_MAX_LEN) {
     ESP_LOGW(TAG, "Locations config too large for NVS (%u bytes)", (unsigned) json.size());
     return;
@@ -2847,11 +2908,21 @@ void BambuddyAPIComponent::prune_locations_targets_(const std::vector<std::strin
 }
 
 bool BambuddyAPIComponent::configure_locations(const std::string &location_format,
+                                               const LocationLedConfig &led,
                                                const std::vector<LocationTargetConfig> &targets,
                                                std::string &error) {
   const std::string fmt = trim_copy_(location_format);
   if (!valid_location_format_(fmt)) {
     error = "Location-Format muss {shelf}, {row} und {col} je einmal enthalten (maximal 63 Zeichen).";
+    return false;
+  }
+  LocationLedConfig normalized_led = led;
+  if (normalized_led.brightness < 0 || normalized_led.brightness > 100) {
+    error = "Helligkeit muss zwischen 0 und 100 Prozent liegen.";
+    return false;
+  }
+  if (!normalize_hex_color_(normalized_led.highlight_color, normalized_led.highlight_color)) {
+    error = "Markierungsfarbe muss das Format #RRGGBB haben.";
     return false;
   }
   const std::vector<std::string> urls = get_buddysearch_urls();
@@ -2969,7 +3040,7 @@ bool BambuddyAPIComponent::configure_locations(const std::string &location_forma
     }
     cleaned.push_back(std::move(next));
   }
-  const std::string json = serialize_locations_nvs_(fmt, cleaned);
+  const std::string json = serialize_locations_nvs_(fmt, normalized_led, cleaned);
   if (json.size() > LOCATIONS_NVS_MAX_LEN) {
     error = "Die Locations-Konfiguration ist zu gross fuer den Geraetespeicher.";
     return false;
@@ -2977,21 +3048,23 @@ bool BambuddyAPIComponent::configure_locations(const std::string &location_forma
   if (locations_mutex_ != nullptr) {
     xSemaphoreTake(locations_mutex_, portMAX_DELAY);
     locations_format_ = fmt;
+    locations_led_ = normalized_led;
     locations_targets_ = cleaned;
     locations_saved_ = true;
     locations_config_generation_++;
     locations_pull_pending_ = false;
-    locations_pull_include_format_ = false;
+    locations_pull_include_shared_ = false;
     locations_push_pending_ = true;
     persist_locations_nvs_locked_();
     xSemaphoreGive(locations_mutex_);
   } else {
     locations_format_ = fmt;
+    locations_led_ = normalized_led;
     locations_targets_ = cleaned;
     locations_saved_ = true;
     locations_config_generation_++;
     locations_pull_pending_ = false;
-    locations_pull_include_format_ = false;
+    locations_pull_include_shared_ = false;
     locations_push_pending_ = true;
     persist_locations_nvs_locked_();
   }
@@ -3000,11 +3073,11 @@ bool BambuddyAPIComponent::configure_locations(const std::string &location_forma
   return true;
 }
 
-void BambuddyAPIComponent::request_locations_pull(bool include_format) {
+void BambuddyAPIComponent::request_locations_pull(bool include_shared) {
   if (locations_mutex_ == nullptr || locations_wake_ == nullptr) return;
   xSemaphoreTake(locations_mutex_, portMAX_DELAY);
   locations_pull_pending_ = true;
-  locations_pull_include_format_ = include_format;
+  locations_pull_include_shared_ = include_shared;
   xSemaphoreGive(locations_mutex_);
   xSemaphoreGive(locations_wake_);
 }
@@ -3017,7 +3090,7 @@ void BambuddyAPIComponent::locations_worker_loop_() {
   for (;;) {
     if (xSemaphoreTake(locations_wake_, portMAX_DELAY) != pdTRUE) continue;
     for (;;) {
-      bool do_push = false, do_pull = false, include_format = false;
+      bool do_push = false, do_pull = false, include_shared = false;
       xSemaphoreTake(locations_mutex_, portMAX_DELAY);
       if (locations_push_pending_) {
         locations_push_pending_ = false;
@@ -3025,20 +3098,20 @@ void BambuddyAPIComponent::locations_worker_loop_() {
       } else if (locations_pull_pending_) {
         locations_pull_pending_ = false;
         do_pull = true;
-        include_format = locations_pull_include_format_;
-        locations_pull_include_format_ = false;
+        include_shared = locations_pull_include_shared_;
+        locations_pull_include_shared_ = false;
       } else {
         xSemaphoreGive(locations_mutex_);
         break;
       }
       xSemaphoreGive(locations_mutex_);
       if (do_push) run_locations_push_();
-      else if (do_pull) run_locations_pull_(include_format);
+      else if (do_pull) run_locations_pull_(include_shared);
     }
   }
 }
 
-void BambuddyAPIComponent::run_locations_pull_(bool include_format) {
+void BambuddyAPIComponent::run_locations_pull_(bool include_shared) {
   const std::vector<std::string> urls = get_buddysearch_urls();
   uint32_t gen = 0;
   if (locations_mutex_ != nullptr) {
@@ -3058,7 +3131,9 @@ void BambuddyAPIComponent::run_locations_pull_(bool include_format) {
   }
   std::vector<LocationTargetConfig> pulled;
   std::string pulled_format;
+  LocationLedConfig pulled_led;
   bool have_format = false;
+  bool have_led = false;
   int done = 0;
   for (const auto &url : urls) {
     std::string endpoint = url;
@@ -3067,12 +3142,17 @@ void BambuddyAPIComponent::run_locations_pull_(bool include_format) {
     std::string resp, err;
     LocationTargetConfig target;
     std::string dev_format;
+    LocationLedConfig dev_led;
     bool ok = false;
     if (http_locations_request_(HTTP_METHOD_GET, endpoint, "", resp, err)) {
-      if (parse_device_config_json_(url, resp, target, dev_format, err)) {
+      if (parse_device_config_json_(url, resp, target, dev_format, dev_led, err)) {
         if (!have_format && valid_location_format_(dev_format)) {
           pulled_format = dev_format;
           have_format = true;
+        }
+        if (!have_led) {
+          pulled_led = dev_led;
+          have_led = true;
         }
         pulled.push_back(std::move(target));
         ok = true;
@@ -3126,7 +3206,8 @@ void BambuddyAPIComponent::run_locations_pull_(bool include_format) {
       }
       if (applied) {
         locations_targets_ = std::move(merged);
-        if (include_format && have_format) locations_format_ = pulled_format;
+        if (include_shared && have_format) locations_format_ = pulled_format;
+        if (include_shared && have_led) locations_led_ = pulled_led;
         locations_saved_ = true;
         persist_locations_nvs_locked_();
         ESP_LOGI(TAG, "Locations config updated from %u BuddySearch device(s)", (unsigned) pulled.size());
@@ -3143,10 +3224,12 @@ void BambuddyAPIComponent::run_locations_pull_(bool include_format) {
 void BambuddyAPIComponent::run_locations_push_() {
   const std::vector<std::string> urls = get_buddysearch_urls();
   std::string fmt;
+  LocationLedConfig led;
   std::vector<LocationTargetConfig> cfg;
   if (locations_mutex_ != nullptr) {
     xSemaphoreTake(locations_mutex_, portMAX_DELAY);
     fmt = locations_format_;
+    led = locations_led_;
     cfg = locations_targets_;
     locations_sync_ = LocationsSyncStatus{};
     locations_sync_.running = true;
@@ -3155,6 +3238,7 @@ void BambuddyAPIComponent::run_locations_push_() {
     xSemaphoreGive(locations_mutex_);
   } else {
     fmt = locations_format_;
+    led = locations_led_;
     cfg = locations_targets_;
     locations_sync_ = LocationsSyncStatus{};
     locations_sync_.running = true;
@@ -3182,7 +3266,7 @@ void BambuddyAPIComponent::run_locations_push_() {
       if (!http_locations_request_(HTTP_METHOD_PUT, base + "/api/config/bambuddy", fmt_body, resp, err)) {
         msg = "Location-Format: " + err;
       } else {
-        const std::string led_body = make_led_put_body_(target->shelves);
+        const std::string led_body = make_led_put_body_(led, target->shelves);
         if (!http_locations_request_(HTTP_METHOD_PUT, base + "/api/config/led", led_body, resp, err)) {
           msg = "Regale: " + err;
         } else {

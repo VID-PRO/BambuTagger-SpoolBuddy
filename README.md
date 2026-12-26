@@ -106,19 +106,21 @@ sharing the same network.
 ### Central location & shelf config
 
 The SpoolBuddy web UI page **Lagerorte** (`#/locations`) manages the
-Location-Format and the shelf configuration (4 slots per BuddySearch device:
+Location-Format, the shared LED appearance (brightness, highlight colour, pulse,
+spool colour) and the shelf configuration (4 slots per BuddySearch device:
 name, LED GPIO, enabled, rows, cols, pixels per spool) once for all configured
 BuddySearch devices:
 
 - **Von Geräten laden** pulls the current configuration (`GET /api/config`,
   including the device's `allowedPins`) from every BuddySearch host; on first
-  open this happens automatically for targets without a stored configuration.
+  open this happens automatically for targets without a stored configuration
+  (including Location-Format and LED appearance from the first reachable device).
 - **Speichern & an alle Geräte verteilen** stores the configuration in NVS
   (namespace `spoolbuddy`, key `loc_cfg`) and pushes it asynchronously to every
   target: `PUT <host>/api/config/bambuddy` with `locationFormat` and
-  `PUT <host>/api/config/led` with the 4 shelves. LED appearance (brightness,
-  highlight colour, pulse, spool colour) stays per device. Shelf names must be
-  unique across all devices; each device keeps its own 4-shelf limit.
+  `PUT <host>/api/config/led` with `brightness`, `highlightColor`, `pulse`,
+  `spoolColor` and the 4 shelves. Shelf names must be unique across all devices;
+  each device keeps its own 4-shelf limit.
 - Sync progress and per-device errors are included in `/api/status`
   (`locations_config`, `locations_sync`); actions are
   `/api/actions/locations-config` and `/api/actions/locations-pull`.

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapPin, RefreshCw, Save } from 'lucide-react';
 import { PageHeader, PageLoading } from '../components/PageHeader';
-import { Badge, Button, Callout, Card, TextField } from '../components/ui';
+import { Badge, Button, Callout, Card, Slider, TextField, Toggle } from '../components/ui';
 import { useSpoolBuddy } from '../lib/store';
 import type { LocationShelfConfig, LocationTargetConfig } from '../lib/types';
 
@@ -113,6 +113,10 @@ export function LocationsPage() {
   const sync = s?.locations_sync;
   const serverKey = JSON.stringify(cfg ?? null);
   const [format, setFormat] = useState(DEFAULT_FORMAT);
+  const [brightness, setBrightness] = useState(75);
+  const [highlightColor, setHighlightColor] = useState('#00E676');
+  const [pulse, setPulse] = useState(true);
+  const [spoolColor, setSpoolColor] = useState(false);
   const [targets, setTargets] = useState<TargetDraft[]>([]);
   const [saving, setSaving] = useState(false);
   const [pullRequested, setPullRequested] = useState(false);
@@ -121,6 +125,10 @@ export function LocationsPage() {
   useEffect(() => {
     if (!cfg) return;
     setFormat(cfg.locationFormat || DEFAULT_FORMAT);
+    setBrightness(cfg.led?.brightness ?? 75);
+    setHighlightColor(cfg.led?.highlightColor || '#00E676');
+    setPulse(cfg.led?.pulse ?? true);
+    setSpoolColor(cfg.led?.spoolColor ?? false);
     setTargets((cfg.targets ?? []).map(targetToDraft));
     // Only reset drafts when the server-side configuration actually changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -134,7 +142,7 @@ export function LocationsPage() {
     autoPullRef.current = true;
     void k.act(
       '/api/actions/locations-pull',
-      { includeFormat: !cfg.saved },
+      { includeShared: !cfg.saved },
       'Konfiguration wird von den BuddySearch-Geräten geladen',
     );
   }, [s, cfg, syncRunning, hasUnloaded, k]);
@@ -163,6 +171,12 @@ export function LocationsPage() {
   const validateAll = (): string | null => {
     if (!formatValid) {
       return 'Location-Format muss {shelf}, {row} und {col} je einmal enthalten (maximal 63 Zeichen).';
+    }
+    if (!Number.isInteger(brightness) || brightness < 0 || brightness > 100) {
+      return 'Helligkeit muss zwischen 0 und 100 % liegen.';
+    }
+    if (!/^#[0-9a-fA-F]{6}$/.test(highlightColor.trim())) {
+      return 'Markierungsfarbe muss das Format #RRGGBB haben.';
     }
     if (targets.length === 0) return 'Keine BuddySearch-Geräte konfiguriert.';
     const seenNames = new Set<string>();
@@ -220,6 +234,12 @@ export function LocationsPage() {
     setSaving(true);
     const payload = {
       locationFormat: format.trim(),
+      led: {
+        brightness,
+        highlightColor: highlightColor.trim().toUpperCase(),
+        pulse,
+        spoolColor,
+      },
       targets: targets.map((t) => ({
         url: t.url,
         shelves: t.shelves.map((sh) => ({
@@ -242,7 +262,7 @@ export function LocationsPage() {
 
   const pull = async () => {
     setPullRequested(true);
-    await k.act('/api/actions/locations-pull', { includeFormat: true }, 'BuddySearch-Konfiguration wird geladen');
+    await k.act('/api/actions/locations-pull', { includeShared: true }, 'BuddySearch-Konfiguration wird geladen');
     setPullRequested(false);
   };
 
@@ -255,7 +275,7 @@ export function LocationsPage() {
             Lagerorte & <span className="accent">Regale</span>
           </>
         }
-        lead="Location-Format und Regal-Konfiguration zentral für alle BuddySearch-Geräte festlegen, speichern und verteilen."
+        lead="Location-Format, LED-Optik und Regal-Konfiguration zentral für alle BuddySearch-Geräte festlegen, speichern und verteilen."
         action={
           <Button variant="outline" icon={<RefreshCw size={15} />} onClick={() => void k.refresh()}>
             Aktualisieren
@@ -267,7 +287,7 @@ export function LocationsPage() {
         <Card eyebrow="BUDDYSEARCH" title="Keine Geräte konfiguriert">
           <Callout tone="info" title="Zuerst BuddySearch-Geräte hinzufügen">
             Hinterlege unter <strong>System → BuddySearch</strong> die Hostnamen deiner BuddySearch-Geräte (bis zu 8).
-            Danach kannst du hier Location-Format und Regale zentral pflegen und an alle Geräte verteilen.
+            Danach kannst du hier Location-Format, LED-Optik und Regale zentral pflegen und an alle Geräte verteilen.
           </Callout>
           <div className="hero-actions">
             <Button
@@ -326,6 +346,67 @@ export function LocationsPage() {
               <code>{'{shelf}/{row}/{col}'}</code> oder <code>{'{row}-{col}@{shelf}'}</code>. Das Format wird beim
               Speichern an alle Geräte gesendet.
             </p>
+          </Card>
+
+          <Card
+            eyebrow="LED-BAND"
+            title="LED-Einstellungen"
+            subtitle="Gemeinsame LED-Optik für alle BuddySearch-Geräte: Helligkeit, Markierungsfarbe, Puls und LED in Spulenfarbe."
+            action={
+              <Badge tone="accent" dot>
+                Zentral
+              </Badge>
+            }
+          >
+            <div className="loc-led-grid">
+              <div className="field">
+                <span className="field-label">Markierungsfarbe</span>
+                <div className="loc-color-row">
+                  <input
+                    type="color"
+                    className="loc-color-picker"
+                    value={/^#[0-9a-fA-F]{6}$/.test(highlightColor) ? highlightColor : '#00E676'}
+                    onChange={(e) => setHighlightColor(e.target.value.toUpperCase())}
+                    aria-label="Markierungsfarbe wählen"
+                  />
+                  <input
+                    className="input"
+                    value={highlightColor}
+                    onChange={(e) => setHighlightColor(e.target.value)}
+                    placeholder="#00E676"
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                </div>
+                <span className="field-hint">
+                  {spoolColor
+                    ? 'Wird ignoriert, solange „LED in Spulenfarbe“ aktiv ist.'
+                    : 'Alle Pixel einer gefundenen Spule leuchten in dieser Farbe.'}
+                </span>
+              </div>
+              <Slider
+                label="Helligkeit"
+                value={brightness}
+                min={0}
+                max={100}
+                step={1}
+                onChange={setBrightness}
+                format={(v) => `${v} %`}
+                hint="Gilt für alle LED-Streifen aller BuddySearch-Geräte."
+              />
+              <Toggle
+                checked={pulse}
+                onChange={setPulse}
+                label="Fundstellen pulsieren"
+                hint="Gefundene Spulen atmen sanft, damit sie im Schrank sofort auffallen."
+              />
+              <Toggle
+                checked={spoolColor}
+                onChange={setSpoolColor}
+                label="LED in Spulenfarbe"
+                hint="Jede gefundene Spule leuchtet in ihrer eigenen Filamentfarbe statt in der Markierungsfarbe."
+              />
+            </div>
           </Card>
 
           {targets.map((t, ti) => {
@@ -460,7 +541,7 @@ export function LocationsPage() {
           <Card
             eyebrow="VERTEILEN"
             title="Zentral speichern & verteilen"
-            subtitle="Speichert die Konfiguration im SpoolBuddy und sendet Location-Format sowie Regale an alle BuddySearch-Geräte."
+            subtitle="Speichert die Konfiguration im SpoolBuddy und sendet Location-Format, LED-Einstellungen sowie Regale an alle BuddySearch-Geräte."
           >
             <div className="sd-printer-actions">
               <Button
@@ -483,8 +564,8 @@ export function LocationsPage() {
             </div>
             <p className="field-hint">
               Beim Verteilen wird pro Gerät <code>PUT /api/config/bambuddy</code> mit dem Location-Format und{' '}
-              <code>PUT /api/config/led</code> mit den 4 Regalen gesendet. LED-Helligkeit, Markierungsfarbe und Puls
-              bleiben gerätespezifisch. Regalnamen müssen über alle Geräte eindeutig sein; pro Gerät gilt die 4-Regale-Grenze.
+              <code>PUT /api/config/led</code> mit Helligkeit, Markierungsfarbe, Puls, LED in Spulenfarbe und den 4
+              Regalen gesendet. Regalnamen müssen über alle Geräte eindeutig sein; pro Gerät gilt die 4-Regale-Grenze.
             </p>
           </Card>
         </>

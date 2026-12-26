@@ -436,9 +436,21 @@ static std::string locations_target_json(const bambuddy_api::LocationTargetConfi
   return o.done();
 }
 
+static std::string locations_led_json(bambuddy_api::BambuddyAPIComponent *api) {
+  const bambuddy_api::LocationLedConfig led =
+      api != nullptr ? api->get_location_led() : bambuddy_api::LocationLedConfig{};
+  Obj o;
+  o.num("brightness", led.brightness);
+  o.str("highlightColor", led.highlight_color);
+  o.boolean("pulse", led.pulse);
+  o.boolean("spoolColor", led.spool_color);
+  return o.done();
+}
+
 static std::string locations_config_json(bambuddy_api::BambuddyAPIComponent *api) {
   Obj o;
   o.str("locationFormat", api != nullptr ? api->get_location_format() : std::string());
+  o.raw("led", locations_led_json(api));
   o.boolean("saved", api != nullptr && api->get_locations_config_saved());
   std::vector<std::string> targets;
   if (api != nullptr) {
@@ -2158,6 +2170,20 @@ bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &b
       error = "targets muss eine Liste sein.";
       return false;
     }
+    if (!root["led"].is<JsonObject>()) {
+      error = "led fehlt.";
+      return false;
+    }
+    JsonObject led_obj = root["led"].as<JsonObject>();
+    if (!led_obj["pulse"].is<bool>() || !led_obj["spoolColor"].is<bool>()) {
+      error = "led.pulse und led.spoolColor muessen boolesch sein.";
+      return false;
+    }
+    bambuddy_api::LocationLedConfig led;
+    led.brightness = led_obj["brightness"] | -1;
+    led.highlight_color = led_obj["highlightColor"] | "";
+    led.pulse = led_obj["pulse"].as<bool>();
+    led.spool_color = led_obj["spoolColor"].as<bool>();
     const std::string fmt = root["locationFormat"] | "";
     std::vector<bambuddy_api::LocationTargetConfig> targets;
     for (JsonVariant tv : root["targets"].as<JsonArray>()) {
@@ -2194,16 +2220,18 @@ bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &b
       targets.push_back(std::move(tc));
     }
     std::string msg;
-    if (!this->api_->configure_locations(fmt, targets, msg)) {
+    if (!this->api_->configure_locations(fmt, led, targets, msg)) {
       error = msg.empty() ? "Locations-Konfiguration ungueltig." : msg;
       return false;
     }
     return true;
   }
   if (path == "/api/actions/locations-pull") {
-    bool include_format = false;
-    json_get_bool(body, "includeFormat", include_format);
-    this->api_->request_locations_pull(include_format);
+    bool include_shared = false;
+    if (!json_get_bool(body, "includeShared", include_shared)) {
+      json_get_bool(body, "includeFormat", include_shared);
+    }
+    this->api_->request_locations_pull(include_shared);
     return true;
   }
   if (path == "/api/actions/timezone") {

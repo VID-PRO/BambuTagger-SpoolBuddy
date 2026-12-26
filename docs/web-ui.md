@@ -55,11 +55,12 @@ clears the BuddySearch highlight on all devices.
 
 ## Lagerorte
 
-Central Location-Format and shelf configuration for all configured BuddySearch
+Central Location-Format, LED appearance (brightness, highlight colour, pulse,
+LED in spool colour) and shelf configuration for all configured BuddySearch
 devices (up to 8 devices, max. 4 shelves each). **Von Geräten laden** reads the
-current settings and allowed LED GPIOs from every BuddySearch;
-**Speichern & an alle Geräte verteilen** stores the settings on the SpoolBuddy
-and pushes Location-Format and shelves to every device asynchronously.
+current settings and allowed LED GPIOs from every BuddySearch; **Speichern &
+an alle Geräte verteilen** stores the settings on the SpoolBuddy and pushes
+Location-Format, LED appearance and shelves to every device asynchronously.
 Per-device progress and errors are shown on the device cards.
 
 ## Network

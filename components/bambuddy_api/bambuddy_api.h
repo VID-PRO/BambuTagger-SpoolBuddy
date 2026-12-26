@@ -707,6 +707,15 @@ struct LocationShelfConfig {
   int pixels_per_spool = 2;
 };
 
+// Shared LED appearance (brightness, highlight colour, pulse, spool colour)
+// pushed to every configured BuddySearch device together with the shelves.
+struct LocationLedConfig {
+  int brightness = 75;
+  std::string highlight_color = "#00E676";
+  bool pulse = true;
+  bool spool_color = false;
+};
+
 struct LocationTargetConfig {
   std::string url;                            // normalized http://host
   std::vector<LocationShelfConfig> shelves;   // always 4 entries
@@ -872,13 +881,15 @@ class BambuddyAPIComponent : public Component
   // Central location settings (Location-Format + shelf config), stored in
   // NVS and distributed to all BuddySearch targets asynchronously.
   std::string get_location_format();
+  LocationLedConfig get_location_led();
   bool get_locations_config_saved();
   std::vector<LocationTargetConfig> get_location_targets();
   LocationsSyncStatus get_locations_sync_status();
   bool configure_locations(const std::string &location_format,
+                           const LocationLedConfig &led,
                            const std::vector<LocationTargetConfig> &targets,
                            std::string &error);
-  void request_locations_pull(bool include_format);
+  void request_locations_pull(bool include_shared);
   // Display Settings > WiFi: scan nearby access points (runs on the HTTP task
   // so the LVGL main loop stays responsive).
   void request_wifi_scan();
@@ -1848,16 +1859,17 @@ class BambuddyAPIComponent : public Component
   SemaphoreHandle_t locations_mutex_{nullptr};
   SemaphoreHandle_t locations_wake_{nullptr};
   std::string locations_format_{"{shelf} Row {row} Col {col}"};
+  LocationLedConfig locations_led_;
   std::vector<LocationTargetConfig> locations_targets_;
   bool locations_saved_{false};
   bool locations_push_pending_{false};
   bool locations_pull_pending_{false};
-  bool locations_pull_include_format_{false};
+  bool locations_pull_include_shared_{false};
   uint32_t locations_config_generation_{0};
   LocationsSyncStatus locations_sync_;
   static void locations_worker_trampoline_(void *arg);
   void locations_worker_loop_();
-  void run_locations_pull_(bool include_format);
+  void run_locations_pull_(bool include_shared);
   void run_locations_push_();
   void persist_locations_nvs_locked_();
   void prune_locations_targets_(const std::vector<std::string> &urls);

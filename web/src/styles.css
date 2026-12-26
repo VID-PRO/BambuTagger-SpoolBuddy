@@ -3450,6 +3450,30 @@ select.input {
   min-width: 0;
 }
 
+.loc-color-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.loc-color-picker {
+  width: 46px;
+  height: 42px;
+  padding: 2px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #0d100f;
+  cursor: pointer;
+}
+
+.loc-led-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px 18px;
+  align-items: start;
+  margin: 12px 0;
+}
+
 .loc-pin-hint {
   margin: 0 0 10px;
 }

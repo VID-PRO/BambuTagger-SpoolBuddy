@@ -219,8 +219,16 @@ export interface LocationTargetConfig {
   shelves: LocationShelfConfig[];
 }
 
+export interface LocationLedConfig {
+  brightness: number;
+  highlightColor: string;
+  pulse: boolean;
+  spoolColor: boolean;
+}
+
 export interface LocationsConfig {
   locationFormat: string;
+  led: LocationLedConfig;
   saved: boolean;
   targets: LocationTargetConfig[];
 }

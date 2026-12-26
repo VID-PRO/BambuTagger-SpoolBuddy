@@ -907,6 +907,7 @@ bool BambuddyAPIComponent::configure_buddysearch_urls(const std::vector<std::str
 std::string BambuddyAPIComponent::get_location_format() {
   return "{shelf} Row {row} Col {col}";
 }
+LocationLedConfig BambuddyAPIComponent::get_location_led() { return LocationLedConfig{}; }
 bool BambuddyAPIComponent::get_locations_config_saved() { return false; }
 std::vector<LocationTargetConfig> BambuddyAPIComponent::get_location_targets() {
   std::vector<LocationTargetConfig> out;
@@ -927,6 +928,7 @@ std::vector<LocationTargetConfig> BambuddyAPIComponent::get_location_targets() {
 }
 LocationsSyncStatus BambuddyAPIComponent::get_locations_sync_status() { return {}; }
 bool BambuddyAPIComponent::configure_locations(const std::string &,
+                                               const LocationLedConfig &,
                                                const std::vector<LocationTargetConfig> &,
                                                std::string &error) {
   error = "Not available on host";
