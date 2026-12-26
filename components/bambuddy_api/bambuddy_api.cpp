@@ -274,6 +274,14 @@ static std::string lower_ascii_(std::string s) {
   return s;
 }
 
+static std::string ipv4_to_string_(const esp_ip4_addr_t &ip) {
+  char buf[16];
+  snprintf(buf, sizeof(buf), "%u.%u.%u.%u", (unsigned) (ip.addr & 0xFF),
+           (unsigned) ((ip.addr >> 8) & 0xFF), (unsigned) ((ip.addr >> 16) & 0xFF),
+           (unsigned) ((ip.addr >> 24) & 0xFF));
+  return std::string(buf);
+}
+
 static bool valid_location_format_(const std::string &fmt) {
   if (fmt.empty() || fmt.size() >= 64) return false;
   for (char c : fmt) {
@@ -520,12 +528,12 @@ static bool parse_device_config_json_(const std::string &url, const std::string 
 
 static bool http_locations_request_(esp_http_client_method_t method, const std::string &url,
                                     const std::string &body, std::string &response,
-                                    std::string &error) {
+                                    std::string &error, int timeout_ms = 2000) {
   HttpContext ctx;
   esp_http_client_config_t cfg = {};
   cfg.url = url.c_str();
   cfg.method = method;
-  cfg.timeout_ms = 2000;
+  cfg.timeout_ms = timeout_ms;
   cfg.buffer_size = 1024;
   cfg.buffer_size_tx = 1024;
   cfg.event_handler = http_event_handler;
@@ -3090,7 +3098,7 @@ void BambuddyAPIComponent::locations_worker_loop_() {
   for (;;) {
     if (xSemaphoreTake(locations_wake_, portMAX_DELAY) != pdTRUE) continue;
     for (;;) {
-      bool do_push = false, do_pull = false, include_shared = false;
+      bool do_push = false, do_pull = false, do_scan = false, include_shared = false;
       xSemaphoreTake(locations_mutex_, portMAX_DELAY);
       if (locations_push_pending_) {
         locations_push_pending_ = false;
@@ -3100,6 +3108,9 @@ void BambuddyAPIComponent::locations_worker_loop_() {
         do_pull = true;
         include_shared = locations_pull_include_shared_;
         locations_pull_include_shared_ = false;
+      } else if (buddysearch_scan_pending_) {
+        buddysearch_scan_pending_ = false;
+        do_scan = true;
       } else {
         xSemaphoreGive(locations_mutex_);
         break;
@@ -3107,6 +3118,7 @@ void BambuddyAPIComponent::locations_worker_loop_() {
       xSemaphoreGive(locations_mutex_);
       if (do_push) run_locations_push_();
       else if (do_pull) run_locations_pull_(include_shared);
+      else if (do_scan) run_buddysearch_discovery_();
     }
   }
 }
@@ -3294,6 +3306,161 @@ void BambuddyAPIComponent::run_locations_push_() {
     locations_sync_.mode = "push";
     xSemaphoreGive(locations_mutex_);
   }
+}
+
+// ---------------------------------------------------------------------------
+// BuddySearch device discovery (mDNS _http._tcp + /api/meta verification)
+// ---------------------------------------------------------------------------
+
+void BambuddyAPIComponent::request_buddysearch_discovery() {
+  if (locations_mutex_ == nullptr || locations_wake_ == nullptr) return;
+  xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+  buddysearch_scan_pending_ = true;
+  buddysearch_discovery_.running = true;
+  buddysearch_discovery_.done = false;
+  buddysearch_discovery_.message = "Suche nach BuddySearch-Geräten läuft...";
+  xSemaphoreGive(locations_mutex_);
+  xSemaphoreGive(locations_wake_);
+}
+
+BuddySearchDiscoveryStatus BambuddyAPIComponent::get_buddysearch_discovery() {
+  if (locations_mutex_ == nullptr) return buddysearch_discovery_;
+  xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+  BuddySearchDiscoveryStatus st = buddysearch_discovery_;
+  xSemaphoreGive(locations_mutex_);
+  return st;
+}
+
+void BambuddyAPIComponent::run_buddysearch_discovery_() {
+  if (locations_mutex_ != nullptr) {
+    xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+    buddysearch_discovery_.running = true;
+    buddysearch_discovery_.done = false;
+    buddysearch_discovery_.generation++;
+    buddysearch_discovery_.message = "Suche nach BuddySearch-Geräten läuft...";
+    buddysearch_discovery_.results.clear();
+    xSemaphoreGive(locations_mutex_);
+  } else {
+    buddysearch_discovery_ = BuddySearchDiscoveryStatus{};
+    buddysearch_discovery_.running = true;
+    buddysearch_discovery_.generation++;
+    buddysearch_discovery_.message = "Suche nach BuddySearch-Geräten läuft...";
+  }
+  std::vector<BuddySearchDiscoveryResult> found;
+  auto finish = [&](const std::string &message) {
+    if (locations_mutex_ != nullptr) {
+      xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+      buddysearch_discovery_.running = false;
+      buddysearch_discovery_.done = true;
+      buddysearch_discovery_.generation++;
+      buddysearch_discovery_.message = message;
+      buddysearch_discovery_.results = found;
+      xSemaphoreGive(locations_mutex_);
+    } else {
+      buddysearch_discovery_.running = false;
+      buddysearch_discovery_.done = true;
+      buddysearch_discovery_.generation++;
+      buddysearch_discovery_.message = message;
+      buddysearch_discovery_.results = found;
+    }
+    ESP_LOGI(TAG, "BuddySearch discovery: %s (%u found)", message.c_str(), (unsigned) found.size());
+  };
+#ifdef USE_MDNS
+  mdns_result_t *results = nullptr;
+  const esp_err_t qerr = mdns_query_ptr("_http", "_tcp", 2500, 24, &results);
+  if (qerr != ESP_OK) {
+    if (results != nullptr) mdns_query_results_free(results);
+    finish(std::string("mDNS-Suche fehlgeschlagen: ") + esp_err_to_name(qerr));
+    return;
+  }
+  struct DiscoveryCandidate {
+    std::string ip;
+    std::string hostname;
+    std::string instance;
+    uint16_t port;
+    int priority;
+  };
+  std::vector<DiscoveryCandidate> candidates;
+  for (mdns_result_t *r = results; r != nullptr; r = r->next) {
+    std::string hostname = r->hostname ? r->hostname : "";
+    while (!hostname.empty() && hostname.back() == '.') hostname.pop_back();
+    const std::string instance = r->instance_name ? r->instance_name : "";
+    std::string ip;
+    for (mdns_ip_addr_t *a = r->addr; a != nullptr; a = a->next) {
+      if (a->addr.type == ESP_IPADDR_TYPE_V4) {
+        ip = ipv4_to_string_(a->addr.u_addr.ip4);
+        break;
+      }
+    }
+    if (ip.empty() && !hostname.empty()) {
+      esp_ip4_addr_t a4 = {};
+      if (mdns_query_a(hostname.c_str(), 500, &a4) == ESP_OK) ip = ipv4_to_string_(a4);
+    }
+    if (ip.empty() && hostname.empty()) continue;
+    DiscoveryCandidate c;
+    c.ip = ip;
+    c.hostname = hostname;
+    c.instance = instance;
+    c.port = r->port != 0 ? r->port : 80;
+    const std::string lname = lower_ascii_(hostname + " " + instance);
+    c.priority = (lname.find("buddy") != std::string::npos || lname.find("spool") != std::string::npos) ? 0 : 1;
+    bool dup = false;
+    for (const auto &e : candidates) {
+      if (e.ip == c.ip && e.hostname == c.hostname && e.port == c.port) {
+        dup = true;
+        break;
+      }
+    }
+    if (!dup) candidates.push_back(std::move(c));
+  }
+  mdns_query_results_free(results);
+  std::stable_sort(candidates.begin(), candidates.end(),
+                   [](const DiscoveryCandidate &a, const DiscoveryCandidate &b) {
+                     return a.priority < b.priority;
+                   });
+  if (candidates.size() > 24) candidates.resize(24);
+  for (const auto &c : candidates) {
+    const std::string connect_host = !c.ip.empty() ? c.ip : c.hostname;
+    std::string host = connect_host;
+    if (c.port != 80) host += ":" + std::to_string((unsigned) c.port);
+    const std::string base = "http://" + host;
+    std::string resp, perr;
+    if (!http_locations_request_(HTTP_METHOD_GET, base + "/api/meta", "", resp, perr, 1200)) continue;
+    JsonDocument doc;
+    if (deserializeJson(doc, resp.c_str()) != DeserializationError::Ok || !doc.is<JsonObject>()) continue;
+    const std::string name = doc["name"] | "";
+    if (name.find("BuddySearch") == std::string::npos) continue;
+    bool already = false;
+    for (const auto &f : found) {
+      if (f.host == host) {
+        already = true;
+        break;
+      }
+    }
+    if (already) continue;
+    BuddySearchDiscoveryResult item;
+    item.host = host;
+    item.ip = c.ip;
+    item.hostname = !c.hostname.empty() ? c.hostname : (!c.instance.empty() ? c.instance : host);
+    item.version = doc["version"] | "";
+    item.chip = doc["chip"] | "";
+    item.mac = doc["mac"] | "";
+    found.push_back(std::move(item));
+    if (locations_mutex_ != nullptr) {
+      xSemaphoreTake(locations_mutex_, portMAX_DELAY);
+      buddysearch_discovery_.results = found;
+      xSemaphoreGive(locations_mutex_);
+    }
+  }
+  if (found.empty()) {
+    finish("Keine BuddySearch-Geräte im lokalen Netzwerk gefunden.");
+  } else {
+    finish(found.size() == 1 ? std::string("1 BuddySearch-Gerät gefunden.")
+                              : std::to_string(found.size()) + " BuddySearch-Geräte gefunden.");
+  }
+#else
+  finish("mDNS ist nicht verfügbar.");
+#endif
 }
 
 bool BambuddyAPIComponent::api_register_device() {

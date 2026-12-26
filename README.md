@@ -125,6 +125,15 @@ BuddySearch devices:
   (`locations_config`, `locations_sync`); actions are
   `/api/actions/locations-config` and `/api/actions/locations-pull`.
 
+Local BuddySearch device search: the **System → BuddySearch** card has a
+**BuddySearch-Geräte suchen** button. SpoolBuddy browses mDNS (`_http._tcp`),
+verifies candidates through `GET /api/meta` and lists hostname, IP, version and
+chip with a **Hinzufügen** button that inserts the discovered host into the list
+(up to 8). State and results are in `/api/status` (`buddysearch_discovery`) and
+the scan is triggered via `POST /api/actions/buddysearch-scan`. mDNS discovers
+devices in the same local network segment; devices in routed subnets must be
+added manually.
+
 ---
 
 ## Pick your console
@@ -205,7 +214,7 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 | **Inventar** | Active spools with remaining filament, tag write / weigh / untag / archive, new-spool form, storage locations with tag linking; searches are forwarded to BuddySearch |
 | **Lagerorte** | Central Location-Format and shelf configuration (name, GPIO, raster) for all BuddySearch devices (up to 8); load from devices and distribute to every device |
 | **Netzwerk** | WiFi status and credentials, hotspot/captive-portal info |
-| **System** | Device/firmware info, memory, active tag-write status, Bambuddy and BuddySearch hostname settings, GitHub-release & local OTA update (status and progress shown on the console display), reboot |
+| **System** | Device/firmware info, memory, active tag-write status, Bambuddy settings, BuddySearch host list incl. local device search, timezone, GitHub-release & local OTA update (status and progress shown on the console display), reboot |
 
 The UI sources live in `web/` (React + Vite) and are embedded as gzip-compressed
 assets by `scripts/embed_web_spoolbuddy.py` into

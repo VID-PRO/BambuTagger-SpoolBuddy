@@ -737,6 +737,24 @@ struct LocationsSyncStatus {
   std::vector<LocationSyncResult> results;
 };
 
+// Results of the local BuddySearch device search (System > BuddySearch).
+struct BuddySearchDiscoveryResult {
+  std::string host;       // host to save: IPv4 (with :port when not 80) or mDNS hostname
+  std::string hostname;   // friendly mDNS hostname / instance name
+  std::string ip;         // IPv4 address, empty when only a hostname was resolved
+  std::string version;    // /api/meta version
+  std::string chip;       // /api/meta chip
+  std::string mac;        // /api/meta mac
+};
+
+struct BuddySearchDiscoveryStatus {
+  bool running = false;
+  bool done = false;
+  uint32_t generation = 0;
+  std::string message;
+  std::vector<BuddySearchDiscoveryResult> results;
+};
+
 /**
  * BambuddyAPIComponent
  *
@@ -890,6 +908,9 @@ class BambuddyAPIComponent : public Component
                            const std::vector<LocationTargetConfig> &targets,
                            std::string &error);
   void request_locations_pull(bool include_shared);
+  // Local network search for BuddySearch devices (mDNS + /api/meta probe).
+  void request_buddysearch_discovery();
+  BuddySearchDiscoveryStatus get_buddysearch_discovery();
   // Display Settings > WiFi: scan nearby access points (runs on the HTTP task
   // so the LVGL main loop stays responsive).
   void request_wifi_scan();
@@ -1867,10 +1888,13 @@ class BambuddyAPIComponent : public Component
   bool locations_pull_include_shared_{false};
   uint32_t locations_config_generation_{0};
   LocationsSyncStatus locations_sync_;
+  bool buddysearch_scan_pending_{false};
+  BuddySearchDiscoveryStatus buddysearch_discovery_;
   static void locations_worker_trampoline_(void *arg);
   void locations_worker_loop_();
   void run_locations_pull_(bool include_shared);
   void run_locations_push_();
+  void run_buddysearch_discovery_();
   void persist_locations_nvs_locked_();
   void prune_locations_targets_(const std::vector<std::string> &urls);
   uint32_t heartbeat_interval_ms_{10000};

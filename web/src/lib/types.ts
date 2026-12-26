@@ -247,6 +247,23 @@ export interface LocationsSyncStatus {
   results: LocationSyncResult[];
 }
 
+export interface BuddySearchDiscoveryResult {
+  host: string;
+  hostname: string;
+  ip: string;
+  version: string;
+  chip: string;
+  mac: string;
+}
+
+export interface BuddySearchDiscoveryStatus {
+  running: boolean;
+  done: boolean;
+  generation: number;
+  message: string;
+  results: BuddySearchDiscoveryResult[];
+}
+
 export interface StatusResponse {
   meta: DeviceMeta;
   backend_state: 'disconnected' | 'connecting' | 'registered' | 'error';
@@ -283,6 +300,7 @@ export interface StatusResponse {
   backend_api_key_set: boolean;
   buddysearch_url: string;
   buddysearch_urls: string[];
+  buddysearch_discovery: BuddySearchDiscoveryStatus;
   timezone: string;
   locations_config: LocationsConfig;
   locations_sync: LocationsSyncStatus;

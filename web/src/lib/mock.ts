@@ -3,6 +3,7 @@ import type {
   ActionResponse,
   AmsTray,
   AmsUnit,
+  BuddySearchDiscoveryStatus,
   DeviceMeta,
   FilamentInfo,
   InventoryResponse,
@@ -159,6 +160,13 @@ export class MockBackend implements Backend {
   private selectedPrinterId = 'p1';
   private backendUrl = 'http://192.168.1.100:8000';
   private buddysearchUrls = ['http://bambutagger-buddysearch.local'];
+  private buddysearchDiscovery: BuddySearchDiscoveryStatus = {
+    running: false,
+    done: false,
+    generation: 0,
+    message: '',
+    results: [],
+  };
   private locationsFormat = '{shelf} Row {row} Col {col}';
   private locationLed: LocationLedConfig = { brightness: 75, highlightColor: '#00E676', pulse: true, spoolColor: false };
   private locationsSaved = false;
@@ -321,6 +329,10 @@ export class MockBackend implements Backend {
       backend_api_key_set: this.apiKeySet,
       buddysearch_url: this.buddysearchUrls[0] ?? '',
       buddysearch_urls: [...this.buddysearchUrls],
+      buddysearch_discovery: {
+        ...this.buddysearchDiscovery,
+        results: this.buddysearchDiscovery.results.map((r) => ({ ...r })),
+      },
       timezone: 'Europe/Berlin',
       locations_config: {
         locationFormat: this.locationsFormat,
@@ -619,6 +631,35 @@ export class MockBackend implements Backend {
       }
       case '/api/actions/buddysearch-search':
         break;
+      case '/api/actions/buddysearch-scan': {
+        const results = [
+          {
+            host: '192.168.1.125',
+            hostname: 'bambutagger-buddysearch.local',
+            ip: '192.168.1.125',
+            version: '1.1.1',
+            chip: 'ESP32-S3 rev 0',
+            mac: 'AC:7B:5C:75:DC:3C',
+          },
+          {
+            host: '192.168.1.126',
+            hostname: 'bambutagger-buddysearch-hl.local',
+            ip: '192.168.1.126',
+            version: '1.1.1',
+            chip: 'ESP32-S3 rev 0',
+            mac: 'D0:CF:13:40:8F:08',
+          },
+        ];
+        this.buddysearchDiscovery = {
+          running: false,
+          done: true,
+          generation: this.buddysearchDiscovery.generation + 1,
+          message: `${results.length} BuddySearch-Geräte gefunden.`,
+          results,
+        };
+        this.statusMessage = 'Suche nach BuddySearch-Geräten abgeschlossen';
+        break;
+      }
       case '/api/actions/locations-pull': {
         const includeShared = Boolean(payload.includeShared ?? payload.includeFormat);
         this.locationTargets = this.buddysearchUrls.map((url, idx) => {

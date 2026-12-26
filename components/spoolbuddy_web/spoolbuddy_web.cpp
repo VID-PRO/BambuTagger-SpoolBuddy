@@ -481,6 +481,30 @@ static std::string locations_sync_json(bambuddy_api::BambuddyAPIComponent *api) 
   return o.done();
 }
 
+static std::string buddysearch_discovery_json(bambuddy_api::BambuddyAPIComponent *api) {
+  const bambuddy_api::BuddySearchDiscoveryStatus st =
+      api != nullptr ? api->get_buddysearch_discovery() : bambuddy_api::BuddySearchDiscoveryStatus{};
+  Obj o;
+  o.boolean("running", st.running);
+  o.boolean("done", st.done);
+  o.num("generation", st.generation);
+  o.str("message", st.message);
+  std::vector<std::string> items;
+  items.reserve(st.results.size());
+  for (const auto &r : st.results) {
+    Obj ro;
+    ro.str("host", r.host);
+    ro.str("hostname", r.hostname);
+    ro.str("ip", r.ip);
+    ro.str("version", r.version);
+    ro.str("chip", r.chip);
+    ro.str("mac", r.mac);
+    items.push_back(ro.done());
+  }
+  o.raw("results", arr(items));
+  return o.done();
+}
+
 static const char *backend_state_name(bambuddy_api::BackendState s) {
   switch (s) {
     case bambuddy_api::BackendState::CONNECTING: return "connecting";
@@ -1831,6 +1855,7 @@ void SpoolBuddyWeb::build_status_json_(std::string &out) {
   }
   root.raw("buddysearch_urls", arr(buddy_urls_json));
   root.str("buddysearch_url", buddy_urls.empty() ? std::string() : buddy_urls.front());
+  root.raw("buddysearch_discovery", buddysearch_discovery_json(this->api_));
   root.raw("locations_config", locations_config_json(this->api_));
   root.raw("locations_sync", locations_sync_json(this->api_));
   root.str("timezone", this->timezone_name_);
@@ -2156,6 +2181,10 @@ bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &b
       return false;
     }
     this->api_->forward_search_to_buddysearch(query, ids);
+    return true;
+  }
+  if (path == "/api/actions/buddysearch-scan") {
+    this->api_->request_buddysearch_discovery();
     return true;
   }
   if (path == "/api/actions/locations-config") {

@@ -935,6 +935,8 @@ bool BambuddyAPIComponent::configure_locations(const std::string &,
   return false;
 }
 void BambuddyAPIComponent::request_locations_pull(bool) {}
+BuddySearchDiscoveryStatus BambuddyAPIComponent::get_buddysearch_discovery() { return {}; }
+void BambuddyAPIComponent::request_buddysearch_discovery() {}
 
 }  // namespace bambuddy_api
 }  // namespace esphome

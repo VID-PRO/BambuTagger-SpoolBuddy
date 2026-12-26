@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CloudDownload, Cpu, Database, FileUp, HardDrive, Plus, RefreshCw, RotateCcw, Save, Server, Tag, Trash2 } from 'lucide-react';
+import { CloudDownload, Cpu, Database, FileUp, HardDrive, Plus, RefreshCw, RotateCcw, Save, Search, Server, Tag, Trash2 } from 'lucide-react';
 import { PageHeader, PageLoading } from '../components/PageHeader';
 import { Badge, Button, Callout, Card, MetaRow, Modal, ProgressBar, TextField } from '../components/ui';
 import { formatBytes, formatUptime } from '../lib/format';
@@ -24,6 +24,7 @@ export function SystemPage() {
   const [backendSaving, setBackendSaving] = useState(false);
   const [buddyUrls, setBuddyUrls] = useState<string[]>(['']);
   const [buddySaving, setBuddySaving] = useState(false);
+  const [scanRequested, setScanRequested] = useState(false);
   const [timezone, setTimezone] = useState('Europe/Berlin');
   const [tzSaving, setTzSaving] = useState(false);
   const storedBuddyUrls = s?.buddysearch_urls ?? (s?.buddysearch_url ? [s.buddysearch_url] : []);
@@ -49,6 +50,8 @@ export function SystemPage() {
   const twActive = tw.stage !== 'none';
 
   const apiBase = k.backend?.baseUrl ?? '';
+  const discovery = s.buddysearch_discovery;
+  const discoveryRunning = scanRequested || Boolean(discovery?.running);
   const rawVer = m.project_version || m.firmware || '';
   const currentVer = rawVer ? (/^v/i.test(rawVer) ? rawVer : `v${rawVer}`) : '';
   const ghBusy = ghPhase === 'installing';
@@ -102,6 +105,26 @@ export function SystemPage() {
     );
     if (ok) setBuddyUrls(hosts.length ? hosts : ['']);
     setBuddySaving(false);
+  };
+
+  const scanBuddySearch = async () => {
+    setScanRequested(true);
+    await k.act('/api/actions/buddysearch-scan', {}, 'Suche nach BuddySearch-Geräten gestartet');
+    setScanRequested(false);
+  };
+
+  const addBuddySearchHost = (host: string) => {
+    const h = buddyHost(host);
+    if (!h) return;
+    setBuddyUrls((list) => {
+      const cleaned = list.map((u) => u.trim()).filter(Boolean);
+      if (cleaned.length >= 8) return cleaned.length ? cleaned : [''];
+      if (cleaned.some((u) => buddyHost(u).toLowerCase() === h.toLowerCase())) {
+        return cleaned.length ? cleaned : [''];
+      }
+      cleaned.push(h);
+      return cleaned;
+    });
   };
 
   const checkGh = async () => {
@@ -296,6 +319,15 @@ export function SystemPage() {
         <div className="sd-printer-actions">
           <Button
             variant="outline"
+            icon={<Search size={15} />}
+            loading={discoveryRunning}
+            disabled={discoveryRunning}
+            onClick={() => void scanBuddySearch()}
+          >
+            BuddySearch-Geräte suchen
+          </Button>
+          <Button
+            variant="outline"
             icon={<Plus size={15} />}
             disabled={buddyUrls.length >= 8}
             onClick={() => setBuddyUrls((list) => [...list, ''])}
@@ -318,6 +350,61 @@ export function SystemPage() {
           eingetragenen Geräte; leerst du die Suche, wird die Markierung auf allen Geräten aufgehoben.
           Eine leere Liste deaktiviert die Weiterleitung.
         </p>
+        {discovery && (discovery.running || discovery.done || discovery.results.length > 0 || discovery.message) && (
+          <div className="discovery-panel">
+            {discovery.running ? (
+              <p className="field-hint">
+                Suche läuft … BuddySearch-Geräte werden per mDNS im lokalen Netzwerk gesucht und über{' '}
+                <code>/api/meta</code> geprüft.
+              </p>
+            ) : (
+              <>
+                {discovery.message && <p className="field-hint">{discovery.message}</p>}
+                {discovery.results.length > 0 && (
+                  <div className="discovery-list">
+                    {discovery.results.map((d) => {
+                      const host = buddyHost(d.host);
+                      const already = buddyUrls.some((u) => {
+                        const bu = buddyHost(u).toLowerCase();
+                        if (!bu) return false;
+                        return (
+                          bu === host.toLowerCase() ||
+                          (d.ip && bu === d.ip.toLowerCase()) ||
+                          (d.hostname && bu === buddyHost(d.hostname).toLowerCase())
+                        );
+                      });
+                      const full = buddyUrls.map((u) => u.trim()).filter(Boolean).length >= 8;
+                      const meta = [
+                        d.ip && d.ip !== d.hostname ? d.ip : host,
+                        d.version ? `v${d.version}` : '',
+                        d.chip,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ');
+                      return (
+                        <div className="discovery-row" key={`${d.host}-${d.mac}`}>
+                          <div className="discovery-info">
+                            <strong>{d.hostname || host}</strong>
+                            <span className="discovery-meta">{meta}</span>
+                          </div>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            icon={<Plus size={14} />}
+                            disabled={already || full || !host}
+                            onClick={() => addBuddySearchHost(host)}
+                          >
+                            {already ? 'Bereits eingetragen' : full ? 'Max. 8 Geräte' : 'Hinzufügen'}
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </Card>
 
       <Card
