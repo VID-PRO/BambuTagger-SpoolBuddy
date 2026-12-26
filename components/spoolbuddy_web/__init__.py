@@ -21,11 +21,13 @@ bambuddy_api_ns = cg.esphome_ns.namespace("bambuddy_api")
 BambuddyAPIComponent = bambuddy_api_ns.class_("BambuddyAPIComponent")
 
 CONF_BAMBUDDY_API_ID = "bambuddy_api_id"
+CONF_DEFAULT_TIMEZONE = "default_timezone"
 
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(SpoolBuddyWeb),
         cv.Required(CONF_BAMBUDDY_API_ID): cv.use_id(BambuddyAPIComponent),
+        cv.Optional(CONF_DEFAULT_TIMEZONE, default="Europe/Berlin"): cv.string,
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
@@ -35,4 +37,5 @@ async def to_code(config):
     await cg.register_component(var, config)
     api = await cg.get_variable(config[CONF_BAMBUDDY_API_ID])
     cg.add(var.set_api(api))
+    cg.add(var.set_default_timezone(config[CONF_DEFAULT_TIMEZONE]))
     cg.add_define("USE_SPOOLBUDDY_WEB")

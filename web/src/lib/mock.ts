@@ -297,6 +297,7 @@ export class MockBackend implements Backend {
       backend_url: this.backendUrl,
       backend_api_key_set: this.apiKeySet,
       buddysearch_url: this.buddysearchUrl,
+      timezone: 'Europe/Berlin',
       printer: { ...this.printer },
       ams_units: this.amsUnits.map((u) => ({ ...u, trays: u.trays.map((t) => ({ ...t })) })),
       storage_locations: this.locations.map((l) => ({ ...l })),
@@ -561,6 +562,8 @@ export class MockBackend implements Backend {
         break;
       }
       case '/api/actions/buddysearch-search':
+        break;
+      case '/api/actions/timezone':
         break;
       case '/api/actions/hostname': {
         const host = str('hostname').trim().toLowerCase();

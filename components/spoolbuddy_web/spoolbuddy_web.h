@@ -18,6 +18,12 @@ class SpoolBuddyWeb : public Component, public AsyncWebHandler {
   float get_setup_priority() const override { return setup_priority::LATE; }
 
   void set_api(bambuddy_api::BambuddyAPIComponent *api) { api_ = api; }
+  void set_default_timezone(const std::string &tz) { default_timezone_ = tz; }
+
+  // Runtime timezone (IANA name from the supported table), persisted in NVS.
+  // Applies immediately to ESPHome's SNTP/local time conversion.
+  std::string get_timezone() const { return timezone_name_; }
+  bool configure_timezone(const std::string &tz, std::string &error);
 
   // AsyncWebHandler
   bool canHandle(AsyncWebServerRequest *request) const override;
@@ -57,6 +63,8 @@ class SpoolBuddyWeb : public Component, public AsyncWebHandler {
   volatile bool reboot_pending_{false};
   volatile uint32_t reboot_at_ms_{0};
   uint32_t last_wifi_sync_ms_{0};
+  std::string default_timezone_{"Europe/Berlin"};
+  std::string timezone_name_{"Europe/Berlin"};
 };
 
 }  // namespace spoolbuddy_web

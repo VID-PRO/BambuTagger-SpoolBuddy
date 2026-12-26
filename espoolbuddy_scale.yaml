@@ -19,6 +19,8 @@
 ################################################################################
 
 substitutions:
+  # Timezone for the SNTP clock (POSIX TZ name, e.g. Europe/Berlin).
+  timezone: "Europe/Berlin"
   # Branch/tag/commit fetched for the components + espoolbuddy packages
   # below. Pin to a release tag instead of tracking main if you want
   # reproducible builds.
@@ -232,6 +234,8 @@ sensor:
 time:
   - platform: sntp
     id: sntp_time
+    # Explicit timezone so builds on CI/UTC hosts match the device.
+    timezone: ${timezone}
 
 interval:
   - interval: 500ms

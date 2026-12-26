@@ -21,9 +21,13 @@
 
 #include "esphome/core/alloc_helpers.h"
 #include "esphome/core/application.h"
+#include "esphome/core/defines.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 #include "esphome/core/version.h"
+#if defined(USE_TIME_TIMEZONE)
+#include "esphome/components/time/posix_tz.h"
+#endif
 #include "esphome/components/wifi/wifi_component.h"
 #include "esphome/components/web_server_base/web_server_base.h"
 #include "../bambuddy_api/bambuddy_api.h"
@@ -47,6 +51,7 @@ static const char *const TAG = "spoolbuddy_web";
 static const char *const NVS_WIFI_NS = "spoolbuddy";
 static const char *const NVS_WIFI_SSID = "wifi_ssid";
 static const char *const NVS_WIFI_PASS = "wifi_pass";
+static const char *const NVS_TIMEZONE = "timezone";
 static const char *const WIFI_PLACEHOLDER_SSID = "YourWiFiSSID";
 
 static bool nvs_read_string_(nvs_handle_t h, const char *key, std::string &out) {
@@ -118,6 +123,202 @@ static bool sync_wifi_credentials_nvs_(bool restore_from_nvs) {
 }
 
 // ── tiny JSON helpers ───────────────────────────────────────────────────────
+
+struct TimezoneOption {
+  const char *name;
+  const char *posix;
+};
+
+// Keep in sync with web/src/lib/timezones.ts (and the web UI dropdown).
+static const TimezoneOption TIMEZONE_OPTIONS[] = {
+    {"Europe/Berlin", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Europe/Vienna", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Europe/Zurich", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Europe/Amsterdam", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Europe/Brussels", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Europe/Paris", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Europe/Madrid", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Europe/Rome", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Europe/Stockholm", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Europe/Oslo", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Europe/Copenhagen", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Europe/Warsaw", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Europe/Prague", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Europe/Budapest", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Europe/London", "GMT0BST,M3.5.0/1,M10.5.0"},
+    {"Europe/Dublin", "IST-1GMT0,M10.5.0,M3.5.0/1"},
+    {"Europe/Lisbon", "WET0WEST,M3.5.0/1,M10.5.0"},
+    {"Europe/Athens", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
+    {"Europe/Helsinki", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
+    {"Europe/Bucharest", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
+    {"Europe/Kyiv", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
+    {"Europe/Istanbul", "<+03>-3"},
+    {"Europe/Moscow", "MSK-3"},
+    {"UTC", "UTC0"},
+    {"America/New_York", "EST5EDT,M3.2.0,M11.1.0"},
+    {"America/Chicago", "CST6CDT,M3.2.0,M11.1.0"},
+    {"America/Denver", "MST7MDT,M3.2.0,M11.1.0"},
+    {"America/Los_Angeles", "PST8PDT,M3.2.0,M11.1.0"},
+    {"America/Phoenix", "MST7"},
+    {"America/Toronto", "EST5EDT,M3.2.0,M11.1.0"},
+    {"America/Mexico_City", "CST6"},
+    {"America/Sao_Paulo", "<-03>3"},
+    {"America/Argentina/Buenos_Aires", "<-03>3"},
+    {"Asia/Tokyo", "JST-9"},
+    {"Asia/Seoul", "KST-9"},
+    {"Asia/Shanghai", "CST-8"},
+    {"Asia/Hong_Kong", "HKT-8"},
+    {"Asia/Singapore", "<+08>-8"},
+    {"Asia/Kolkata", "IST-5:30"},
+    {"Asia/Dubai", "<+04>-4"},
+    {"Asia/Bangkok", "<+07>-7"},
+    {"Asia/Jakarta", "WIB-7"},
+    {"Australia/Sydney", "AEST-10AEDT,M10.1.0,M4.1.0/3"},
+    {"Australia/Melbourne", "AEST-10AEDT,M10.1.0,M4.1.0/3"},
+    {"Australia/Brisbane", "AEST-10"},
+    {"Australia/Perth", "AWST-8"},
+    {"Pacific/Auckland", "NZST-12NZDT,M9.5.0,M4.1.0/3"},
+    {"Africa/Johannesburg", "SAST-2"},
+    {"Africa/Cairo", "EET-2EEST,M4.5.5/0,M10.5.4/24"},
+    {"Africa/Lagos", "WAT-1"},
+};
+
+static const TimezoneOption *find_timezone_option(const std::string &name) {
+  for (const auto &opt : TIMEZONE_OPTIONS) {
+    if (name == opt.name) return &opt;
+  }
+  return nullptr;
+}
+
+#if defined(USE_TIME_TIMEZONE)
+// Minimal runtime POSIX TZ parser (mirrors ESPHome's codegen parser /
+// aioesphomeapi.posix_tz) so the Web UI can change the timezone without
+// rebuilding firmware. Supports name, std/dst offsets and M/J/n DST rules.
+static bool tz_parse_uint_(const std::string &s, size_t &pos, int &out) {
+  if (pos >= s.size() || !std::isdigit((unsigned char) s[pos])) return false;
+  int v = 0;
+  while (pos < s.size() && std::isdigit((unsigned char) s[pos])) {
+    v = v * 10 + (s[pos] - '0');
+    pos++;
+    if (v > 1000000) return false;
+  }
+  out = v;
+  return true;
+}
+
+static bool tz_skip_name_(const std::string &s, size_t &pos) {
+  if (pos >= s.size()) return false;
+  if (s[pos] == '<') {
+    pos++;
+    while (pos < s.size() && s[pos] != '>') pos++;
+    if (pos >= s.size()) return false;
+    pos++;
+    return true;
+  }
+  size_t start = pos;
+  while (pos < s.size() && std::isalpha((unsigned char) s[pos])) pos++;
+  return pos - start >= 3;
+}
+
+static bool tz_parse_offset_(const std::string &s, size_t &pos, int32_t &out) {
+  int sign = 1;
+  if (pos < s.size() && (s[pos] == '-' || s[pos] == '+')) {
+    if (s[pos] == '-') sign = -1;
+    pos++;
+  }
+  int hours = 0, minutes = 0, seconds = 0;
+  if (!tz_parse_uint_(s, pos, hours)) return false;
+  if (pos < s.size() && s[pos] == ':') {
+    pos++;
+    if (!tz_parse_uint_(s, pos, minutes)) return false;
+    if (pos < s.size() && s[pos] == ':') {
+      pos++;
+      if (!tz_parse_uint_(s, pos, seconds)) return false;
+    }
+  }
+  out = (int32_t) sign * (hours * 3600 + minutes * 60 + seconds);
+  return true;
+}
+
+static bool tz_parse_rule_(const std::string &s, size_t &pos, time::DSTRule &rule) {
+  rule = {};
+  if (pos >= s.size()) return false;
+  char c = s[pos];
+  if (c == 'M' || c == 'm') {
+    pos++;
+    int month = 0, week = 0, dow = 0;
+    if (!tz_parse_uint_(s, pos, month) || month < 1 || month > 12) return false;
+    if (pos >= s.size() || s[pos] != '.') return false;
+    pos++;
+    if (!tz_parse_uint_(s, pos, week) || week < 1 || week > 5) return false;
+    if (pos >= s.size() || s[pos] != '.') return false;
+    pos++;
+    if (!tz_parse_uint_(s, pos, dow) || dow > 6) return false;
+    rule.type = time::DSTRuleType::MONTH_WEEK_DAY;
+    rule.month = (uint8_t) month;
+    rule.week = (uint8_t) week;
+    rule.day_of_week = (uint8_t) dow;
+  } else if (c == 'J' || c == 'j') {
+    pos++;
+    int day = 0;
+    if (!tz_parse_uint_(s, pos, day) || day < 1 || day > 365) return false;
+    rule.type = time::DSTRuleType::JULIAN_NO_LEAP;
+    rule.day = (uint16_t) day;
+  } else if (std::isdigit((unsigned char) c)) {
+    int day = 0;
+    if (!tz_parse_uint_(s, pos, day) || day > 365) return false;
+    rule.type = time::DSTRuleType::DAY_OF_YEAR;
+    rule.day = (uint16_t) day;
+  } else {
+    return false;
+  }
+  rule.time_seconds = 2 * 3600;
+  if (pos < s.size() && s[pos] == '/') {
+    pos++;
+    int32_t t = 0;
+    if (!tz_parse_offset_(s, pos, t)) return false;
+    rule.time_seconds = t;
+  }
+  return true;
+}
+
+static bool parse_posix_tz_(const std::string &s, time::ParsedTimezone &out) {
+  out = {};
+  if (s.empty()) return false;
+  size_t pos = 0;
+  if (!tz_skip_name_(s, pos)) return false;
+  if (pos >= s.size() || (!std::isdigit((unsigned char) s[pos]) && s[pos] != '+' && s[pos] != '-')) {
+    return false;
+  }
+  if (!tz_parse_offset_(s, pos, out.std_offset_seconds)) return false;
+  if (pos >= s.size()) return true;
+  if (s[pos] == ',') return false;
+  if (!std::isalpha((unsigned char) s[pos]) && s[pos] != '<') return true;
+  if (!tz_skip_name_(s, pos)) return false;
+  if (pos < s.size() && s[pos] != ',' &&
+      (std::isdigit((unsigned char) s[pos]) || s[pos] == '+' || s[pos] == '-')) {
+    if (!tz_parse_offset_(s, pos, out.dst_offset_seconds)) return false;
+  } else {
+    out.dst_offset_seconds = out.std_offset_seconds - 3600;
+  }
+  if (pos >= s.size() || s[pos] != ',') return true;
+  pos++;
+  if (!tz_parse_rule_(s, pos, out.dst_start)) return false;
+  if (pos >= s.size() || s[pos] != ',') return false;
+  pos++;
+  if (!tz_parse_rule_(s, pos, out.dst_end)) return false;
+  return true;
+}
+#endif
+
+static bool apply_timezone_posix_(const std::string &posix) {
+#if defined(USE_TIME_TIMEZONE)
+  time::ParsedTimezone tz{};
+  if (!parse_posix_tz_(posix, tz)) return false;
+  time::set_global_tz(tz);
+#endif
+  return true;
+}
 
 static void js_escape(std::string &out, const std::string &s) {
   out += '"';
@@ -859,6 +1060,31 @@ void SpoolBuddyWeb::handle_ota_github_request_(AsyncWebServerRequest *request) {
 }
 
 void SpoolBuddyWeb::setup() {
+  // Runtime timezone: NVS value overrides the compile-time default baked into
+  // the SNTP component, so the Web UI can change it without a rebuild.
+  this->timezone_name_ = this->default_timezone_.empty() ? "Europe/Berlin" : this->default_timezone_;
+  {
+    std::string stored_tz;
+    nvs_handle_t h;
+    if (nvs_open(NVS_WIFI_NS, NVS_READONLY, &h) == ESP_OK) {
+      if (nvs_read_string_(h, NVS_TIMEZONE, stored_tz) && !stored_tz.empty()) {
+        this->timezone_name_ = stored_tz;
+      }
+      nvs_close(h);
+    }
+  }
+  {
+    const TimezoneOption *opt = find_timezone_option(this->timezone_name_);
+    if (opt == nullptr) {
+      this->timezone_name_ = "Europe/Berlin";
+      opt = find_timezone_option(this->timezone_name_);
+    }
+    if (opt != nullptr && !apply_timezone_posix_(opt->posix)) {
+      ESP_LOGW(TAG, "Could not apply timezone %s", this->timezone_name_.c_str());
+    }
+    ESP_LOGI(TAG, "Timezone: %s", this->timezone_name_.c_str());
+  }
+
   sync_wifi_credentials_nvs_(true);
   this->base_ = web_server_base::global_web_server_base;
   if (this->base_ == nullptr) {
@@ -1481,6 +1707,7 @@ void SpoolBuddyWeb::build_status_json_(std::string &out) {
   root.boolean("backend_api_key_set", !this->api_->get_api_key().empty());
   root.str("buddysearch_url",
            this->api_ != nullptr ? this->api_->get_buddysearch_url() : std::string());
+  root.str("timezone", this->timezone_name_);
   root.raw("printer", printer.done());
   root.raw("ams_units", arr(units));
   root.raw("storage_locations", arr(locations));
@@ -1522,6 +1749,35 @@ void SpoolBuddyWeb::build_inventory_json_(std::string &out) {
 }
 
 // ── Actions (main loop) ─────────────────────────────────────────────────────
+
+bool SpoolBuddyWeb::configure_timezone(const std::string &raw, std::string &error) {
+  std::string tz = raw;
+  size_t a = 0, b = tz.size();
+  while (a < b && (tz[a] == ' ' || tz[a] == '\t' || tz[a] == '\r' || tz[a] == '\n')) a++;
+  while (b > a && (tz[b - 1] == ' ' || tz[b - 1] == '\t' || tz[b - 1] == '\r' || tz[b - 1] == '\n')) b--;
+  tz = tz.substr(a, b - a);
+  if (tz.empty()) {
+    error = "Bitte eine Zeitzone angeben.";
+    return false;
+  }
+  const TimezoneOption *opt = find_timezone_option(tz);
+  if (opt == nullptr) {
+    error = "Unbekannte Zeitzone.";
+    return false;
+  }
+  if (!apply_timezone_posix_(opt->posix)) {
+    error = "Zeitzone konnte nicht angewendet werden.";
+    return false;
+  }
+  nvs_handle_t h;
+  if (nvs_open(NVS_WIFI_NS, NVS_READWRITE, &h) == ESP_OK) {
+    if (nvs_set_str(h, NVS_TIMEZONE, tz.c_str()) == ESP_OK) nvs_commit(h);
+    nvs_close(h);
+  }
+  this->timezone_name_ = tz;
+  ESP_LOGI(TAG, "Timezone set to %s", tz.c_str());
+  return true;
+}
 
 bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &body, std::string &error) {
   if (this->api_ == nullptr) {
@@ -1769,6 +2025,19 @@ bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &b
       return false;
     }
     this->api_->forward_search_to_buddysearch(query, ids);
+    return true;
+  }
+  if (path == "/api/actions/timezone") {
+    std::string tz;
+    if (!json_get_string(body, "timezone", tz)) {
+      error = "Bitte eine Zeitzone angeben.";
+      return false;
+    }
+    std::string msg;
+    if (!this->configure_timezone(tz, msg)) {
+      error = msg.empty() ? "Unbekannte Zeitzone." : msg;
+      return false;
+    }
     return true;
   }
   if (path == "/api/actions/hostname") {

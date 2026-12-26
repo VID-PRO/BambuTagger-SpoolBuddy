@@ -12,6 +12,8 @@
 ################################################################################
 
 substitutions:
+  # Timezone for the SNTP clock (POSIX TZ name, e.g. Europe/Berlin).
+  timezone: "Europe/Berlin"
   # Branch/tag/commit fetched for the components + espoolbuddy packages
   # below. Pin to a release tag instead of tracking main if you want
   # reproducible builds.
@@ -190,6 +192,8 @@ api:
 time:
   - platform: sntp
     id: sntp_time
+    # Explicit timezone so builds on CI/UTC hosts match the device.
+    timezone: ${timezone}
     # timezone is deliberately omitted: ESPHome bakes in the zone of the machine
     # running the compile (tzlocal, e.g. /etc/localtime). Set it explicitly here
     # — timezone: Europe/Berlin — when the build host is in a different zone

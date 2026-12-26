@@ -4,6 +4,7 @@ import { PageHeader, PageLoading } from '../components/PageHeader';
 import { Badge, Button, Callout, Card, MetaRow, Modal, ProgressBar, TextField } from '../components/ui';
 import { formatBytes, formatUptime } from '../lib/format';
 import { useSpoolBuddy } from '../lib/store';
+import { TIMEZONE_OPTIONS } from '../lib/timezones';
 
 export function SystemPage() {
   const k = useSpoolBuddy();
@@ -21,6 +22,8 @@ export function SystemPage() {
   const [backendSaving, setBackendSaving] = useState(false);
   const [buddyUrl, setBuddyUrl] = useState('');
   const [buddySaving, setBuddySaving] = useState(false);
+  const [timezone, setTimezone] = useState('Europe/Berlin');
+  const [tzSaving, setTzSaving] = useState(false);
 
   useEffect(() => {
     if (s?.backend_url) setBackendUrl(s.backend_url);
@@ -29,6 +32,10 @@ export function SystemPage() {
   useEffect(() => {
     if (s?.buddysearch_url) setBuddyUrl(s.buddysearch_url);
   }, [s?.buddysearch_url]);
+
+  useEffect(() => {
+    if (s?.timezone) setTimezone(s.timezone);
+  }, [s?.timezone]);
 
   if (!s) return <PageLoading />;
   const m = s.meta;
@@ -55,6 +62,13 @@ export function SystemPage() {
     const ok = await k.act('/api/actions/backend-config', payload, 'Bambuddy-Verbindung gespeichert \u2013 Verbindung wird hergestellt');
     if (ok) setApiKey('');
     setBackendSaving(false);
+  };
+
+  const saveTimezone = async () => {
+    setTzSaving(true);
+    const ok = await k.act('/api/actions/timezone', { timezone }, 'Zeitzone gespeichert');
+    setTzSaving(false);
+    if (ok) setTimezone(timezone);
   };
 
   const saveBuddySearch = async () => {
@@ -246,6 +260,36 @@ export function SystemPage() {
           Die Suche im Inventory sendet die aktuell gefundenen Spulen-IDs an diese Adresse
           (<code>POST /api/search</code>). Leerst du die Suche, wird die Markierung in BuddySearch aufgehoben.
         </p>
+      </Card>
+
+      <Card
+        eyebrow="ZEIT"
+        title="Zeitzone"
+        subtitle="Zeitzone für die Uhrzeit im Header und die geschätzte Endzeit auf der Startseite. Sommer-/Winterzeit wird automatisch berücksichtigt."
+        action={<Badge tone="accent" dot>{timezone}</Badge>}
+      >
+        <div className="sd-form-grid">
+          <div className="field">
+            <label className="field-label" htmlFor="sb-timezone">Zeitzone</label>
+            <select
+              id="sb-timezone"
+              className="input"
+              value={timezone}
+              onChange={(e) => setTimezone(e.target.value)}
+            >
+              {!TIMEZONE_OPTIONS.includes(timezone) && <option value={timezone}>{timezone}</option>}
+              {TIMEZONE_OPTIONS.map((tz) => (
+                <option key={tz} value={tz}>{tz}</option>
+              ))}
+            </select>
+            <p className="field-hint">Wird sofort angewendet (ohne Neustart) und im Gerät gespeichert.</p>
+          </div>
+        </div>
+        <div className="sd-printer-actions">
+          <Button icon={<Save size={16} />} loading={tzSaving} disabled={!timezone || tzSaving} onClick={() => void saveTimezone()}>
+            Zeitzone speichern
+          </Button>
+        </div>
       </Card>
 
       <div className="two-col">
