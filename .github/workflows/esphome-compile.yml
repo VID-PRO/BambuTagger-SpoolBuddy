@@ -26,6 +26,7 @@ on:
       - 'espoolbuddy_console.yaml'
       - 'espoolbuddy_console_pandatouch.yaml'
       - 'espoolbuddy_console_esp32-8048s043.yaml'
+      - 'espoolbuddy_console_esp32-8048s070.yaml'
       - 'espoolbuddy_console_scale.yaml'
       - 'espoolbuddy_console_scale_hx711.yaml'
       - 'espoolbuddy_console_lite.yaml'
@@ -59,13 +60,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Release images: WT32-SC01 Plus and Panda Touch, each with both BLE
-        # label printers (M220 + CT221B picker). WT32 uses the local HX711
-        # scale on SpoolEase Duo wiring; Panda Touch uses its built-in NAU7802.
+        # Release images: WT32-SC01 Plus, Panda Touch, Sunton ESP32-8048S043
+        # and Sunton ESP32-8048S070, each with both BLE label printers
+        # (M220 + CT221B picker). WT32 uses the local HX711 scale on SpoolEase
+        # Duo wiring; Panda Touch and both Sunton boards use the built-in
+        # NAU7802 on the external I2C bus.
         include:
           - config: espoolbuddy_console_scale_hx711.yaml
             label_printer: select
           - config: espoolbuddy_console_pandatouch.yaml
+            label_printer: select
+          - config: espoolbuddy_console_esp32-8048s043.yaml
+            label_printer: select
+          - config: espoolbuddy_console_esp32-8048s070.yaml
             label_printer: select
     steps:
       - name: Checkout
@@ -108,7 +115,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.platformio
-          key: platformio-${{ runner.os }}-${{ hashFiles('espoolbuddy_console.yaml', 'espoolbuddy_console_pandatouch.yaml', 'espoolbuddy_console_esp32-8048s043.yaml', 'espoolbuddy_console_scale.yaml', 'espoolbuddy_console_scale_hx711.yaml', 'espoolbuddy_console_lite.yaml', 'espoolbuddy_scale.yaml') }}
+          key: platformio-${{ runner.os }}-${{ hashFiles('espoolbuddy_console.yaml', 'espoolbuddy_console_pandatouch.yaml', 'espoolbuddy_console_esp32-8048s043.yaml', 'espoolbuddy_console_esp32-8048s070.yaml', 'espoolbuddy_console_scale.yaml', 'espoolbuddy_console_scale_hx711.yaml', 'espoolbuddy_console_lite.yaml', 'espoolbuddy_scale.yaml') }}
           restore-keys: |
             platformio-${{ runner.os }}-
 
@@ -137,6 +144,7 @@ jobs:
             espoolbuddy_console)                 name="WT32-SC01-Plus" ;;
             espoolbuddy_console_pandatouch)      name="PandaTouch" ;;
             espoolbuddy_console_esp32-8048s043)  name="Sunton-ESP32-8048S043" ;;
+            espoolbuddy_console_esp32-8048s070)  name="Sunton-ESP32-8048S070" ;;
             espoolbuddy_console_scale)           name="WT32-SC01-Plus-Scale" ;;
             espoolbuddy_console_scale_hx711)     name="WT32-SC01-Plus" ;;
             espoolbuddy_console_lite)            name="Lite" ;;

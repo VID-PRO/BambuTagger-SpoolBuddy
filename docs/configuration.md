@@ -14,6 +14,7 @@ Edit the top of your device's entry-point YAML to change these —
 [`espoolbuddy_console.yaml`](../espoolbuddy_console.yaml),
 [`espoolbuddy_console_pandatouch.yaml`](../espoolbuddy_console_pandatouch.yaml),
 [`espoolbuddy_console_esp32-8048s043.yaml`](../espoolbuddy_console_esp32-8048s043.yaml),
+[`espoolbuddy_console_esp32-8048s070.yaml`](../espoolbuddy_console_esp32-8048s070.yaml),
 [`espoolbuddy_console_scale.yaml`](../espoolbuddy_console_scale.yaml),
 [`espoolbuddy_console_scale_hx711.yaml`](../espoolbuddy_console_scale_hx711.yaml),
 [`espoolbuddy_console_lite.yaml`](../espoolbuddy_console_lite.yaml),
@@ -95,13 +96,16 @@ matching mode.
 | `reset_pin` | ✅ | ✅ | Optional; drives the PN532's RSTPDN line, which can recover a hung chip. Must be an open-drain output (`mode: {output: true, open_drain: true}`). Pulsed at every PN532 init and checked once per boot; left unused if the pulse has no effect |
 | `poll_interval`, `miss_threshold` | ✅ | ✅ | See the table above |
 
-The WT32-SC01 Plus console, the Sunton ESP32-8048S043 console and the Scale
-use SPI with IRQ. The Lite console uses I²C with IRQ, and the Panda Touch uses
-I²C without IRQ, because its port has only SDA/SCL (see the
-[Panda Touch](console-pandatouch.md#wiring-the-nfc-reader) and
-[Lite](console-lite.md#wiring-the-nfc-reader) wiring). Give the PN532 its own
-I²C bus rather than sharing the touch controller's: the reader is polled from
-its own task, without locking against other users of the bus.
+The WT32-SC01 Plus console and the Scale use SPI with IRQ. The Lite console
+uses I²C with IRQ, and the Panda Touch, Sunton ESP32-8048S043 and Sunton
+ESP32-8048S070 use I²C without IRQ on a dedicated external bus
+(SDA/SCL only — see the
+[Panda Touch](console-pandatouch.md#wiring-the-nfc-reader),
+[ESP32-8048S043](console-esp32-8048s043.md#wiring-the-nfc-reader-and-load-cell),
+[ESP32-8048S070](console-esp32-8048s070.md#wiring-the-nfc-reader-and-load-cell)
+and [Lite](console-lite.md#wiring-the-nfc-reader) wiring). Give the PN532 its
+own I²C bus rather than sharing the touch controller's: the reader is polled
+from its own task, without locking against other users of the bus.
 
 ## UI bundle
 
@@ -117,9 +121,11 @@ different kind of knob: it decides which version of this repo the build
 pulls its components, UI packages and images from — see
 [tracking `main` vs. pinning a release](setup.md#tracking-main-vs-pinning-a-release).
 
-The Panda Touch and Sunton ESP32-8048S043 consoles omit `speaker_id` entirely
-rather than setting it — see their
-[known limitations](console-pandatouch.md#known-limitations) for what that
+The Panda Touch, Sunton ESP32-8048S043 and Sunton ESP32-8048S070 consoles omit
+`speaker_id` entirely rather than setting it — see their known limitations
+([Panda Touch](console-pandatouch.md#known-limitations),
+[ESP32-8048S043](console-esp32-8048s043.md#known-limitations),
+[ESP32-8048S070](console-esp32-8048s070.md#known-limitations)) for what that
 changes. Leaving out the `bambuddy_nfc:` block works the same way on any
 console without a PN532: the NFC calls become no-ops and the NFC-in-sleep
 setting hides itself.

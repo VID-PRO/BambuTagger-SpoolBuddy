@@ -54,7 +54,7 @@ built into the console or provided by a separate **Scale** device:
     [SpoolmanScale NAU7802](docs/console-builtin-scale.md#spoolmanscale-hardware-nau7802)
     or the [SpoolEase Duo HX711 wiring](docs/console-builtin-scale.md#spoolese-duo-wiring-hx711)
     (`espoolbuddy_console_scale_hx711.yaml`), and the Sunton ESP32-8048S043
-    uses the same external NAU7802 as the Panda Touch.
+    and ESP32-8048S070 use the same external NAU7802 as the Panda Touch.
 - **Scale** *(optional, separate device)* — a load cell + NFC reader that
   weighs a spool and pushes the reading straight to the console, which
   relays it to Bambuddy. It never talks to Bambuddy itself, so it just
@@ -139,20 +139,20 @@ added manually.
 
 ## Pick your console
 
-| | [WT32-SC01 Plus](docs/console-wt32sc01.md) | [Panda Touch](docs/console-pandatouch.md) | [Sunton ESP32-8048S043](docs/console-esp32-8048s043.md) | [Lite](docs/console-lite.md) |
-| --- | --- | --- | --- | --- |
-| Screen | 3.5″, 480×320 | 5″, 800×480 | 4.3″, 800×480 | 1.47″, 172×320 (Waveshare ESP32-S3-Touch-LCD-1.47) |
-| NFC built in | ✅ PN532 on SPI | ✅ PN532 on I²C | ✅ PN532 on I²C | ✅ PN532 on I²C |
-| Scale | ✅ HX711 | ✅ NAU7802 on I²C | ✅ NAU7802 on I²C | ✅ NAU7802 on I²C |
-| Speaker built in | ✅ | ❌ | ❌ | ❌ |
-| 3D-printed case | [SpoolEase](https://github.com/VID-PRO/BambuTagger-SpoolBuddy/blob/main/3DPrints/BambuTagger-SpoolBuddy-Ease.3mf) | [PandaTouch](https://github.com/VID-PRO/BambuTagger-SpoolBuddy/blob/main/3DPrints/BambuTagger-SpoolBuddy.3mf) | — | — |
-| Why pick it | Full feature set, smaller footprint | Bigger screen, one self-contained board, less to wire | Cheap, widely available 800×480 board; NFC on the free microSD/header pins | Tiny and cheap; scan, load and Quick Weight with almost no tapping. No on-device spool management |
+| | [WT32-SC01 Plus](docs/console-wt32sc01.md) | [Panda Touch](docs/console-pandatouch.md) | [Sunton ESP32-8048S043](docs/console-esp32-8048s043.md) | [Sunton ESP32-8048S070](docs/console-esp32-8048s070.md) | [Lite](docs/console-lite.md) |
+| --- | --- | --- | --- | --- | --- |
+| Screen | 3.5″, 480×320 | 5″, 800×480 | 4.3″, 800×480 | 7.0″, 800×480 | 1.47″, 172×320 (Waveshare ESP32-S3-Touch-LCD-1.47) |
+| NFC built in | ✅ PN532 on SPI | ✅ PN532 on I²C | ✅ PN532 on I²C | ✅ PN532 on I²C | ✅ PN532 on I²C |
+| Scale | ✅ HX711 | ✅ NAU7802 on I²C | ✅ NAU7802 on I²C | ✅ NAU7802 on I²C | ✅ NAU7802 on I²C |
+| Speaker built in | ✅ | ❌ | ❌ | ❌ | ❌ |
+| 3D-printed case | [SpoolEase](https://github.com/VID-PRO/BambuTagger-SpoolBuddy/blob/main/3DPrints/BambuTagger-SpoolBuddy-Ease.3mf) | [PandaTouch](https://github.com/VID-PRO/BambuTagger-SpoolBuddy/blob/main/3DPrints/BambuTagger-SpoolBuddy.3mf) | — | — | — |
+| Why pick it | Full feature set, smaller footprint | Bigger screen, one self-contained board, less to wire | Cheap, widely available 800×480 board; NFC on the free microSD/header pins | Bigger 7″ screen on the same cheap 800×480 Sunton RGB board; NFC/scale on the header pins | Tiny and cheap; scan, load and Quick Weight with almost no tapping. No on-device spool management |
 
-The WT32-SC01 Plus, Panda Touch and Sunton ESP32-8048S043 run the identical
-tabbed UI — only the hardware pinout differs. The Lite runs a compact
-single-screen UI on top of the same firmware logic. Whichever you pick, you
-can add a [Scale](docs/scale.md) later for automatic weighing — it brings its
-own NFC reader too, and it can feed several consoles at once.
+The WT32-SC01 Plus, Panda Touch and Sunton ESP32-8048S043/ESP32-8048S070 run
+the identical tabbed UI — only the hardware pinout differs. The Lite runs a
+compact single-screen UI on top of the same firmware logic. Whichever you
+pick, you can add a [Scale](docs/scale.md) later for automatic weighing — it
+brings its own NFC reader too, and it can feed several consoles at once.
 
 ---
 

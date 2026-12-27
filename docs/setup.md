@@ -20,20 +20,26 @@ you're flashing:
 | Console — WT32-SC01 Plus | [`espoolbuddy_console.yaml`](../espoolbuddy_console.yaml) |
 | Console — Panda Touch | [`espoolbuddy_console_pandatouch.yaml`](../espoolbuddy_console_pandatouch.yaml) |
 | Console — Sunton ESP32-8048S043 | [`espoolbuddy_console_esp32-8048s043.yaml`](../espoolbuddy_console_esp32-8048s043.yaml) |
+| Console — Sunton ESP32-8048S070 | [`espoolbuddy_console_esp32-8048s070.yaml`](../espoolbuddy_console_esp32-8048s070.yaml) |
 | Console with built-in scale — [SpoolmanScale hardware](console-builtin-scale.md#spoolmanscale-hardware-nau7802) | [`espoolbuddy_console_scale.yaml`](../espoolbuddy_console_scale.yaml) |
 | Console with built-in scale - [SpoolEase Duo wiring (HX711)](console-builtin-scale.md#spoolese-duo-wiring-hx711) | [`espoolbuddy_console_scale_hx711.yaml`](../espoolbuddy_console_scale_hx711.yaml) |
 | Console — Lite (Waveshare ESP32-S3-Touch-LCD-1.47) | [`espoolbuddy_console_lite.yaml`](../espoolbuddy_console_lite.yaml) |
 | Scale | [`espoolbuddy_scale.yaml`](../espoolbuddy_scale.yaml) |
 
-The GitHub release ships two console images (each with `.bin` and `.ota.bin`):
+The GitHub release ships four console images (each with `.bin` and `.ota.bin`):
 `BambuTagger-SpoolBuddy_WT32-SC01-Plus_LabelPrinter.bin` for the WT32-SC01 Plus
 with the local HX711 scale on the
-[SpoolEase Duo wiring](console-builtin-scale.md#spoolese-duo-wiring-hx711), and
+[SpoolEase Duo wiring](console-builtin-scale.md#spoolese-duo-wiring-hx711),
 `BambuTagger-SpoolBuddy_PandaTouch_LabelPrinter.bin` for the Panda Touch with
-its built-in NAU7802 scale. Both include both Bluetooth label printers
-(Phomemo M220 + Clabel CT221B, selectable in **Settings > System > Label
-printer**). The WT32-SC01 Plus release is HX711-only; the SpoolmanScale NAU7802
-configuration is source-only and is not built by CI.
+its built-in NAU7802 scale,
+`BambuTagger-SpoolBuddy_Sunton-ESP32-8048S043_LabelPrinter.bin` for the Sunton
+ESP32-8048S043 with its built-in NAU7802 scale, and
+`BambuTagger-SpoolBuddy_Sunton-ESP32-8048S070_LabelPrinter.bin` for the Sunton
+ESP32-8048S070 with its built-in NAU7802 scale. All four include both
+Bluetooth label printers (Phomemo M220 + Clabel CT221B, selectable in
+**Settings > System > Label printer**). The WT32-SC01 Plus release is
+HX711-only; the SpoolmanScale NAU7802 configuration is source-only and is not
+built by CI.
 
 ## 1. Get Bambuddy running first
 

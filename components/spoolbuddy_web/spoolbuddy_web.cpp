@@ -763,6 +763,8 @@ static std::string ota_variant_asset_base() {
     name = "WT32-SC01-Plus";
   } else if (proj == "spoolbuddy.console" || friendly.find("Panda Touch") != std::string::npos) {
     name = "PandaTouch";
+  } else if (friendly.find("8048S070") != std::string::npos) {
+    name = "Sunton-ESP32-8048S070";
   } else if (friendly.find("8048S043") != std::string::npos) {
     name = "Sunton-ESP32-8048S043";
   }

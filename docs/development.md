@@ -16,7 +16,8 @@ For anyone poking at the code rather than just building the hardware:
 espoolbuddy/
 ├── espoolbuddy_console.yaml            # Console entry point (WT32-SC01 Plus: display + NFC + speaker)
 ├── espoolbuddy_console_pandatouch.yaml # Alternate console entry point (Panda Touch: display + NFC via I2C)
-├── espoolbuddy_console_esp32-8048s043.yaml # Alternate console entry point (Sunton ESP32-8048S043: display + NFC via SPI)
+├── espoolbuddy_console_esp32-8048s043.yaml # Alternate console entry point (Sunton ESP32-8048S043: display + NFC via I²C)
+├── espoolbuddy_console_esp32-8048s070.yaml # Alternate console entry point (Sunton ESP32-8048S070: display + NFC via I²C)
 ├── espoolbuddy_console_scale.yaml      # Alternate console entry point (WT32-SC01 Plus + NAU7802, SpoolmanScale wiring)
 ├── espoolbuddy_console_scale_hx711.yaml # Alternate console entry point (WT32-SC01 Plus + HX711 on SpoolEase Duo wiring)
 ├── espoolbuddy_console_lite.yaml       # Lite console entry point (Waveshare 1.47": display + NFC via I2C, Lite UI)
@@ -114,7 +115,8 @@ shows a picker when there is more than one. The BLE transport remembers an
 address per driver, so both BLE models can share it.
 
 `espoolbuddy_console.yaml`, `espoolbuddy_console_pandatouch.yaml`,
-`espoolbuddy_console_esp32-8048s043.yaml`, `espoolbuddy_console_scale.yaml`
+`espoolbuddy_console_esp32-8048s043.yaml`, `espoolbuddy_console_esp32-8048s070.yaml`,
+`espoolbuddy_console_scale.yaml`
 and `espoolbuddy_console_scale_hx711.yaml` pull in the same
 `espoolbuddy/bundles/console_full.yaml` bundle — the UI and app logic are
 written once and shared; only hardware pinout/wiring differs between the
@@ -134,7 +136,7 @@ carry that wiring inline, so it stays out of `app.yaml` to avoid duplicates.
 `.github/legacy/espoolbuddy_console.yaml` keeps a frozen copy of such a config
 for reference; it is no longer part of the release matrix.
 
-`components/` is pulled by all seven entry-point YAMLs via
+`components/` is pulled by all eight entry-point YAMLs via
 `external_components: source: git ...` pointed at this repo's own `main`
 branch, so each YAML also works as a standalone copy-paste example. The PNGs
 in `espoolbuddy/images/` are fetched the same way: `assets.yaml` builds their
@@ -147,9 +149,12 @@ you're doing the same. Its `--label-printer=<printer>` option also adds an
 optional label printer package to a full-UI console config (`m220`, `ct221b`,
 `select`, or `brother_ql`, which gets a placeholder `label_printer_host`).
 That's how CI builds the release images: the M220 + CT221B picker on the WT32-SC01
-Plus image (`espoolbuddy_console_scale_hx711.yaml`, local HX711 scale) and on
+Plus image (`espoolbuddy_console_scale_hx711.yaml`, local HX711 scale), on
 the Panda Touch image (`espoolbuddy_console_pandatouch.yaml`, local NAU7802
-scale). The other entry points stay in the repo for manual ESPHome builds.
+scale), and on the Sunton ESP32-8048S043 and ESP32-8048S070 images
+(`espoolbuddy_console_esp32-8048s043.yaml` and
+`espoolbuddy_console_esp32-8048s070.yaml`, both local NAU7802 scale). The
+other entry points stay in the repo for manual ESPHome builds.
 
 No other build tooling, no lint step, no unit tests — the closest thing to
 a test suite is a full firmware compile of every config, both locally

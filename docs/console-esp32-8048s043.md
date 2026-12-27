@@ -25,10 +25,11 @@ speaker, so the chimes are skipped like on the Panda Touch.
 
 > **Check you have the right board.** The `C` suffix is the capacitive GT911
 > variant this config targets. The `R` variant uses a resistive XPT2046 touch
-> controller and is **not** supported. The similarly named
-> `ESP32-4827S043` is only 480×272 and is not covered either. The common
-> N16R8 version (16 MB flash, 8 MB PSRAM) is required — the RGB frame buffer
-> lives in PSRAM.
+> controller and is **not** supported. The similar `ESP32-8048S070` is the
+> 7″ board with its own [build](console-esp32-8048s070.md) and a different
+> display pinout. The similarly named `ESP32-4827S043` is only 480×272 and is
+> not covered either. The common N16R8 version (16 MB flash, 8 MB PSRAM) is
+> required — the RGB frame buffer lives in PSRAM.
 
 ## Bill of materials
 

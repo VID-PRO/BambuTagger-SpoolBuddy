@@ -1,0 +1,408 @@
+################################################################################
+# SpoolBuddy Console — Sunton ESP32-8048S070 (ESP32-S3, 7.0" 800x480 RGB)
+#
+# Port of the Panda Touch console config to the Sunton ESP32-8048S070:
+#   - Display: ST7262/EK9716 800x480 RGB565 parallel panel, 16-bit RGB bus,
+#     DE mode. ESPHome's mipi_rgb component has a dedicated ESP32-8048S070
+#     model with this board's pinout and timings (DE=GPIO41, HSYNC=GPIO39,
+#     VSYNC=GPIO40, PCLK=GPIO42, 12.5 MHz). Note the 7" board swaps DE and
+#     VSYNC compared with the 4.3"/5" Sunton boards. There is no LCD reset pin.
+#   - Touch: GT911 capacitive touch on I2C (SDA=GPIO19, SCL=GPIO20,
+#     RST=GPIO38). The INT line is not wired on the stock board, so the
+#     touchscreen runs in polling mode. The 7" panel is natively landscape,
+#     so no touch axis transform is needed (unlike the 8048S043).
+#   - Backlight: PWM on GPIO2.
+#   - NFC: optional external PN532 in I2C mode on a separate I2C bus
+#     (SDA=GPIO17, SCL=GPIO18 on header P4), shared with the NAU7802
+#     load-cell ADC (address 0x2A), like on the Panda Touch. Set the
+#     PN532's DIP switches to I2C mode (switch 1 ON, switch 2 OFF).
+#     Without a PN532 the console still boots; NFC is just reported as not OK.
+#   - Scale: NAU7802 24-bit ADC + load cell on that external I2C bus.
+#   - No speaker on this board, so no speaker_id/rtttl is configured (same
+#     as the Panda Touch build: the chime calls no-op and the Sound setting
+#     hides itself).
+#   - Serial/upload goes through the onboard CH340C on UART0 (GPIO43/44),
+#     hence logger hardware_uart: UART0.
+#   - Hardware: ESP32-S3, 16MB flash, 8MB octal PSRAM.
+#
+# Display model reference:
+#   https://github.com/esphome/esphome/blob/dev/esphome/components/mipi_rgb/models/sunton.py
+# Board pinout reference:
+#   https://lcdwizard.com/boards/sunton-8048s070
+################################################################################
+
+substitutions:
+  # Timezone for the SNTP clock (POSIX TZ name, e.g. Europe/Berlin).
+  timezone: "Europe/Berlin"
+  # Branch/tag/commit fetched for the components + espoolbuddy packages
+  # below. Pin to a release tag instead of tracking main if you want
+  # reproducible builds.
+  espoolbuddy_ref: main
+  # Screen geometry consumed by espoolbuddy/lvgl.yaml's root page and
+  # lvgl: rotation — everything below the root sizes itself relative to its
+  # parent (flex/grid/pct), so these are the only resolution-specific values
+  # that need to change per console variant.
+  screen_width: "800"
+  screen_height: "480"
+  screen_rotation: "0"
+
+esphome:
+  name: bambutagger-spoolbuddy
+  friendly_name: ESPoolBuddy Console (ESP32-8048S070)
+  project:
+    name: espoolbuddy.console
+    # Version is centralized in espoolbuddy/version.yaml (included below).
+  on_boot:
+    - priority: 600
+      then:
+        - logger.log: "SpoolBuddy booting..."
+    - priority: -100
+      then:
+        - script.execute: nau_setup_calibration
+
+globals:
+  - id: nau_offset_calibrated
+    type: bool
+    initial_value: "false"
+  # When the NAU7802 last produced a conversion, and when it was last set up.
+  - id: nau_last_raw_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: nau_setup_ms
+    type: uint32_t
+    initial_value: "0"
+
+script:
+  # ESPHome's nau7802 driver doesn't run the chip's internal offset
+  # calibration itself. Wait out its 600 ms power-up in setup() first. The
+  # sensor below publishes nothing until this has succeeded, so nothing acts
+  # on a reading from before the baseline moved. If it fails, the scale stays
+  # out of service until a reboot rather than showing a wrong weight.
+  - id: nau_setup_calibration
+    mode: restart
+    then:
+      - delay: 2s
+      - nau7802.calibrate_internal_offset: spool_weight
+      # CTRL2 register: CALS (0x04) is set while calibrating, CAL_ERR (0x08) on failure.
+      - wait_until:
+          condition:
+            lambda: 'return !(id(spool_weight).reg(0x02).get() & 0x04);'
+          timeout: 5s
+      # Let a conversion from after the calibration reach the data registers.
+      - delay: 300ms
+      - lambda: |-
+          // Failed again while this ran: recovery starts over.
+          if (id(spool_weight).is_failed()) return;
+          if (id(spool_weight).reg(0x02).get() & 0x0C) {
+            ESP_LOGE("scale", "NAU7802 offset calibration failed, reboot to retry");
+            return;
+          }
+          id(nau_offset_calibrated) = true;
+
+interval:
+  # A NAU7802 that loses power comes back powered down and never converts
+  # again, and one missing at boot leaves its driver marked failed. Neither
+  # recovers by itself. So once the chip answers again after 5 s without a
+  # conversion, set it up the way boot does. Tare and calibration live in
+  # bambuddy_api and are kept.
+  - interval: 5s
+    then:
+      - lambda: |-
+          auto *nau = id(spool_weight);
+          const uint32_t now = millis();
+          if (now - id(nau_last_raw_ms) < 5000 || now - id(nau_setup_ms) < 5000) return;
+          uint8_t rev;
+          if (nau->read_register(0x1F, &rev, 1) != i2c::ERROR_OK) return;
+          id(nau_setup_ms) = now;
+          id(nau_offset_calibrated) = false;
+          if (nau->is_failed()) {
+            // A failed component is out of the loop and the scheduler. Put it
+            // back through setup as at boot, then into the loop, which
+            // finishes the offset calibration.
+            ESP_LOGW("scale", "NAU7802 found, setting it up");
+            nau->reset_to_construction_state();
+            nau->call();
+            if (nau->is_failed()) return;
+            nau->disable_loop();
+            nau->enable_loop();
+          } else {
+            ESP_LOGW("scale", "NAU7802 stopped converting, setting it up again");
+            nau->setup();
+            if (nau->is_failed()) return;
+          }
+          id(nau_setup_calibration).execute();
+
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  variant: ESP32S3
+  framework:
+    type: esp-idf
+    version: recommended
+    sdkconfig_options:
+      CONFIG_LWIP_MAX_SOCKETS: "24"
+      CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240: "y"
+      CONFIG_ESP32S3_DATA_CACHE_64KB: "y"
+      CONFIG_ESP32S3_DATA_CACHE_LINE_64B: "y"
+      CONFIG_ESP_TASK_WDT_TIMEOUT_S: "30"
+      CONFIG_PM_ENABLE: "y"
+      CONFIG_FREERTOS_USE_TICKLESS_IDLE: "y"
+      # Run code and read-only data from PSRAM instead of flash. Flash writes
+      # (OTA, NVS/preferences saves) disable the flash cache; these keep the
+      # RGB panel driver running meanwhile so the panel doesn't lose sync.
+      CONFIG_SPIRAM_FETCH_INSTRUCTIONS: "y"
+      CONFIG_SPIRAM_RODATA: "y"
+      # Faster LVGL rendering and JSON parsing at the cost of binary size.
+      CONFIG_COMPILER_OPTIMIZATION_PERF: "y"
+      # Network memory in PSRAM, leaving internal RAM for TLS handshakes.
+      CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC: "y"
+      CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP: "y"
+    advanced:
+      # ESPHome's loopTask runs setup()/App.loop() including lv_timer_handler()
+      # and every interval lambda; the nested flex/grid UI needs more than the
+      # default 8 KB stack.
+      loop_task_stack_size: 16384
+
+# ESP32-8048S070 uses an ESP32-S3-WROOM-1 with 8MB octal PSRAM.
+psram:
+  mode: octal
+  speed: 80MHz
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
+      ref: ${espoolbuddy_ref}
+      path: components
+    components: [bambuddy_api, bambuddy_nfc, spoolbuddy_web]
+    refresh: always
+
+packages:
+  espoolbuddy:
+    url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
+    ref: ${espoolbuddy_ref}
+    path: espoolbuddy
+    files: [bundles/console_full.yaml]
+    refresh: always
+  web_ui:
+    url: https://github.com/VID-PRO/BambuTagger-SpoolBuddy.git
+    ref: ${espoolbuddy_ref}
+    path: espoolbuddy
+    files: [web_ui.yaml]
+    refresh: always
+
+logger:
+  level: INFO
+  # The USB-C port is wired to the onboard CH340C USB-UART bridge on UART0
+  # (GPIO43/44), not to the ESP32-S3 native USB/JTAG pins (GPIO19/20 are the
+  # touch I2C bus on this board).
+  hardware_uart: UART0
+  baud_rate: 115200
+  logs:
+    scheduler: INFO
+    component: INFO
+    sensor: INFO
+    light: INFO
+    lvgl: INFO
+    touchscreen: INFO
+    wifi: INFO
+    api: INFO
+    ota: INFO
+    mdns: INFO
+    esp-tls: WARN
+    transport_base: WARN
+    HTTP_CLIENT: WARN
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: light
+  ap:
+    ssid: "ESPoolBuddy 8048S070"
+    password: "987654321"
+  on_connect:
+    - logger.log: "WiFi connected"
+  on_disconnect:
+    - logger.log: "WiFi disconnected"
+
+captive_portal:
+
+ota:
+  - platform: esphome
+    # Bare encryption block inherits the API encryption key below.
+    encryption:
+    # Blank the backlight during the OTA flash write so a stalled RGB panel
+    # shows no glitching; restore it on any non-reboot outcome.
+    on_begin:
+      - lambda: |-
+          id(backlight_pwm).set_level(0.0f);
+    on_error:
+      - lambda: |-
+          id(backlight_pwm).set_level(id(backlight_brightness_pct) / 100.0f);
+    on_abort:
+      - lambda: |-
+          id(backlight_pwm).set_level(id(backlight_brightness_pct) / 100.0f);
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  reboot_timeout: 0s
+
+time:
+  - platform: sntp
+    id: sntp_time
+    # Explicit timezone so builds on CI/UTC hosts match the device.
+    timezone: ${timezone}
+    # timezone is detected from the build host; set it explicitly here if
+    # the build machine is in a different zone than the console, e.g.:
+    # timezone: Europe/Berlin
+
+# ============================================================================
+# I2C ? GT911 touch on I2C0; PN532 + NAU7802 on external I2C1 (P4)
+# ============================================================================
+i2c:
+  # I2C0 ? GT911 touch controller (onboard)
+  - id: touch_i2c
+    sda: GPIO19
+    scl: GPIO20
+    frequency: 400000
+
+  # I2C1 ? external bus for the PN532 NFC reader (0x24) and the NAU7802
+  # load-cell ADC (0x2A): header P4, GPIO17 = SDA, GPIO18 = SCL, 3.3 V, GND.
+  # 100 kHz with a 10 ms timeout because the PN532 can stretch SCL.
+  - id: ext_i2c
+    sda: GPIO17
+    scl: GPIO18
+    frequency: 100000
+    timeout: 10ms
+
+# ============================================================================
+# BambuddyNFC ? PN532 via I2C on the external P4 bus (SDA=GPIO17, SCL=GPIO18)
+# Set the PN532's DIP switches to I2C mode (switch 1 ON, switch 2 OFF).
+# No IRQ wire: the external I2C bus exposes only SDA/SCL, so the reader
+# polls the status byte.
+# ============================================================================
+bambuddy_nfc:
+  id: nfc_reader
+  api_id: bambuddy     # id of the bambuddy_api component below (required link)
+  interface: i2c
+  i2c_id: ext_i2c
+  # address: 0x24      # PN532 default
+  poll_interval: 300   # ms between detect cycles (no IRQ, so this is always used)
+  miss_threshold: 3    # consecutive no-tag responses before declaring tag removed
+
+# ============================================================================
+# Sensors
+# ============================================================================
+sensor:
+  # Load cell. Publishes raw ADC counts: bambuddy_api applies tare and
+  # calibration itself, and stays in counts because Bambuddy stores the tare as
+  # an integer. About 1,160 counts/g measured on a 2 kg cell at these settings.
+  - platform: nau7802
+    id: spool_weight
+    name: "Load cell raw"
+    entity_category: diagnostic
+    disabled_by_default: true
+    i2c_id: ext_i2c
+    gain: 64
+    ldo_voltage: "3.0V"
+    samples_per_second: 20
+    # Just slower than the 50 ms conversion time, so it uses nearly every
+    # conversion without update() logging "No measurements ready!" by polling
+    # ahead of the ADC.
+    update_interval: 60ms
+    on_raw_value:
+      - lambda: id(nau_last_raw_ms) = millis();
+    filters:
+      - lambda: |-
+          if (!id(nau_offset_calibrated)) return {};
+          return x;
+      # Also rejects a lone bad sample: the driver ignores I2C read errors.
+      - median:
+          window_size: 31
+          send_every: 1
+      # More samples in the average so the displayed value and the tare/
+      # calibration capture don't jump around on a noisy empty pad.
+      - sliding_window_moving_average:
+          window_size: 96
+          send_every: 1
+      # Gain 64 halves the raw counts; double them again so the existing
+      # tare offset and calibration factor stay valid.
+      - multiply: 2
+      # If readings fall under load, swap A+/A- or add `multiply: -1` here.
+      # Tare and calibrate use the last value that passed this filter, so it
+      # stays small: about 0.09 g, just above the settled noise.
+      - delta: 300
+
+# ============================================================================
+# Backlight — PWM on GPIO2 (boost LED driver enable)
+# ============================================================================
+output:
+  - platform: ledc
+    pin: GPIO2
+    id: backlight_pwm
+    # 1 kHz: 44.1 kHz PWM made the backlight LED driver flicker/roll.
+    frequency: 1000Hz
+
+light:
+  - platform: monochromatic
+    output: backlight_pwm
+    name: "Display Backlight"
+    id: display_backlight
+    internal: true
+    restore_mode: ALWAYS_ON
+    default_transition_length: 0ms
+
+# ============================================================================
+# Display — ST7262/EK9716 800x480 RGB565 parallel panel, DE mode.
+# The ESPHome mipi_rgb model ESP32-8048S070 pre-fills this board's pinout and
+# timing: DE=GPIO41, HSYNC=GPIO39, VSYNC=GPIO40, PCLK=GPIO42 (12.5 MHz,
+# inverted), 30/16/210 H and 13/10/22 V porches, RGB data pins. Take care not
+# to reuse the 8048S043/S050 pinout: DE and VSYNC are swapped on the 7" board.
+# There is no LCD reset pin.
+# ============================================================================
+display:
+  - platform: mipi_rgb
+    model: ESP32-8048S070
+    id: main_display
+    update_interval: never
+    dimensions:
+      width: ${screen_width}
+      height: ${screen_height}
+    color_order: RGB
+    auto_clear_enabled: false
+
+# ============================================================================
+# Touch — GT911 capacitive touch on I2C
+# No interrupt_pin: the stock ESP32-8048S070 leaves the GT911 INT line
+# disconnected, so the driver polls every 50 ms. The 7" panel reports touch
+# in its native 800x480 landscape orientation, so no axis transform is needed.
+# ============================================================================
+touchscreen:
+  - platform: gt911
+    id: touch_screen
+    i2c_id: touch_i2c
+    reset_pin: GPIO38
+    update_interval: 50ms
+    on_touch:
+      - script.execute: wake_backlight   # console bundle
+
+# ============================================================================
+# BambuddyAPI — no speaker on this board, so speaker_id is omitted
+# ============================================================================
+bambuddy_api:
+  id: bambuddy
+  backend_url: !secret bambuddy_backend_url
+  api_key: !secret bambuddy_api_key
+  hostname: "SpoolBuddy-Console-8048S070"
+  backlight_id: display_backlight
+  scale:
+    type: local                 # weight from the NAU7802 above; tare/cal kept in NVS
+    sensor: spool_weight
+    stable_band: 500            # counts, about 0.43 g
+                                # The default 750ms can count a pause mid-placement as settled, at a partial load.
+    stable_after: 2s            # reading counts as settled after this long without a move
+    # timeout: 5s               # no reading for this long -> "No scale connected"
+  heartbeat_interval: 10        # seconds — tag scan triggers an immediate heartbeat
+  printer_poll_interval: 15     # seconds between AMS/printer status polls
+  sleep_factor: 12              # poll multiplier while asleep

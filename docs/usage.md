@@ -11,9 +11,10 @@
 # Using the device
 
 Screenshots are from the 480×320 WT32-SC01 Plus console with demo data. The
-Panda Touch and Sunton ESP32-8048S043 show the same screens at 800×480. The
-[Lite console](console-lite.md#using-it) has its own single-screen UI; its
-page shows the same situations, with the same demo data, on the Lite.
+Panda Touch and Sunton ESP32-8048S043/ESP32-8048S070 show the same screens at
+800×480. The [Lite console](console-lite.md#using-it) has its own
+single-screen UI; its page shows the same situations, with the same demo data,
+on the Lite.
 Scanning, auto-assign, Quick Weight, the archive and build-plate prompts,
 storage-location tags and sleep all work the same way there. Its page walks
 through every screen.
