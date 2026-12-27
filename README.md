@@ -144,7 +144,7 @@ added manually.
 | Screen | 3.5″, 480×320 | 5″, 800×480 | 4.3″, 800×480 | 7.0″, 800×480 | 1.47″, 172×320 (Waveshare ESP32-S3-Touch-LCD-1.47) |
 | NFC built in | ✅ PN532 on SPI | ✅ PN532 on I²C | ✅ PN532 on I²C | ✅ PN532 on I²C | ✅ PN532 on I²C |
 | Scale | ✅ HX711 | ✅ NAU7802 on I²C | ✅ NAU7802 on I²C | ✅ NAU7802 on I²C | ✅ NAU7802 on I²C |
-| Speaker built in | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Speaker built in | ✅ | ❌ | ❌ | ✅ | ❌ |
 | 3D-printed case | [SpoolEase](https://github.com/VID-PRO/BambuTagger-SpoolBuddy/blob/main/3DPrints/BambuTagger-SpoolBuddy-Ease.3mf) | [PandaTouch](https://github.com/VID-PRO/BambuTagger-SpoolBuddy/blob/main/3DPrints/BambuTagger-SpoolBuddy.3mf) | — | — | — |
 | Why pick it | Full feature set, smaller footprint | Bigger screen, one self-contained board, less to wire | Cheap, widely available 800×480 board; NFC on the free microSD/header pins | Bigger 7″ screen on the same cheap 800×480 Sunton RGB board; NFC/scale on the header pins | Tiny and cheap; scan, load and Quick Weight with almost no tapping. No on-device spool management |
 
