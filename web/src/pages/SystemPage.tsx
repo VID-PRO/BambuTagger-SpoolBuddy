@@ -1,22 +1,10 @@
 import { useEffect, useState } from 'react';
-import { CloudDownload, Cpu, Database, FileUp, HardDrive, Plus, RefreshCw, RotateCcw, Save, Search, Server, Tag, Trash2 } from 'lucide-react';
+import { CloudDownload, Cpu, Database, FileUp, HardDrive, RefreshCw, RotateCcw, Save, Server, Tag } from 'lucide-react';
 import { PageHeader, PageLoading } from '../components/PageHeader';
 import { Badge, Button, Callout, Card, MetaRow, Modal, ProgressBar, TextField } from '../components/ui';
 import { formatBytes, formatUptime } from '../lib/format';
 import { useSpoolBuddy } from '../lib/store';
 import { TIMEZONE_OPTIONS } from '../lib/timezones';
-
-const buddyHost = (url: string) => url.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-
-// Discovered devices are saved by their mDNS name (e.g. "bambutagger-buddysearch.local").
-// Keep a non-default port from the probed host; fall back to the IP/host only when no
-// mDNS hostname was resolved.
-const discoveredBuddyHost = (d: { host: string; hostname: string }) => {
-  if (!d.hostname) return buddyHost(d.host);
-  const portMatch = d.host.match(/:(\d+)$/);
-  const port = portMatch && portMatch[1] !== '80' ? `:${portMatch[1]}` : '';
-  return `${buddyHost(d.hostname)}${port}`;
-};
 
 export function SystemPage() {
   const k = useSpoolBuddy();
@@ -32,21 +20,12 @@ export function SystemPage() {
   const [backendUrl, setBackendUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [backendSaving, setBackendSaving] = useState(false);
-  const [buddyUrls, setBuddyUrls] = useState<string[]>(['']);
-  const [buddySaving, setBuddySaving] = useState(false);
-  const [scanRequested, setScanRequested] = useState(false);
   const [timezone, setTimezone] = useState('Europe/Berlin');
   const [tzSaving, setTzSaving] = useState(false);
-  const storedBuddyUrls = s?.buddysearch_urls ?? (s?.buddysearch_url ? [s.buddysearch_url] : []);
-  const storedBuddyKey = storedBuddyUrls.map(buddyHost).join('\n');
 
   useEffect(() => {
     if (s?.backend_url) setBackendUrl(s.backend_url);
   }, [s?.backend_url]);
-
-  useEffect(() => {
-    setBuddyUrls(storedBuddyKey ? storedBuddyKey.split('\n') : ['']);
-  }, [storedBuddyKey]);
 
   useEffect(() => {
     if (s?.timezone) setTimezone(s.timezone);
@@ -60,8 +39,6 @@ export function SystemPage() {
   const twActive = tw.stage !== 'none';
 
   const apiBase = k.backend?.baseUrl ?? '';
-  const discovery = s.buddysearch_discovery;
-  const discoveryRunning = scanRequested || Boolean(discovery?.running);
   const rawVer = m.project_version || m.firmware || '';
   const currentVer = rawVer ? (/^v/i.test(rawVer) ? rawVer : `v${rawVer}`) : '';
   const ghBusy = ghPhase === 'installing';
@@ -86,55 +63,6 @@ export function SystemPage() {
     const ok = await k.act('/api/actions/timezone', { timezone }, 'Zeitzone gespeichert');
     setTzSaving(false);
     if (ok) setTimezone(timezone);
-  };
-
-  const saveBuddySearch = async () => {
-    if (buddyUrls.length > 8) {
-      k.toast('Maximal 8 BuddySearch-Geräte werden unterstützt.', 'error');
-      return;
-    }
-    const hosts = buddyUrls.map(buddyHost).filter(Boolean);
-    if (hosts.some((h) => /[\s/?#@]/.test(h) || h.includes('://'))) {
-      k.toast('Bitte nur Hostname oder IP-Adresse angeben (ohne Pfad).', 'error');
-      return;
-    }
-    if (new Set(hosts).size !== hosts.length) {
-      k.toast('Jede BuddySearch-Adresse darf nur einmal vorkommen.', 'error');
-      return;
-    }
-    const urls = hosts.map((h) => `http://${h}`);
-    setBuddySaving(true);
-    const ok = await k.act(
-      '/api/actions/buddysearch-config',
-      { urls },
-      urls.length === 0
-        ? 'BuddySearch-Weiterleitung deaktiviert'
-        : urls.length === 1
-          ? 'BuddySearch-Ziel gespeichert'
-          : `${urls.length} BuddySearch-Ziele gespeichert`,
-    );
-    if (ok) setBuddyUrls(hosts.length ? hosts : ['']);
-    setBuddySaving(false);
-  };
-
-  const scanBuddySearch = async () => {
-    setScanRequested(true);
-    await k.act('/api/actions/buddysearch-scan', {}, 'Suche nach BuddySearch-Geräten gestartet');
-    setScanRequested(false);
-  };
-
-  const addBuddySearchHost = (host: string) => {
-    const h = buddyHost(host);
-    if (!h) return;
-    setBuddyUrls((list) => {
-      const cleaned = list.map((u) => u.trim()).filter(Boolean);
-      if (cleaned.length >= 8) return cleaned.length ? cleaned : [''];
-      if (cleaned.some((u) => buddyHost(u).toLowerCase() === h.toLowerCase())) {
-        return cleaned.length ? cleaned : [''];
-      }
-      cleaned.push(h);
-      return cleaned;
-    });
   };
 
   const checkGh = async () => {
@@ -285,143 +213,6 @@ export function SystemPage() {
         </div>
         {s.status_message && s.backend_state !== 'registered' && (
           <p className="field-hint">{s.status_message}</p>
-        )}
-      </Card>
-
-      <Card
-        eyebrow="BUDDYSEARCH"
-        title="Regal-Markierung"
-        subtitle="Die Suche im Inventory leitet die gefundenen Spulen an bis zu 8 BuddySearch-Geräte weiter. Jedes Gerät markiert nur die Spulen auf seinen eigenen Regalen."
-        action={
-          <Badge tone={buddyUrls.some((u) => u.trim()) ? 'accent' : 'muted'} dot>
-            {buddyUrls.some((u) => u.trim()) ? 'Weiterleitung aktiv' : 'Deaktiviert'}
-          </Badge>
-        }
-      >
-        <div className="buddy-urls">
-          {buddyUrls.map((url, i) => (
-            <div className="buddy-url-row" key={i}>
-              <TextField
-                label={`BuddySearch-Host ${i + 1}`}
-                value={url}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setBuddyUrls((list) => list.map((item, idx) => (idx === i ? value : item)));
-                }}
-                placeholder="bambutagger-buddysearch.local"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <Button
-                variant="outline"
-                icon={<Trash2 size={15} />}
-                aria-label={`BuddySearch-Host ${i + 1} entfernen`}
-                title="Entfernen"
-                onClick={() =>
-                  setBuddyUrls((list) =>
-                    list.length <= 1 ? [''] : list.filter((_, idx) => idx !== i),
-                  )
-                }
-              />
-            </div>
-          ))}
-        </div>
-        <div className="sd-printer-actions">
-          <Button
-            variant="outline"
-            icon={<Search size={15} />}
-            loading={discoveryRunning}
-            disabled={discoveryRunning}
-            onClick={() => void scanBuddySearch()}
-          >
-            BuddySearch-Geräte suchen
-          </Button>
-          <Button
-            variant="outline"
-            icon={<Plus size={15} />}
-            disabled={buddyUrls.length >= 8}
-            onClick={() => setBuddyUrls((list) => [...list, ''])}
-          >
-            Weiteres Gerät hinzufügen
-          </Button>
-          <Button
-            icon={<Save size={16} />}
-            loading={buddySaving}
-            disabled={buddySaving}
-            onClick={() => void saveBuddySearch()}
-          >
-            BuddySearch-Ziele speichern
-          </Button>
-        </div>
-        <p className="field-hint">
-          Nur Hostname oder IP-Adresse der BuddySearch-Geräte, z. B. <code>192.168.1.125</code> oder{' '}
-          <code>bambutagger-buddysearch.local</code>; <code>http://</code> wird automatisch ergänzt (Port 80).
-          Die Suche sendet die aktuell gefundenen Spulen-IDs per <code>POST /api/search</code> an alle
-          eingetragenen Geräte; leerst du die Suche, wird die Markierung auf allen Geräten aufgehoben.
-          Eine leere Liste deaktiviert die Weiterleitung.
-        </p>
-        {discovery && (discovery.running || discovery.done || discovery.results.length > 0 || discovery.message) && (
-          <div className="discovery-panel">
-            {discovery.running ? (
-              <p className="field-hint">
-                Suche läuft … BuddySearch-Geräte werden per mDNS im lokalen Netzwerk gesucht und über{' '}
-                <code>/api/meta</code> geprüft.
-              </p>
-            ) : (
-              <>
-                {discovery.message && <p className="field-hint">{discovery.message}</p>}
-                {discovery.results.length > 0 && (
-                  <div className="discovery-list">
-                    {discovery.results.map((d) => {
-                      const host = buddyHost(d.host);
-                      const importHost = discoveredBuddyHost(d);
-                      const already = buddyUrls.some((u) => {
-                        const bu = buddyHost(u).toLowerCase();
-                        if (!bu) return false;
-                        return (
-                          bu === host.toLowerCase() ||
-                          bu === importHost.toLowerCase() ||
-                          (d.ip && bu === d.ip.toLowerCase()) ||
-                          (d.hostname && bu === buddyHost(d.hostname).toLowerCase())
-                        );
-                      });
-                      const full = buddyUrls.map((u) => u.trim()).filter(Boolean).length >= 8;
-                      const meta = [
-                        d.ip && d.ip !== d.hostname ? d.ip : host,
-                        d.version ? `v${d.version}` : '',
-                        d.chip,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ');
-                      return (
-                        <div className="discovery-row" key={`${d.host}-${d.mac}`}>
-                          <div className="discovery-info">
-                            <strong>{d.hostname || d.host}</strong>
-                            <span className="discovery-meta">{meta}</span>
-                          </div>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            icon={<Plus size={14} />}
-                            disabled={already || full || !importHost}
-                            onClick={() => addBuddySearchHost(importHost)}
-                          >
-                            {already ? 'Bereits eingetragen' : full ? 'Max. 8 Geräte' : 'Hinzufügen'}
-                          </Button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-                {discovery.results.length > 0 && (
-                  <p className="field-hint">
-                    Gefundene Geräte werden mit ihrem mDNS-Namen (z. B. <code>…local</code>) übernommen; falls kein
-                    mDNS-Name aufgelöst wurde, mit IP-Adresse.
-                  </p>
-                )}
-              </>
-            )}
-          </div>
         )}
       </Card>
 

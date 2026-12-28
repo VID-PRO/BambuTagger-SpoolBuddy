@@ -410,98 +410,53 @@ static std::string arr(const std::vector<std::string> &items) {
   return o;
 }
 
-static std::string location_shelf_json(const bambuddy_api::LocationShelfConfig &sh) {
+static std::string wled_shelf_json(const bambuddy_api::WledShelfConfig &sh) {
   Obj o;
   o.str("name", sh.name);
-  o.num("pin", sh.pin);
   o.boolean("enabled", sh.enabled);
+  if (sh.url.empty()) o.null("url");
+  else o.str("url", sh.url);
+  o.num("segment_id", sh.segment_id);
   o.num("rows", sh.rows);
   o.num("cols", sh.cols);
-  o.num("pixelsPerSpool", sh.pixels_per_spool);
+  o.num("pixels_per_spool", sh.pixels_per_spool);
   return o.done();
 }
 
-static std::string locations_target_json(const bambuddy_api::LocationTargetConfig &t) {
+static std::string wled_config_json(const bambuddy_api::WledConfigState &st) {
   Obj o;
-  o.str("url", t.url);
-  o.boolean("loaded", t.loaded);
-  std::vector<std::string> pins;
-  pins.reserve(t.allowed_pins.size());
-  for (int p : t.allowed_pins) pins.push_back(std::to_string(p));
-  o.raw("allowedPins", arr(pins));
+  o.boolean("loaded", st.loaded);
+  o.boolean("loading", st.loading);
+  o.boolean("saving", st.saving);
+  o.str("error", st.error);
+  o.num("generation", st.generation);
+  Obj c;
+  c.boolean("enabled", st.config.enabled);
+  c.str("location_format", st.config.location_format);
+  c.num("brightness", st.config.brightness);
+  c.str("color", st.config.color);
+  c.boolean("pulse", st.config.pulse);
+  c.boolean("spool_color", st.config.spool_color);
   std::vector<std::string> shelves;
-  shelves.reserve(t.shelves.size());
-  for (const auto &sh : t.shelves) shelves.push_back(location_shelf_json(sh));
-  o.raw("shelves", arr(shelves));
+  shelves.reserve(st.config.shelves.size());
+  for (const auto &sh : st.config.shelves) shelves.push_back(wled_shelf_json(sh));
+  c.raw("shelves", arr(shelves));
+  o.raw("config", c.done());
   return o.done();
 }
 
-static std::string locations_led_json(bambuddy_api::BambuddyAPIComponent *api) {
-  const bambuddy_api::LocationLedConfig led =
-      api != nullptr ? api->get_location_led() : bambuddy_api::LocationLedConfig{};
-  Obj o;
-  o.num("brightness", led.brightness);
-  o.str("highlightColor", led.highlight_color);
-  o.boolean("pulse", led.pulse);
-  o.boolean("spoolColor", led.spool_color);
-  return o.done();
-}
-
-static std::string locations_config_json(bambuddy_api::BambuddyAPIComponent *api) {
-  Obj o;
-  o.str("locationFormat", api != nullptr ? api->get_location_format() : std::string());
-  o.raw("led", locations_led_json(api));
-  o.boolean("saved", api != nullptr && api->get_locations_config_saved());
-  std::vector<std::string> targets;
-  if (api != nullptr) {
-    for (const auto &t : api->get_location_targets()) targets.push_back(locations_target_json(t));
-  }
-  o.raw("targets", arr(targets));
-  return o.done();
-}
-
-static std::string locations_sync_json(bambuddy_api::BambuddyAPIComponent *api) {
-  const bambuddy_api::LocationsSyncStatus st =
-      api != nullptr ? api->get_locations_sync_status() : bambuddy_api::LocationsSyncStatus{};
-  Obj o;
-  o.boolean("running", st.running);
-  o.str("mode", st.mode);
-  o.num("done", st.done);
-  o.num("total", st.total);
-  std::vector<std::string> results;
-  results.reserve(st.results.size());
-  for (const auto &r : st.results) {
-    Obj ro;
-    ro.str("url", r.url);
-    ro.boolean("ok", r.ok);
-    ro.str("message", r.message);
-    results.push_back(ro.done());
-  }
-  o.raw("results", arr(results));
-  return o.done();
-}
-
-static std::string buddysearch_discovery_json(bambuddy_api::BambuddyAPIComponent *api) {
-  const bambuddy_api::BuddySearchDiscoveryStatus st =
-      api != nullptr ? api->get_buddysearch_discovery() : bambuddy_api::BuddySearchDiscoveryStatus{};
+static std::string wled_test_json(const bambuddy_api::WledTestResult &st) {
   Obj o;
   o.boolean("running", st.running);
   o.boolean("done", st.done);
-  o.num("generation", st.generation);
+  o.boolean("ok", st.ok);
+  o.str("url", st.url);
   o.str("message", st.message);
-  std::vector<std::string> items;
-  items.reserve(st.results.size());
-  for (const auto &r : st.results) {
-    Obj ro;
-    ro.str("host", r.host);
-    ro.str("hostname", r.hostname);
-    ro.str("ip", r.ip);
-    ro.str("version", r.version);
-    ro.str("chip", r.chip);
-    ro.str("mac", r.mac);
-    items.push_back(ro.done());
-  }
-  o.raw("results", arr(items));
+  o.str("name", st.name);
+  o.str("version", st.version);
+  o.num("leds", st.leds);
+  o.num("max_segments", st.max_segments);
+  o.num("generation", st.generation);
   return o.done();
 }
 
@@ -1581,6 +1536,7 @@ static std::string inventory_spool_json(const bambuddy_api::InventorySpool &s) {
   o.str("brand", s.brand);
   o.str("color_name", s.color_name);
   o.str("color_hex", s.color_hex);
+  o.str("rgba", s.rgba);
   o.str("location", s.location);
   o.num("location_id", s.location_id);
   o.dbl("net_weight_g", s.net_weight_g, 1);
@@ -1771,6 +1727,7 @@ void SpoolBuddyWeb::build_status_json_(std::string &out) {
   // printer telemetry
   Obj printer;
   printer.boolean("connected", s.printer_connected);
+  printer.boolean("error", s.printer_error);
   printer.dbl("nozzle_temp", s.nozzle_temp, 1);
   printer.dbl("nozzle_target", s.nozzle_target, 1);
   printer.dbl("bed_temp", s.bed_temp, 1);
@@ -1842,24 +1799,13 @@ void SpoolBuddyWeb::build_status_json_(std::string &out) {
   root.num("selected_printer_idx", s.selected_printer_idx);
   root.str("selected_printer_id", s.selected_printer_id);
   root.boolean("printer_connected", s.printer_connected);
+  root.boolean("printer_error", s.printer_error);
   root.raw("printers", arr(printers));
   root.raw("wifi_scan", wifi_scan.done());
   root.str("backend_url", this->api_->get_backend_url());
   root.boolean("backend_api_key_set", !this->api_->get_api_key().empty());
-  std::vector<std::string> buddy_urls =
-      this->api_ != nullptr ? this->api_->get_buddysearch_urls() : std::vector<std::string>{};
-  std::vector<std::string> buddy_urls_json;
-  buddy_urls_json.reserve(buddy_urls.size());
-  for (const auto &u : buddy_urls) {
-    std::string e;
-    js_escape(e, u);
-    buddy_urls_json.push_back(std::move(e));
-  }
-  root.raw("buddysearch_urls", arr(buddy_urls_json));
-  root.str("buddysearch_url", buddy_urls.empty() ? std::string() : buddy_urls.front());
-  root.raw("buddysearch_discovery", buddysearch_discovery_json(this->api_));
-  root.raw("locations_config", locations_config_json(this->api_));
-  root.raw("locations_sync", locations_sync_json(this->api_));
+  root.raw("wled_config", wled_config_json(s.wled_config));
+  root.raw("wled_test", wled_test_json(s.wled_test));
   root.str("timezone", this->timezone_name_);
   root.raw("printer", printer.done());
   root.raw("ams_units", arr(units));
@@ -2156,40 +2102,48 @@ bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &b
     this->api_->dismiss_plate_clear_popup();
     return true;
   }
-  if (path == "/api/actions/buddysearch-config") {
-    std::vector<std::string> urls;
-    if (!json_get_string_array(body, "urls", urls)) {
-      std::string url;
-      if (json_get_string(body, "url", url) || json_get_string(body, "buddysearch_url", url)) {
-        urls.push_back(url);
-      } else {
-        error = "Bitte BuddySearch-URLs angeben.";
+  if (path == "/api/actions/wled-search") {
+    JsonDocument doc;
+    DeserializationError jerr = deserializeJson(doc, body.c_str());
+    if (jerr || !doc.is<JsonObject>()) {
+      error = "Ungueltiger Such-JSON.";
+      return false;
+    }
+    if (!doc["spools"].is<JsonArray>()) {
+      error = "spools muss eine Liste sein.";
+      return false;
+    }
+    JsonArray spools_json = doc["spools"].as<JsonArray>();
+    std::vector<bambuddy_api::WledSpoolRef> refs;
+    for (JsonVariant v : spools_json) {
+      if (refs.size() >= 10000) break;
+      JsonObject o = v.as<JsonObject>();
+      if (o.isNull()) {
+        error = "Ungueltiger Spuleneintrag.";
         return false;
       }
+      if (!o["id"].is<int>()) {
+        error = "spools.id muss eine Ganzzahl sein.";
+        return false;
+      }
+      bambuddy_api::WledSpoolRef ref;
+      ref.id = o["id"].as<int>();
+      if (o["storage_location"].is<const char *>()) {
+        ref.storage_location = o["storage_location"].as<const char *>();
+      }
+      if (o["rgba"].is<const char *>()) {
+        ref.rgba = o["rgba"].as<const char *>();
+      }
+      refs.push_back(std::move(ref));
     }
-    std::string msg;
-    if (!this->api_->configure_buddysearch_urls(urls, msg)) {
-      error = msg.empty() ? "Ungueltige BuddySearch-URL." : msg;
-      return false;
-    }
+    this->api_->forward_search_to_wled(refs);
     return true;
   }
-  if (path == "/api/actions/buddysearch-search") {
-    std::string query;
-    json_get_string(body, "query", query);
-    std::vector<int> ids;
-    if (!json_get_int_array(body, "ids", ids)) {
-      error = "ids muss eine Liste sein.";
-      return false;
-    }
-    this->api_->forward_search_to_buddysearch(query, ids);
+  if (path == "/api/actions/wled-config-load") {
+    this->api_->request_wled_config();
     return true;
   }
-  if (path == "/api/actions/buddysearch-scan") {
-    this->api_->request_buddysearch_discovery();
-    return true;
-  }
-  if (path == "/api/actions/locations-config") {
+  if (path == "/api/actions/wled-config") {
     JsonDocument doc;
     DeserializationError jerr = deserializeJson(doc, body.c_str());
     if (jerr || !doc.is<JsonObject>()) {
@@ -2197,72 +2151,54 @@ bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &b
       return false;
     }
     JsonObject root = doc.as<JsonObject>();
-    if (!root["targets"].is<JsonArray>()) {
-      error = "targets muss eine Liste sein.";
+    bambuddy_api::WledSpoolSearchConfig cfg;
+    if (root["enabled"].is<bool>()) cfg.enabled = root["enabled"].as<bool>();
+    if (root["location_format"].is<const char *>()) {
+      cfg.location_format = root["location_format"].as<const char *>();
+    }
+    if (root["brightness"].is<int>()) cfg.brightness = root["brightness"].as<int>();
+    if (root["color"].is<const char *>()) cfg.color = root["color"].as<const char *>();
+    if (root["pulse"].is<bool>()) cfg.pulse = root["pulse"].as<bool>();
+    if (root["spool_color"].is<bool>()) cfg.spool_color = root["spool_color"].as<bool>();
+    if (!root["shelves"].isNull() && !root["shelves"].is<JsonArray>()) {
+      error = "shelves muss eine Liste sein.";
       return false;
     }
-    if (!root["led"].is<JsonObject>()) {
-      error = "led fehlt.";
-      return false;
-    }
-    JsonObject led_obj = root["led"].as<JsonObject>();
-    if (!led_obj["pulse"].is<bool>() || !led_obj["spoolColor"].is<bool>()) {
-      error = "led.pulse und led.spoolColor muessen boolesch sein.";
-      return false;
-    }
-    bambuddy_api::LocationLedConfig led;
-    led.brightness = led_obj["brightness"] | -1;
-    led.highlight_color = led_obj["highlightColor"] | "";
-    led.pulse = led_obj["pulse"].as<bool>();
-    led.spool_color = led_obj["spoolColor"].as<bool>();
-    const std::string fmt = root["locationFormat"] | "";
-    std::vector<bambuddy_api::LocationTargetConfig> targets;
-    for (JsonVariant tv : root["targets"].as<JsonArray>()) {
-      JsonObject t = tv.as<JsonObject>();
-      if (t.isNull()) {
-        error = "Ungueltiger Target-Eintrag.";
-        return false;
-      }
-      bambuddy_api::LocationTargetConfig tc;
-      tc.url = t["url"] | "";
-      if (tc.url.empty()) {
-        error = "Target-URL fehlt.";
-        return false;
-      }
-      if (!t["shelves"].is<JsonArray>()) {
-        error = "shelves muss eine Liste sein.";
-        return false;
-      }
-      for (JsonVariant sv : t["shelves"].as<JsonArray>()) {
+    JsonArray shelves_json = root["shelves"].as<JsonArray>();
+    if (!shelves_json.isNull()) {
+      for (JsonVariant sv : shelves_json) {
+        if (cfg.shelves.size() >= 4) {
+          error = "Maximal 4 Regale.";
+          return false;
+        }
         JsonObject s = sv.as<JsonObject>();
         if (s.isNull()) {
           error = "Ungueltiger Regal-Eintrag.";
           return false;
         }
-        bambuddy_api::LocationShelfConfig sh;
-        sh.name = s["name"] | "";
-        sh.pin = s["pin"] | -1;
-        sh.enabled = s["enabled"] | false;
-        sh.rows = s["rows"] | -1;
-        sh.cols = s["cols"] | -1;
-        sh.pixels_per_spool = s["pixelsPerSpool"] | -1;
-        tc.shelves.push_back(std::move(sh));
+        bambuddy_api::WledShelfConfig sh;
+        if (s["name"].is<const char *>()) sh.name = s["name"].as<const char *>();
+        if (s["enabled"].is<bool>()) sh.enabled = s["enabled"].as<bool>();
+        if (s["url"].is<const char *>()) sh.url = s["url"].as<const char *>();
+        if (s["segment_id"].is<int>()) sh.segment_id = s["segment_id"].as<int>();
+        if (s["rows"].is<int>()) sh.rows = s["rows"].as<int>();
+        if (s["cols"].is<int>()) sh.cols = s["cols"].as<int>();
+        if (s["pixels_per_spool"].is<int>()) {
+          sh.pixels_per_spool = s["pixels_per_spool"].as<int>();
+        }
+        cfg.shelves.push_back(std::move(sh));
       }
-      targets.push_back(std::move(tc));
     }
-    std::string msg;
-    if (!this->api_->configure_locations(fmt, led, targets, msg)) {
-      error = msg.empty() ? "Locations-Konfiguration ungueltig." : msg;
-      return false;
-    }
+    this->api_->save_wled_config(cfg);
     return true;
   }
-  if (path == "/api/actions/locations-pull") {
-    bool include_shared = false;
-    if (!json_get_bool(body, "includeShared", include_shared)) {
-      json_get_bool(body, "includeFormat", include_shared);
+  if (path == "/api/actions/wled-test-connection") {
+    std::string url;
+    if (!json_get_string(body, "url", url) || url.empty()) {
+      error = "Bitte eine WLED-URL angeben.";
+      return false;
     }
-    this->api_->request_locations_pull(include_shared);
+    this->api_->test_wled_connection(url);
     return true;
   }
   if (path == "/api/actions/timezone") {

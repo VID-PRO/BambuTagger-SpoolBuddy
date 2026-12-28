@@ -3,34 +3,17 @@ import type {
   ActionResponse,
   AmsTray,
   AmsUnit,
-  BuddySearchDiscoveryStatus,
   DeviceMeta,
   FilamentInfo,
   InventoryResponse,
   InventorySpool,
   JsonObject,
-  LocationLedConfig,
-  LocationShelfConfig,
-  LocationsSyncStatus,
-  LocationTargetConfig,
   PrinterInfo,
   StatusResponse,
   TagFilamentInfo,
+  WledSpoolSearchConfig,
+  WledTestResult,
 } from './types';
-
-const DEFAULT_LOCATION_PINS = [10, 11, 12, 13, 14, 17, 18];
-const DEFAULT_SHELF_PINS = [10, 11, 12, 13];
-
-function defaultLocationShelves(): LocationShelfConfig[] {
-  return DEFAULT_SHELF_PINS.map((pin) => ({
-    name: '',
-    pin,
-    enabled: false,
-    rows: 4,
-    cols: 5,
-    pixelsPerSpool: 2,
-  }));
-}
 
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
@@ -84,25 +67,25 @@ const EMPTY_TAG_FILAMENT: TagFilamentInfo = {
 
 const INVENTORY: InventorySpool[] = [
   {
-    id: 12, material: 'PLA', subtype: 'Basic', brand: 'Bambu Lab', color_name: 'Jade White', color_hex: 'F2F2EE',
-    location: 'Regal A', location_id: 1, net_weight_g: 1000, weight_used_g: 316, remaining_g: 684, core_weight_g: 210,
+    id: 12, material: 'PLA', subtype: 'Basic', brand: 'Bambu Lab', color_name: 'Jade White', color_hex: 'F2F2EE', rgba: 'F2F2EEFF',
+    location: 'Billy-01 Row 1 Col 1', location_id: 1, net_weight_g: 1000, weight_used_g: 316, remaining_g: 684, core_weight_g: 210,
     last_scale_weight_g: 894, cost_per_kg: 19.99, nozzle_temp_min: 190, nozzle_temp_max: 230,
     tag_uid: 'A3F19C2B', slicer_filament: 'Bambu PLA Basic', tagged: true,
   },
   {
-    id: 15, material: 'PETG', subtype: 'HF', brand: 'Bambu Lab', color_name: 'Schwarz', color_hex: '1B1C1E',
-    location: 'AMS A · Slot 2', location_id: 0, net_weight_g: 1000, weight_used_g: 588, remaining_g: 412, core_weight_g: 210,
+    id: 15, material: 'PETG', subtype: 'HF', brand: 'Bambu Lab', color_name: 'Schwarz', color_hex: '1B1C1E', rgba: '1B1C1EFF',
+    location: 'Billy-01 Row 2 Col 3', location_id: 0, net_weight_g: 1000, weight_used_g: 588, remaining_g: 412, core_weight_g: 210,
     last_scale_weight_g: 622, cost_per_kg: 22.99, nozzle_temp_min: 230, nozzle_temp_max: 260,
     tag_uid: '7C42E8D1', slicer_filament: 'Bambu PETG HF', tagged: true,
   },
   {
-    id: 18, material: 'PLA', subtype: 'Galaxy', brand: 'Bambu Lab', color_name: 'Sunset Orange', color_hex: 'E8632A',
-    location: 'Regal B', location_id: 2, net_weight_g: 1000, weight_used_g: 110, remaining_g: 890, core_weight_g: 210,
+    id: 18, material: 'PLA', subtype: 'Galaxy', brand: 'Bambu Lab', color_name: 'Sunset Orange', color_hex: 'E8632A', rgba: 'E8632AFF',
+    location: 'Billy-01 Row 3 Col 2', location_id: 2, net_weight_g: 1000, weight_used_g: 110, remaining_g: 890, core_weight_g: 210,
     last_scale_weight_g: 1100, cost_per_kg: 24.99, nozzle_temp_min: 190, nozzle_temp_max: 230,
     tag_uid: '', slicer_filament: 'Bambu PLA Galaxy', tagged: false,
   },
   {
-    id: 21, material: 'ABS', subtype: 'GF', brand: 'eSUN', color_name: 'Grau', color_hex: '7A7D82',
+    id: 21, material: 'ABS', subtype: 'GF', brand: 'eSUN', color_name: 'Grau', color_hex: '7A7D82', rgba: '7A7D82FF',
     location: 'Trockenbox', location_id: 3, net_weight_g: 1000, weight_used_g: 250, remaining_g: 750, core_weight_g: 200,
     last_scale_weight_g: 950, cost_per_kg: 17.5, nozzle_temp_min: 240, nozzle_temp_max: 270,
     tag_uid: '', slicer_filament: '', tagged: false,
@@ -159,23 +142,47 @@ export class MockBackend implements Backend {
   ];
   private selectedPrinterId = 'p1';
   private backendUrl = 'http://192.168.1.100:8000';
-  private buddysearchUrls = ['http://bambutagger-buddysearch.local'];
-  private buddysearchDiscovery: BuddySearchDiscoveryStatus = {
+  private wledConfig: WledSpoolSearchConfig = {
+    enabled: true,
+    location_format: '{shelf} Row {row} Col {col}',
+    brightness: 100,
+    color: '#00E676',
+    pulse: true,
+    spool_color: false,
+    shelves: [
+      {
+        name: 'Billy-01',
+        enabled: true,
+        url: 'http://192.168.1.50',
+        segment_id: 0,
+        rows: 4,
+        cols: 5,
+        pixels_per_spool: 2,
+      },
+    ],
+  };
+  private wledConfigLoaded = true;
+  private wledConfigLoading = false;
+  private wledConfigSaving = false;
+  private wledConfigError = '';
+  private wledConfigGeneration = 1;
+  private wledTest: WledTestResult = {
     running: false,
     done: false,
-    generation: 0,
+    ok: false,
+    url: '',
     message: '',
-    results: [],
+    name: '',
+    version: '',
+    leds: 0,
+    max_segments: 0,
+    generation: 0,
   };
-  private locationsFormat = '{shelf} Row {row} Col {col}';
-  private locationLed: LocationLedConfig = { brightness: 75, highlightColor: '#00E676', pulse: true, spoolColor: false };
-  private locationsSaved = false;
-  private locationTargets: LocationTargetConfig[] = [];
-  private locationsSync: LocationsSyncStatus = { running: false, mode: '', done: 0, total: 0, results: [] };
   private hostname = 'bambutagger-spoolbuddy';
   private apiKeySet = true;
   private printer = {
     connected: true,
+    error: false,
     nozzle_temp: 219.4,
     nozzle_target: 220,
     bed_temp: 59.8,
@@ -324,36 +331,23 @@ export class MockBackend implements Backend {
       selected_printer_idx: Math.max(0, this.printers.findIndex((p) => p.id === this.selectedPrinterId)),
       selected_printer_id: this.selectedPrinterId,
       printer_connected: this.printer.connected && Boolean(this.printers.find((p) => p.id === this.selectedPrinterId)),
+      printer_error: false,
       printers: this.printers.map((p) => ({ ...p })),
       backend_url: this.backendUrl,
       backend_api_key_set: this.apiKeySet,
-      buddysearch_url: this.buddysearchUrls[0] ?? '',
-      buddysearch_urls: [...this.buddysearchUrls],
-      buddysearch_discovery: {
-        ...this.buddysearchDiscovery,
-        results: this.buddysearchDiscovery.results.map((r) => ({ ...r })),
+      wled_config: {
+        loaded: this.wledConfigLoaded,
+        loading: this.wledConfigLoading,
+        saving: this.wledConfigSaving,
+        error: this.wledConfigError,
+        generation: this.wledConfigGeneration,
+        config: {
+          ...this.wledConfig,
+          shelves: this.wledConfig.shelves.map((s) => ({ ...s })),
+        },
       },
+      wled_test: { ...this.wledTest },
       timezone: 'Europe/Berlin',
-      locations_config: {
-        locationFormat: this.locationsFormat,
-        led: { ...this.locationLed },
-        saved: this.locationsSaved,
-        targets: this.buddysearchUrls.map((url) => {
-          const existing = this.locationTargets.find((t) => t.url === url);
-          if (existing) {
-            return {
-              ...existing,
-              allowedPins: [...existing.allowedPins],
-              shelves: existing.shelves.map((s) => ({ ...s })),
-            };
-          }
-          return { url, loaded: false, allowedPins: [], shelves: defaultLocationShelves() };
-        }),
-      },
-      locations_sync: {
-        ...this.locationsSync,
-        results: this.locationsSync.results.map((r) => ({ ...r })),
-      },
       printer: { ...this.printer },
       ams_units: this.amsUnits.map((u) => ({ ...u, trays: u.trays.map((t) => ({ ...t })) })),
       storage_locations: this.locations.map((l) => ({ ...l })),
@@ -435,9 +429,10 @@ export class MockBackend implements Backend {
         const tf = this.tagFilament;
         if (!tf.valid) return { ok: false, error: 'Kein auswertbarer Tag-Payload vorhanden' };
         const id = Math.max(...this.inventory.map((s) => s.id), 0) + 1;
+        const tfHex = (tf.color_hex || '888888').replace(/^#/, '');
         const sp: InventorySpool = {
           id, material: tf.material || 'PLA', subtype: tf.subtype, brand: tf.brand, color_name: tf.color_name || tf.color_hex,
-          color_hex: tf.color_hex || '888888', location: '', location_id: 0, net_weight_g: tf.spool_weight || 1000,
+          color_hex: tfHex, rgba: tf.rgba || `${tfHex.slice(0, 6)}FF`, location: '', location_id: 0, net_weight_g: tf.spool_weight || 1000,
           weight_used_g: 0, remaining_g: tf.spool_weight || 1000, core_weight_g: tf.core_weight, last_scale_weight_g: 0,
           cost_per_kg: 0, nozzle_temp_min: tf.nozzle_temp_min, nozzle_temp_max: tf.nozzle_temp_max,
           tag_uid: this.lastTagUid, slicer_filament: tf.slicer_name, tagged: true,
@@ -508,13 +503,15 @@ export class MockBackend implements Backend {
         break;
       case '/api/actions/create-spool': {
         const id = Math.max(...this.inventory.map((s) => s.id), 0) + 1;
+        const newHex = str('color_hex').replace(/^#/, '') || '888888';
         this.inventory.push({
           id,
           material: str('material').toUpperCase() || 'PLA',
           subtype: str('subtype'),
           brand: str('brand'),
           color_name: str('color_name'),
-          color_hex: str('color_hex').replace(/^#/, '') || '888888',
+          color_hex: newHex,
+          rgba: `${newHex.slice(0, 6)}FF`,
           location: '', location_id: 0,
           net_weight_g: num('label_weight') || 1000,
           weight_used_g: 0,
@@ -610,130 +607,117 @@ export class MockBackend implements Backend {
       case '/api/actions/dismiss-plate-clear':
         this.awaitingPlateClear = false;
         break;
-      case '/api/actions/buddysearch-config': {
-        const rawUrls = Array.isArray(payload.urls)
-          ? payload.urls.map((u) => String(u ?? ''))
-          : [str('url') || str('buddysearch_url')];
-        if (rawUrls.length > 8) return { ok: false, error: 'Maximal 8 BuddySearch-Geräte werden unterstützt.' };
-        const hosts: string[] = [];
-        for (const raw of rawUrls) {
-          let host = raw.trim().replace(/\/+$/, '');
-          if (/^https?:\/\//i.test(host)) host = host.replace(/^https?:\/\//i, '');
-          else if (host.includes('://')) return { ok: false, error: 'Bitte nur den Hostnamen oder die IP-Adresse angeben.' };
-          if (!host) return { ok: false, error: 'Bitte einen BuddySearch-Hostnamen angeben.' };
-          if (/[\s/?#@]/.test(host)) return { ok: false, error: 'Bitte nur den Hostnamen oder die IP-Adresse angeben (ohne Pfad).' };
-          if (hosts.includes(host)) return { ok: false, error: 'Jede BuddySearch-Adresse darf nur einmal vorkommen.' };
-          hosts.push(host);
-        }
-        this.buddysearchUrls = hosts.map((host) => `http://${host}`);
-        this.statusMessage = 'BuddySearch-Ziele gespeichert';
+      case '/api/actions/wled-search': {
+        this.statusMessage = 'WLED-Spulensuche aktualisiert';
         break;
       }
-      case '/api/actions/buddysearch-search':
+      case '/api/actions/wled-config-load': {
+        this.wledConfigLoading = false;
+        this.wledConfigLoaded = true;
+        this.wledConfigError = '';
+        this.wledConfigGeneration++;
+        this.statusMessage = 'WLED-Konfiguration geladen';
         break;
-      case '/api/actions/buddysearch-scan': {
-        const results = [
-          {
-            host: '192.168.1.125',
-            hostname: 'bambutagger-buddysearch.local',
-            ip: '192.168.1.125',
-            version: '1.1.1',
-            chip: 'ESP32-S3 rev 0',
-            mac: 'AC:7B:5C:75:DC:3C',
-          },
-          {
-            host: '192.168.1.126',
-            hostname: 'bambutagger-buddysearch-hl.local',
-            ip: '192.168.1.126',
-            version: '1.1.1',
-            chip: 'ESP32-S3 rev 0',
-            mac: 'D0:CF:13:40:8F:08',
-          },
-        ];
-        this.buddysearchDiscovery = {
+      }
+      case '/api/actions/wled-config': {
+        const raw = payload as Record<string, unknown>;
+        const cfg: WledSpoolSearchConfig = {
+          enabled: Boolean(raw.enabled),
+          location_format: String(raw.location_format ?? '{shelf} Row {row} Col {col}'),
+          brightness: Number(raw.brightness ?? 100),
+          color: String(raw.color ?? '#00E676').toUpperCase(),
+          pulse: Boolean(raw.pulse),
+          spool_color: Boolean(raw.spool_color),
+          shelves: Array.isArray(raw.shelves)
+            ? (raw.shelves as Record<string, unknown>[]).slice(0, 4).map((s) => ({
+                name: String(s.name ?? ''),
+                enabled: Boolean(s.enabled),
+                url: typeof s.url === 'string' && s.url.trim() ? s.url.trim() : null,
+                segment_id: Number(s.segment_id ?? 0),
+                rows: Number(s.rows ?? 4),
+                cols: Number(s.cols ?? 5),
+                pixels_per_spool: Number(s.pixels_per_spool ?? 2),
+              }))
+            : [],
+        };
+        const fmt = cfg.location_format.trim();
+        const counts = { shelf: 0, row: 0, col: 0 };
+        let fmtOk = fmt.length > 0;
+        for (let i = 0; i < fmt.length && fmtOk; ) {
+          const ch = fmt[i];
+          if (ch === '{') {
+            const end = fmt.indexOf('}', i + 1);
+            if (end < 0) {
+              fmtOk = false;
+              break;
+            }
+            const name = fmt.slice(i + 1, end);
+            if (name === 'shelf' || name === 'row' || name === 'col') counts[name]++;
+            else fmtOk = false;
+            i = end + 1;
+          } else if (ch === '}') {
+            fmtOk = false;
+          } else {
+            i++;
+          }
+        }
+        if (fmtOk && (counts.shelf !== 1 || counts.row !== 1 || counts.col !== 1)) fmtOk = false;
+        if (!fmtOk) return { ok: false, error: 'Location-Format muss {shelf}, {row} und {col} je einmal enthalten.' };
+        if (!/^#[0-9a-fA-F]{6}$/.test(cfg.color)) return { ok: false, error: 'Markierungsfarbe muss das Format #RRGGBB haben.' };
+        const names = new Set<string>();
+        const endpoints = new Set<string>();
+        for (const sh of cfg.shelves) {
+          const name = sh.name.trim();
+          if (!name) return { ok: false, error: 'Bitte einen Regalnamen eintragen.' };
+          const key = name.toLowerCase();
+          if (names.has(key)) return { ok: false, error: `Regalname „${name}“ wird doppelt verwendet.` };
+          names.add(key);
+          if (sh.enabled && !sh.url) return { ok: false, error: `Regal „${name}“: WLED-URL ist erforderlich.` };
+          if (sh.rows < 1 || sh.rows > 12 || sh.cols < 1 || sh.cols > 12 || sh.pixels_per_spool < 1 || sh.pixels_per_spool > 8) {
+            return { ok: false, error: `Regal „${name}“: Rasterwerte außerhalb des erlaubten Bereichs.` };
+          }
+          if (sh.segment_id < 0 || sh.segment_id > 31) {
+            return { ok: false, error: `Regal „${name}“: Segment muss zwischen 0 und 31 liegen.` };
+          }
+          if (sh.rows * sh.cols * sh.pixels_per_spool > 300) {
+            return { ok: false, error: `Regal „${name}“: maximal 300 LEDs.` };
+          }
+          if (sh.enabled && sh.url) {
+            const ep = `${sh.url}\n${sh.segment_id}`;
+            if (endpoints.has(ep)) {
+              return { ok: false, error: `Regal „${name}“: WLED-URL und Segment werden doppelt verwendet.` };
+            }
+            endpoints.add(ep);
+          }
+        }
+        this.wledConfig = {
+          ...cfg,
+          location_format: fmt,
+          shelves: cfg.shelves.map((s) => ({ ...s, name: s.name.trim() })),
+        };
+        this.wledConfigLoaded = true;
+        this.wledConfigSaving = false;
+        this.wledConfigError = '';
+        this.wledConfigGeneration++;
+        this.statusMessage = 'WLED-Konfiguration gespeichert';
+        break;
+      }
+      case '/api/actions/wled-test-connection': {
+        const url = str('url').trim();
+        if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'WLED-URL muss mit http:// oder https:// beginnen.' };
+        this.wledTest = {
           running: false,
           done: true,
-          generation: this.buddysearchDiscovery.generation + 1,
-          message: `${results.length} BuddySearch-Geräte gefunden.`,
-          results,
+          ok: true,
+          url,
+          message: '',
+          name: 'WLED Demo',
+          version: '0.15.0',
+          leds: 40,
+          max_segments: 16,
+          generation: this.wledTest.generation + 1,
         };
-        this.statusMessage = 'Suche nach BuddySearch-Geräten abgeschlossen';
-        break;
-      }
-      case '/api/actions/locations-pull': {
-        const includeShared = Boolean(payload.includeShared ?? payload.includeFormat);
-        this.locationTargets = this.buddysearchUrls.map((url, idx) => {
-          const existing = this.locationTargets.find((t) => t.url === url);
-          if (existing) return existing;
-          const shelves = defaultLocationShelves();
-          shelves[0] = {
-            ...shelves[0],
-            name: `Billy-${String(idx * 4 + 1).padStart(2, '0')}`,
-            enabled: true,
-          };
-          return { url, loaded: true, allowedPins: [...DEFAULT_LOCATION_PINS], shelves };
-        });
-        if (includeShared && !this.locationsSaved) {
-          this.locationsFormat = '{shelf} Row {row} Col {col}';
-          this.locationLed = { brightness: 75, highlightColor: '#00E676', pulse: true, spoolColor: false };
-        }
-        this.locationsSaved = true;
-        this.locationsSync = {
-          running: false,
-          mode: 'pull',
-          done: this.buddysearchUrls.length,
-          total: this.buddysearchUrls.length,
-          results: this.buddysearchUrls.map((url) => ({ url, ok: true, message: '' })),
-        };
-        this.statusMessage = 'Konfiguration von BuddySearch geladen';
-        break;
-      }
-      case '/api/actions/locations-config': {
-        this.locationsFormat = String(payload.locationFormat ?? '').trim() || this.locationsFormat;
-        const rawLed = payload.led && typeof payload.led === 'object' ? (payload.led as Record<string, unknown>) : {};
-        this.locationLed = {
-          brightness: Number(rawLed.brightness ?? this.locationLed.brightness),
-          highlightColor: String(rawLed.highlightColor ?? this.locationLed.highlightColor).trim().toUpperCase(),
-          pulse: typeof rawLed.pulse === 'boolean' ? rawLed.pulse : this.locationLed.pulse,
-          spoolColor: typeof rawLed.spoolColor === 'boolean' ? rawLed.spoolColor : this.locationLed.spoolColor,
-        };
-        const rawTargets = Array.isArray(payload.targets) ? payload.targets : [];
-        const cleaned: LocationTargetConfig[] = [];
-        for (const raw of rawTargets) {
-          if (!raw || typeof raw !== 'object') continue;
-          const t = raw as Record<string, unknown>;
-          const url = String(t.url ?? '');
-          if (!url) continue;
-          const existing = this.locationTargets.find((x) => x.url === url);
-          const rawShelves = Array.isArray(t.shelves) ? t.shelves : [];
-          const shelves: LocationShelfConfig[] = rawShelves.slice(0, 4).map((rs) => {
-            const s = (rs && typeof rs === 'object' ? rs : {}) as Record<string, unknown>;
-            return {
-              name: String(s.name ?? ''),
-              pin: Number(s.pin ?? 0),
-              enabled: Boolean(s.enabled),
-              rows: Number(s.rows ?? 4),
-              cols: Number(s.cols ?? 5),
-              pixelsPerSpool: Number(s.pixelsPerSpool ?? 2),
-            };
-          });
-          cleaned.push({
-            url,
-            loaded: true,
-            allowedPins: existing ? [...existing.allowedPins] : [...DEFAULT_LOCATION_PINS],
-            shelves,
-          });
-        }
-        this.locationTargets = cleaned;
-        this.locationsSaved = true;
-        this.locationsSync = {
-          running: false,
-          mode: 'push',
-          done: this.buddysearchUrls.length,
-          total: this.buddysearchUrls.length,
-          results: this.buddysearchUrls.map((url) => ({ url, ok: true, message: '' })),
-        };
-        this.statusMessage = 'Lagerort- und Regal-Konfiguration verteilt';
+        this.statusMessage = 'WLED-Verbindung erfolgreich';
         break;
       }
       case '/api/actions/timezone':

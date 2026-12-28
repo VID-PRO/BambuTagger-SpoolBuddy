@@ -194,6 +194,7 @@ void fill_inventory_spools(DisplayState &ds) {
     sp.brand = s.brand;
     sp.color_name = s.color_name;
     sp.color_hex = s.color_hex;
+    sp.rgba = s.color_hex.size() >= 6 ? s.color_hex.substr(0, 6) + "FF" : std::string();
     sp.net_weight_g = s.label_weight_g;
     sp.weight_used_g = s.label_weight_g - s.remaining_g;
     sp.remaining_g = s.remaining_g;
@@ -320,6 +321,7 @@ void BambuddyAPIComponent::set_selected_printer(int idx) {
   ds.selected_printer_idx = idx;
   ds.selected_printer_id = ds.printers[idx].id;
   ds.printer_connected = ds.printers[idx].online;
+  ds.printer_error = false;
   fill_demo_ams(idx, ds);
   fill_demo_plugs(idx, ds);
   ESP_LOGI(TAG, "Mock: selected printer %s", ds.printers[idx].name.c_str());
@@ -896,47 +898,35 @@ void BambuddyAPIComponent::sim_scale_offline() {
   display_state_.weight_grams = 0.0f;
 }
 
-void BambuddyAPIComponent::forward_search_to_buddysearch(const std::string &, const std::vector<int> &) {}
-std::vector<std::string> BambuddyAPIComponent::get_buddysearch_urls() {
-  return {"http://bambutagger-buddysearch.local"};
+void BambuddyAPIComponent::forward_search_to_wled(const std::vector<WledSpoolRef> &) {}
+void BambuddyAPIComponent::request_wled_config() {
+  lock_state();
+  display_state_.wled_config.loaded = true;
+  display_state_.wled_config.error.clear();
+  display_state_.wled_config.generation++;
+  unlock_state();
 }
-bool BambuddyAPIComponent::configure_buddysearch_urls(const std::vector<std::string> &, std::string &error) {
-  error = "Not available on host";
-  return false;
+void BambuddyAPIComponent::save_wled_config(const WledSpoolSearchConfig &config) {
+  lock_state();
+  display_state_.wled_config.config = config;
+  display_state_.wled_config.loaded = true;
+  display_state_.wled_config.error.clear();
+  display_state_.wled_config.generation++;
+  unlock_state();
 }
-std::string BambuddyAPIComponent::get_location_format() {
-  return "{shelf} Row {row} Col {col}";
+void BambuddyAPIComponent::test_wled_connection(const std::string &url) {
+  lock_state();
+  display_state_.wled_test = WledTestResult{};
+  display_state_.wled_test.done = true;
+  display_state_.wled_test.ok = true;
+  display_state_.wled_test.url = url;
+  display_state_.wled_test.name = "WLED Mock";
+  display_state_.wled_test.version = "0.15.0";
+  display_state_.wled_test.leds = 40;
+  display_state_.wled_test.max_segments = 16;
+  display_state_.wled_test.generation++;
+  unlock_state();
 }
-LocationLedConfig BambuddyAPIComponent::get_location_led() { return LocationLedConfig{}; }
-bool BambuddyAPIComponent::get_locations_config_saved() { return false; }
-std::vector<LocationTargetConfig> BambuddyAPIComponent::get_location_targets() {
-  std::vector<LocationTargetConfig> out;
-  for (const auto &url : get_buddysearch_urls()) {
-    LocationTargetConfig t;
-    t.url = url;
-    t.loaded = false;
-    static const int pins[4] = {10, 11, 12, 13};
-    for (int i = 0; i < 4; i++) {
-      LocationShelfConfig sh;
-      sh.pin = pins[i];
-      sh.enabled = false;
-      t.shelves.push_back(sh);
-    }
-    out.push_back(std::move(t));
-  }
-  return out;
-}
-LocationsSyncStatus BambuddyAPIComponent::get_locations_sync_status() { return {}; }
-bool BambuddyAPIComponent::configure_locations(const std::string &,
-                                               const LocationLedConfig &,
-                                               const std::vector<LocationTargetConfig> &,
-                                               std::string &error) {
-  error = "Not available on host";
-  return false;
-}
-void BambuddyAPIComponent::request_locations_pull(bool) {}
-BuddySearchDiscoveryStatus BambuddyAPIComponent::get_buddysearch_discovery() { return {}; }
-void BambuddyAPIComponent::request_buddysearch_discovery() {}
 
 }  // namespace bambuddy_api
 }  // namespace esphome

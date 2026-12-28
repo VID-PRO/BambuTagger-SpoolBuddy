@@ -3564,10 +3564,31 @@ select.input {
   color: var(--muted);
 }
 
+.loc-shelf-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .loc-shelf-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   gap: 10px;
+}
+
+.loc-shelf-url {
+  grid-column: 1 / -1;
+}
+
+.loc-url-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.loc-url-row .input {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .sd-form-grid .field {

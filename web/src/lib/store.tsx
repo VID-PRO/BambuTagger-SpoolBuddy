@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { HttpBackend, probeDevice, type Backend } from './backend';
 import { MockBackend } from './mock';
-import type { InventoryResponse, JsonObject, StatusResponse } from './types';
+import type { InventoryResponse, JsonObject, StatusResponse, WledSpoolRef } from './types';
 
 const DEVICE_KEY = 'spoolbuddy.remoteDevice';
 
@@ -25,7 +25,7 @@ interface SpoolBuddyContextValue {
   refresh(): Promise<void>;
   refreshInventory(): Promise<void>;
   act(path: string, payload?: JsonObject, okMsg?: string): Promise<boolean>;
-  forwardInventorySearch(query: string, ids: number[]): Promise<void>;
+  highlightWledSpools(spools: WledSpoolRef[]): Promise<void>;
   connectRemote(url: string): Promise<boolean>;
   switchToDemo(): void;
 }
@@ -222,13 +222,13 @@ export function SpoolBuddyProvider({ children }: { children: React.ReactNode }) 
     [refresh, refreshInventory, toast],
   );
 
-  const forwardInventorySearch = useCallback(async (query: string, ids: number[]) => {
+  const highlightWledSpools = useCallback(async (spools: WledSpoolRef[]) => {
     const b = backendRef.current;
     if (!b || b.kind === 'demo') return;
     try {
-      await b.action('/api/actions/buddysearch-search', { query, ids });
+      await b.action('/api/actions/wled-search', { spools });
     } catch {
-      /* BuddySearch forwarding must never disturb the inventory UI */
+      /* WLED highlight forwarding must never disturb the inventory UI */
     }
   }, []);
 
@@ -289,11 +289,11 @@ export function SpoolBuddyProvider({ children }: { children: React.ReactNode }) 
       refresh,
       refreshInventory,
       act,
-      forwardInventorySearch,
+      highlightWledSpools,
       connectRemote,
       switchToDemo,
     }),
-    [ready, backend, status, inventory, connected, lastError, toasts, toast, dismissToast, refresh, refreshInventory, act, forwardInventorySearch, connectRemote, switchToDemo],
+    [ready, backend, status, inventory, connected, lastError, toasts, toast, dismissToast, refresh, refreshInventory, act, highlightWledSpools, connectRemote, switchToDemo],
   );
 
   return <SpoolBuddyContext.Provider value={value}>{children}</SpoolBuddyContext.Provider>;

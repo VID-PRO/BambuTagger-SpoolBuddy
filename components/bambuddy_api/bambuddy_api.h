@@ -409,6 +409,7 @@ struct InventorySpool {
   std::string brand;         // "Sunlu"
   std::string color_name;    // "Gray"
   std::string color_hex;     // RRGGBB (first 6 chars of "rgba")
+  std::string rgba;          // RRGGBBAA as stored by Bambuddy
   std::string location;      // storage_location name, "" if none
   int location_id{0};        // fallback when only location_id is set
   float net_weight_g{0.0f};  // label_weight: full spool filament weight
@@ -425,7 +426,7 @@ struct InventorySpool {
   bool operator==(const InventorySpool &o) const {
     return id == o.id && material == o.material && subtype == o.subtype &&
            brand == o.brand && color_name == o.color_name &&
-           color_hex == o.color_hex && location == o.location &&
+           color_hex == o.color_hex && rgba == o.rgba && location == o.location &&
            location_id == o.location_id &&
            net_weight_g == o.net_weight_g && weight_used_g == o.weight_used_g &&
            remaining_g == o.remaining_g && core_weight_g == o.core_weight_g &&
@@ -499,6 +500,64 @@ struct SpoolLookup {
   std::string color_hex;  // RRGGBB
 };
 
+// WLED spool search configuration, mirroring Bambuddy's
+// /api/v1/inventory/wled-search/config payload. The authoritative copy lives
+// in Bambuddy's settings (key `wled_spool_search_config`); SpoolBuddy only
+// reads, edits and saves it through the Bambuddy API.
+struct WledShelfConfig {
+  std::string name;
+  bool enabled = true;
+  std::string url;            // empty -> null in the JSON payload
+  int segment_id = 0;
+  int rows = 4;
+  int cols = 5;
+  int pixels_per_spool = 2;
+};
+
+struct WledSpoolSearchConfig {
+  bool enabled = false;
+  std::string location_format = "{shelf} Row {row} Col {col}";
+  int brightness = 100;
+  std::string color = "#00E676";
+  bool pulse = true;
+  bool spool_color = false;
+  std::vector<WledShelfConfig> shelves;  // 0..4 entries
+};
+
+// State of the WLED spool search config as last fetched from / saved to
+// Bambuddy (exposed in /api/status for the web UI).
+struct WledConfigState {
+  bool loaded = false;        // config fetched successfully at least once
+  bool loading = false;       // GET /inventory/wled-search/config in flight
+  bool saving = false;        // PUT /inventory/wled-search/config in flight
+  std::string error;          // last load/save error, "" if none
+  uint32_t generation = 0;    // bumped on every load/save result
+  WledSpoolSearchConfig config;
+};
+
+// Result of POST /inventory/wled-search/test-connection (last tested URL).
+struct WledTestResult {
+  bool running = false;
+  bool done = false;
+  bool ok = false;
+  std::string url;
+  std::string message;        // error detail when !ok
+  std::string name;           // WLED /json/info name
+  std::string version;        // WLED /json/info ver
+  int leds = 0;               // leds.count, 0 if unknown
+  int max_segments = 0;       // leds.maxseg, 0 if unknown
+  uint32_t generation = 0;
+};
+
+// One spool in the highlight payload sent to Bambuddy. Includes the storage
+// location and colour so the highlight also works for Spoolman spool IDs
+// (which do not exist in Bambuddy's internal spools table).
+struct WledSpoolRef {
+  int id = 0;
+  std::string storage_location;
+  std::string rgba;
+};
+
 /** Display state shared between the component and LVGL callbacks */
 struct DisplayState {
   BackendState backend_state = BackendState::DISCONNECTED;
@@ -554,6 +613,10 @@ struct DisplayState {
   int selected_printer_idx{0};
   std::string selected_printer_id;
   bool printer_connected{false};
+  // True when the selected printer reports an active error while connected:
+  // a non-empty hms_errors list or the FAILED/ERROR print state. Used to mark
+  // the printer red on the home dashboard/header.
+  bool printer_error{false};
   // True when the backend reports the printer is waiting for the user to
   // physically clear the build plate (awaiting_plate_clear on GET
   // /api/v1/printers/{id}/status) AND BamBuddy's require_plate_clear setting is
@@ -694,65 +757,9 @@ struct DisplayState {
   // (quick-settings tile stays hidden; the popup still lists every plug
   // above regardless).
   int power_plug_id{0};
-};
-
-// Central location format + shelf configuration managed in SpoolBuddy and
-// pushed to all configured BuddySearch devices (up to 8 devices x 4 shelves).
-struct LocationShelfConfig {
-  std::string name;
-  int pin = 0;
-  bool enabled = false;
-  int rows = 4;
-  int cols = 5;
-  int pixels_per_spool = 2;
-};
-
-// Shared LED appearance (brightness, highlight colour, pulse, spool colour)
-// pushed to every configured BuddySearch device together with the shelves.
-struct LocationLedConfig {
-  int brightness = 75;
-  std::string highlight_color = "#00E676";
-  bool pulse = true;
-  bool spool_color = false;
-};
-
-struct LocationTargetConfig {
-  std::string url;                            // normalized http://host
-  std::vector<LocationShelfConfig> shelves;   // always 4 entries
-  std::vector<int> allowed_pins;              // learned from the device (pull); empty = unknown
-  bool loaded = false;                        // false: nothing stored for this target yet
-};
-
-struct LocationSyncResult {
-  std::string url;
-  bool ok = false;
-  std::string message;
-};
-
-struct LocationsSyncStatus {
-  bool running = false;
-  std::string mode;                           // "pull" | "push" | ""
-  int done = 0;
-  int total = 0;
-  std::vector<LocationSyncResult> results;
-};
-
-// Results of the local BuddySearch device search (System > BuddySearch).
-struct BuddySearchDiscoveryResult {
-  std::string host;       // host to save: IPv4 (with :port when not 80) or mDNS hostname
-  std::string hostname;   // resolved mDNS name including .local (empty if none)
-  std::string ip;         // IPv4 address, empty when only a hostname was resolved
-  std::string version;    // /api/meta version
-  std::string chip;       // /api/meta chip
-  std::string mac;        // /api/meta mac
-};
-
-struct BuddySearchDiscoveryStatus {
-  bool running = false;
-  bool done = false;
-  uint32_t generation = 0;
-  std::string message;
-  std::vector<BuddySearchDiscoveryResult> results;
+  // WLED spool search state from Bambuddy (see WledConfigState / WledTestResult).
+  WledConfigState wled_config;
+  WledTestResult wled_test;
 };
 
 /**
@@ -889,28 +896,17 @@ class BambuddyAPIComponent : public Component
   }
   bool configure_network_hostname(const std::string &hostname, std::string &error);
   void apply_network_hostname_();
-  // BuddySearch integration: forward the Inventory search result spool IDs
-  // (and a label) to all configured BuddySearch devices (up to 8). Runs
-  // asynchronously on a dedicated worker task; the URL list lives in NVS
-  // (namespace "spoolbuddy").
-  void forward_search_to_buddysearch(const std::string &query, const std::vector<int> &ids);
-  std::vector<std::string> get_buddysearch_urls();
-  bool configure_buddysearch_urls(const std::vector<std::string> &urls, std::string &error);
-  // Central location settings (Location-Format + shelf config), stored in
-  // NVS and distributed to all BuddySearch targets asynchronously.
-  std::string get_location_format();
-  LocationLedConfig get_location_led();
-  bool get_locations_config_saved();
-  std::vector<LocationTargetConfig> get_location_targets();
-  LocationsSyncStatus get_locations_sync_status();
-  bool configure_locations(const std::string &location_format,
-                           const LocationLedConfig &led,
-                           const std::vector<LocationTargetConfig> &targets,
-                           std::string &error);
-  void request_locations_pull(bool include_shared);
-  // Local network search for BuddySearch devices (mDNS + /api/meta probe).
-  void request_buddysearch_discovery();
-  BuddySearchDiscoveryStatus get_buddysearch_discovery();
+  // WLED spool search: forward the Inventory search matches to Bambuddy
+  // (POST /inventory/wled-search/highlight). Runs asynchronously on a
+  // dedicated coalescing worker task; an empty list clears the highlight.
+  void forward_search_to_wled(const std::vector<WledSpoolRef> &spools);
+  // WLED spool search config on Bambuddy: GET / PUT /inventory/wled-search/config
+  // and POST /inventory/wled-search/test-connection. All HTTP work runs on the
+  // background HTTP task; the results land in DisplayState (wled_config /
+  // wled_test) and are exposed via /api/status.
+  void request_wled_config();
+  void save_wled_config(const WledSpoolSearchConfig &config);
+  void test_wled_connection(const std::string &url);
   // Display Settings > WiFi: scan nearby access points (runs on the HTTP task
   // so the LVGL main loop stays responsive).
   void request_wifi_scan();
@@ -1452,6 +1448,9 @@ class BambuddyAPIComponent : public Component
       WIFI_SCAN,               // user-requested nearby WiFi scan (esp_wifi_scan_start)
       SCALE_PUSH_NFC_SCANNED,  // POST {console_url}/scale/nfc/tag-scanned
       SCALE_PUSH_NFC_REMOVED,  // POST {console_url}/scale/nfc/tag-removed
+      FETCH_WLED_CONFIG,       // GET /inventory/wled-search/config → wled_config
+      SAVE_WLED_CONFIG,        // PUT /inventory/wled-search/config (s1 = JSON body) → wled_config
+      TEST_WLED_CONNECTION,    // POST /inventory/wled-search/test-connection (s1 = url) → wled_test
     } kind;
     std::string s1, s2, s3;  // generic string params
     std::string s4;          // LINK_TAG_TO_SPOOL unlink: the tag to erase once it succeeds
@@ -1869,34 +1868,16 @@ class BambuddyAPIComponent : public Component
   std::string net_hostname_{"bambutagger-spoolbuddy"};
   bool net_hostname_mdns_ok_{false};
   uint32_t last_net_hostname_apply_ms_{0};
-  SemaphoreHandle_t buddysearch_mutex_{nullptr};
-  SemaphoreHandle_t buddysearch_wake_{nullptr};
-  std::vector<std::string> buddysearch_urls_;
-  std::string buddysearch_payload_;
-  bool buddysearch_pending_{false};
-  static void buddysearch_worker_trampoline_(void *arg);
-  void buddysearch_worker_loop_();
-  void post_to_buddysearch_(const std::string &url, const std::string &payload);
-  SemaphoreHandle_t locations_mutex_{nullptr};
-  SemaphoreHandle_t locations_wake_{nullptr};
-  std::string locations_format_{"{shelf} Row {row} Col {col}"};
-  LocationLedConfig locations_led_;
-  std::vector<LocationTargetConfig> locations_targets_;
-  bool locations_saved_{false};
-  bool locations_push_pending_{false};
-  bool locations_pull_pending_{false};
-  bool locations_pull_include_shared_{false};
-  uint32_t locations_config_generation_{0};
-  LocationsSyncStatus locations_sync_;
-  bool buddysearch_scan_pending_{false};
-  BuddySearchDiscoveryStatus buddysearch_discovery_;
-  static void locations_worker_trampoline_(void *arg);
-  void locations_worker_loop_();
-  void run_locations_pull_(bool include_shared);
-  void run_locations_push_();
-  void run_buddysearch_discovery_();
-  void persist_locations_nvs_locked_();
-  void prune_locations_targets_(const std::vector<std::string> &urls);
+  SemaphoreHandle_t wled_mutex_{nullptr};
+  SemaphoreHandle_t wled_wake_{nullptr};
+  std::string wled_payload_;
+  bool wled_pending_{false};
+  static void wled_worker_trampoline_(void *arg);
+  void wled_worker_loop_();
+  void post_wled_highlight_(const std::string &payload);
+  void api_get_wled_config();
+  void api_save_wled_config(const std::string &json_body);
+  void api_test_wled_connection(const std::string &url);
   uint32_t heartbeat_interval_ms_{10000};
   uint32_t scale_report_interval_ms_{1000};
   // Which inventory Bambuddy uses: false = its local DB, true = Spoolman. The two

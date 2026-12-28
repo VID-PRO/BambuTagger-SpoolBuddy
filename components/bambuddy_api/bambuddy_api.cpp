@@ -48,72 +48,6 @@ static const char *const PLACEHOLDER_BACKEND_URL = "http://192.168.1.100:5000";
 static const char *const PLACEHOLDER_API_KEY = "your-api-key-from-bambuddy-settings";
 static const char *const NVS_NET_HOSTNAME_NS = "spoolbuddy";
 static const char *const NVS_NET_HOSTNAME = "hostname";
-static const char *const NVS_BUDDYSEARCH_URL = "buddysearch_url";  // legacy single-URL key
-static const char *const NVS_BUDDYSEARCH_COUNT = "bs_count";
-static const char *const DEFAULT_BUDDYSEARCH_URL = "http://bambutagger-buddysearch.local";
-static constexpr int BUDDYSEARCH_MAX_TARGETS = 8;
-
-static bool read_nvs_string_(nvs_handle_t h, const char *key, std::string &out) {
-  out.clear();
-  size_t len = 0;
-  if (nvs_get_str(h, key, nullptr, &len) != ESP_OK || len <= 1) return false;
-  out.resize(len);
-  if (nvs_get_str(h, key, &out[0], &len) != ESP_OK) {
-    out.clear();
-    return false;
-  }
-  if (!out.empty() && out.back() == '\0') out.pop_back();
-  return !out.empty();
-}
-
-static std::vector<std::string> load_buddysearch_urls_nvs() {
-  std::vector<std::string> out;
-  nvs_handle_t h;
-  if (nvs_open(NVS_NET_HOSTNAME_NS, NVS_READONLY, &h) != ESP_OK) {
-    out.push_back(DEFAULT_BUDDYSEARCH_URL);
-    return out;
-  }
-  uint8_t count = 0;
-  const bool has_list = (nvs_get_u8(h, NVS_BUDDYSEARCH_COUNT, &count) == ESP_OK);
-  if (has_list) {
-    if (count > BUDDYSEARCH_MAX_TARGETS) count = BUDDYSEARCH_MAX_TARGETS;
-    for (uint8_t i = 0; i < count; i++) {
-      char key[16];
-      snprintf(key, sizeof(key), "bs_url_%u", (unsigned) i);
-      std::string url;
-      if (read_nvs_string_(h, key, url)) out.push_back(url);
-    }
-  } else {
-    // Migrate the previous single-URL key.
-    std::string legacy;
-    if (read_nvs_string_(h, NVS_BUDDYSEARCH_URL, legacy)) out.push_back(legacy);
-  }
-  nvs_close(h);
-  if (!has_list && out.empty()) out.push_back(DEFAULT_BUDDYSEARCH_URL);
-  return out;
-}
-
-static void save_buddysearch_urls_nvs(const std::vector<std::string> &urls) {
-  nvs_handle_t h;
-  if (nvs_open(NVS_NET_HOSTNAME_NS, NVS_READWRITE, &h) != ESP_OK) return;
-  const uint8_t count = (uint8_t) (urls.size() > (size_t) BUDDYSEARCH_MAX_TARGETS ? (size_t) BUDDYSEARCH_MAX_TARGETS
-                                                                                 : urls.size());
-  bool ok = (nvs_set_u8(h, NVS_BUDDYSEARCH_COUNT, count) == ESP_OK);
-  for (int i = 0; i < BUDDYSEARCH_MAX_TARGETS; i++) {
-    char key[16];
-    snprintf(key, sizeof(key), "bs_url_%d", i);
-    if (i < (int) count) {
-      if (nvs_set_str(h, key, urls[(size_t) i].c_str()) != ESP_OK) ok = false;
-    } else {
-      nvs_erase_key(h, key);
-    }
-  }
-  // Keep the legacy single-URL key in sync for older firmware.
-  if (count > 0) nvs_set_str(h, NVS_BUDDYSEARCH_URL, urls[0].c_str());
-  else nvs_erase_key(h, NVS_BUDDYSEARCH_URL);
-  if (ok) nvs_commit(h);
-  nvs_close(h);
-}
 
 static bool normalize_network_hostname(const std::string &input, std::string &out, std::string &error) {
   size_t a = 0, b = input.size();
@@ -252,350 +186,104 @@ static std::string esc(const std::string &s) {
 }
 
 // ---------------------------------------------------------------------------
-// Central locations config helpers (Location-Format + shelf config)
+// WLED spool search helpers (config JSON, error text)
 // ---------------------------------------------------------------------------
-static const char *const NVS_LOCATIONS_CONFIG = "loc_cfg";
-static const char *const DEFAULT_LOCATION_FORMAT = "{shelf} Row {row} Col {col}";
-static const int LOCATION_FALLBACK_PINS[] = {10, 11, 12, 13, 14, 17, 18};
-static constexpr size_t LOCATIONS_NVS_MAX_LEN = 3900;
 
-static std::string trim_copy_(const std::string &s) {
-  size_t a = 0, b = s.size();
-  auto is_space = [](unsigned char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
-  while (a < b && is_space(static_cast<unsigned char>(s[a]))) a++;
-  while (b > a && is_space(static_cast<unsigned char>(s[b - 1]))) b--;
-  return s.substr(a, b - a);
-}
-
-static std::string lower_ascii_(std::string s) {
-  for (char &c : s) {
-    if (c >= 'A' && c <= 'Z') c = (char) (c - 'A' + 'a');
-  }
-  return s;
-}
-
-static std::string ipv4_to_string_(const esp_ip4_addr_t &ip) {
-  char buf[16];
-  snprintf(buf, sizeof(buf), "%u.%u.%u.%u", (unsigned) (ip.addr & 0xFF),
-           (unsigned) ((ip.addr >> 8) & 0xFF), (unsigned) ((ip.addr >> 16) & 0xFF),
-           (unsigned) ((ip.addr >> 24) & 0xFF));
-  return std::string(buf);
-}
-
-static bool valid_location_format_(const std::string &fmt) {
-  if (fmt.empty() || fmt.size() >= 64) return false;
-  for (char c : fmt) {
-    if ((unsigned char) c < 0x20) return false;
-  }
-  int shelf = 0, row = 0, col = 0;
-  for (size_t i = 0; i < fmt.size();) {
-    char c = fmt[i];
-    if (c == '{') {
-      size_t end = i + 1;
-      while (end < fmt.size() && fmt[end] != '}') end++;
-      if (end >= fmt.size()) return false;
-      size_t tl = end - i - 1;
-      const char *t = fmt.c_str() + i + 1;
-      if (tl == 5 && strncmp(t, "shelf", 5) == 0) shelf++;
-      else if (tl == 3 && strncmp(t, "row", 3) == 0) row++;
-      else if (tl == 3 && strncmp(t, "col", 3) == 0) col++;
-      else return false;
-      i = end + 1;
-    } else if (c == '}') {
-      return false;
-    } else {
-      i++;
+static bool wled_config_from_json_object(JsonObject o, WledSpoolSearchConfig &out) {
+  if (o.isNull()) return false;
+  WledSpoolSearchConfig cfg;
+  cfg.enabled = o["enabled"] | false;
+  cfg.location_format = o["location_format"] | "{shelf} Row {row} Col {col}";
+  cfg.brightness = o["brightness"] | 100;
+  cfg.color = o["color"] | "#00E676";
+  cfg.pulse = o["pulse"] | true;
+  cfg.spool_color = o["spool_color"] | false;
+  JsonArray shelves = o["shelves"].as<JsonArray>();
+  if (!shelves.isNull()) {
+    for (JsonVariant v : shelves) {
+      JsonObject s = v.as<JsonObject>();
+      if (s.isNull()) continue;
+      if (cfg.shelves.size() >= 4) break;
+      WledShelfConfig sh;
+      sh.name = s["name"] | "";
+      sh.enabled = s["enabled"] | true;
+      if (s["url"].is<const char *>()) sh.url = s["url"].as<const char *>();
+      sh.segment_id = s["segment_id"] | 0;
+      sh.rows = s["rows"] | 4;
+      sh.cols = s["cols"] | 5;
+      sh.pixels_per_spool = s["pixels_per_spool"] | 2;
+      cfg.shelves.push_back(std::move(sh));
     }
   }
-  return shelf == 1 && row == 1 && col == 1;
-}
-
-static bool normalize_hex_color_(const std::string &raw, std::string &out) {
-  const std::string s = trim_copy_(raw);
-  if (s.size() != 7 || s[0] != '#') return false;
-  out = "#";
-  for (size_t i = 1; i < 7; i++) {
-    char c = s[i];
-    if (c >= '0' && c <= '9') {
-      out += c;
-    } else if (c >= 'a' && c <= 'f') {
-      out += (char) (c - 'a' + 'A');
-    } else if (c >= 'A' && c <= 'F') {
-      out += c;
-    } else {
-      return false;
-    }
-  }
+  out = std::move(cfg);
   return true;
 }
 
-static bool pin_in_list_(int pin, const std::vector<int> &pins) {
-  for (int p : pins) {
-    if (p == pin) return true;
-  }
-  return false;
-}
-
-static bool location_pin_allowed_(int pin, const std::vector<int> &allowed) {
-  if (!allowed.empty()) return pin_in_list_(pin, allowed);
-  for (int p : LOCATION_FALLBACK_PINS) {
-    if (p == pin) return true;
-  }
-  return false;
-}
-
-static std::string location_allowed_label_(const std::vector<int> &allowed) {
-  std::string out;
-  if (!allowed.empty()) {
-    for (size_t i = 0; i < allowed.size(); i++) {
-      if (i) out += ", ";
-      out += std::to_string(allowed[i]);
-    }
-    return out;
-  }
-  for (size_t i = 0; i < sizeof(LOCATION_FALLBACK_PINS) / sizeof(LOCATION_FALLBACK_PINS[0]); i++) {
-    if (i) out += ", ";
-    out += std::to_string(LOCATION_FALLBACK_PINS[i]);
-  }
-  return out;
-}
-
-static std::vector<LocationShelfConfig> default_unloaded_shelves_() {
-  std::vector<LocationShelfConfig> out;
-  static const int pins[4] = {10, 11, 12, 13};
-  for (int i = 0; i < 4; i++) {
-    LocationShelfConfig sh;
-    sh.pin = pins[i];
-    sh.enabled = false;
-    sh.rows = 4;
-    sh.cols = 5;
-    sh.pixels_per_spool = 2;
-    out.push_back(sh);
-  }
-  return out;
-}
-
-static std::string serialize_locations_nvs_(const std::string &format,
-                                            const LocationLedConfig &led,
-                                            const std::vector<LocationTargetConfig> &targets) {
+static bool parse_wled_config_json(const std::string &body, WledSpoolSearchConfig &out) {
   JsonDocument doc;
-  doc["f"] = format.c_str();
-  JsonObject l = doc["l"].to<JsonObject>();
-  l["b"] = led.brightness;
-  l["h"] = led.highlight_color.c_str();
-  l["p"] = led.pulse;
-  l["s"] = led.spool_color;
-  JsonArray arr = doc["t"].to<JsonArray>();
-  for (const auto &t : targets) {
-    JsonObject o = arr.add<JsonObject>();
-    o["u"] = t.url.c_str();
-    JsonArray pins = o["p"].to<JsonArray>();
-    for (int p : t.allowed_pins) pins.add(p);
-    JsonArray shelves = o["s"].to<JsonArray>();
-    for (const auto &sh : t.shelves) {
-      JsonObject s = shelves.add<JsonObject>();
-      s["n"] = sh.name.c_str();
-      s["g"] = sh.pin;
-      s["e"] = sh.enabled;
-      s["r"] = sh.rows;
-      s["c"] = sh.cols;
-      s["x"] = sh.pixels_per_spool;
-    }
-  }
-  std::string out;
-  serializeJson(doc, out);
-  return out;
+  if (deserializeJson(doc, body.c_str()) != DeserializationError::Ok) return false;
+  return wled_config_from_json_object(doc.as<JsonObject>(), out);
 }
 
-static bool load_locations_nvs_(std::string &format, LocationLedConfig &led,
-                                std::vector<LocationTargetConfig> &targets) {
-  targets.clear();
-  led = LocationLedConfig{};
-  std::string json;
-  nvs_handle_t h;
-  if (nvs_open(NVS_NET_HOSTNAME_NS, NVS_READONLY, &h) != ESP_OK) return false;
-  const bool got = read_nvs_string_(h, NVS_LOCATIONS_CONFIG, json);
-  nvs_close(h);
-  if (!got) return false;
+static std::string wled_config_to_json(const WledSpoolSearchConfig &cfg) {
   JsonDocument doc;
-  if (deserializeJson(doc, json.c_str()) != DeserializationError::Ok || !doc.is<JsonObject>()) return false;
-  std::string f = trim_copy_(doc["f"] | "");
-  if (!valid_location_format_(f)) return false;
-  if (doc["l"].is<JsonObject>()) {
-    JsonObject lo = doc["l"].as<JsonObject>();
-    const int b = lo["b"] | 75;
-    if (b >= 0 && b <= 100) led.brightness = b;
-    std::string color;
-    if (normalize_hex_color_(lo["h"] | "#00E676", color)) led.highlight_color = color;
-    if (lo["p"].is<bool>()) led.pulse = lo["p"].as<bool>();
-    if (lo["s"].is<bool>()) led.spool_color = lo["s"].as<bool>();
-  }
-  std::vector<LocationTargetConfig> parsed;
-  if (doc["t"].is<JsonArray>()) {
-    for (JsonVariant tv : doc["t"].as<JsonArray>()) {
-      JsonObject o = tv.as<JsonObject>();
-      if (o.isNull()) continue;
-      LocationTargetConfig t;
-      t.url = o["u"] | "";
-      if (t.url.empty()) continue;
-      t.loaded = true;
-      if (o["p"].is<JsonArray>()) {
-        for (JsonVariant v : o["p"].as<JsonArray>()) {
-          if (v.is<int>()) t.allowed_pins.push_back(v.as<int>());
-        }
-      }
-      if (o["s"].is<JsonArray>()) {
-        for (JsonVariant sv : o["s"].as<JsonArray>()) {
-          JsonObject s = sv.as<JsonObject>();
-          if (s.isNull() || t.shelves.size() >= 4) continue;
-          LocationShelfConfig sh;
-          sh.name = s["n"] | "";
-          sh.pin = s["g"] | 0;
-          sh.enabled = s["e"] | false;
-          sh.rows = s["r"] | 4;
-          sh.cols = s["c"] | 5;
-          sh.pixels_per_spool = s["x"] | 2;
-          t.shelves.push_back(sh);
-        }
-      }
-      while (t.shelves.size() < 4) t.shelves.push_back(LocationShelfConfig{});
-      parsed.push_back(std::move(t));
-    }
-  }
-  format = f;
-  targets = std::move(parsed);
-  return true;
-}
-
-static bool parse_device_config_json_(const std::string &url, const std::string &body,
-                                      LocationTargetConfig &target, std::string &device_format,
-                                      LocationLedConfig &device_led, std::string &error) {
-  device_led = LocationLedConfig{};
-  JsonDocument doc;
-  if (deserializeJson(doc, body.c_str()) != DeserializationError::Ok || !doc.is<JsonObject>()) {
-    error = "Antwort des Geraets ist kein gueltiges JSON";
-    return false;
-  }
-  JsonObject cfg = doc["config"].as<JsonObject>();
-  if (cfg.isNull()) {
-    error = "Antwort enthaelt keine Konfiguration";
-    return false;
-  }
-  JsonObject led = cfg["led"].as<JsonObject>();
-  if (led.isNull() || !led["shelves"].is<JsonArray>()) {
-    error = "Konfiguration enthaelt keine Regal-Daten";
-    return false;
-  }
-  target = {};
-  target.url = url;
-  target.loaded = true;
-  if (led["brightness"].is<int>()) {
-    const int b = led["brightness"].as<int>();
-    if (b >= 0 && b <= 100) device_led.brightness = b;
-  }
-  if (led["highlightColor"].is<const char *>()) {
-    std::string color;
-    if (normalize_hex_color_(led["highlightColor"].as<const char *>(), color)) device_led.highlight_color = color;
-  }
-  if (led["pulse"].is<bool>()) device_led.pulse = led["pulse"].as<bool>();
-  if (led["spoolColor"].is<bool>()) device_led.spool_color = led["spoolColor"].as<bool>();
-  if (led["allowedPins"].is<JsonArray>()) {
-    for (JsonVariant v : led["allowedPins"].as<JsonArray>()) {
-      if (v.is<int>()) target.allowed_pins.push_back(v.as<int>());
-    }
-  }
-  for (JsonVariant sv : led["shelves"].as<JsonArray>()) {
-    JsonObject s = sv.as<JsonObject>();
-    if (s.isNull()) continue;
-    if (target.shelves.size() >= 4) break;
-    LocationShelfConfig sh;
-    sh.name = s["name"] | "";
-    sh.pin = s["pin"] | -1;
-    sh.enabled = s["enabled"] | false;
-    sh.rows = s["rows"] | 4;
-    sh.cols = s["cols"] | 5;
-    sh.pixels_per_spool = s["pixelsPerSpool"] | 2;
-    target.shelves.push_back(sh);
-  }
-  if (target.shelves.size() != 4) {
-    error = "Geraet liefert nicht genau 4 Regale";
-    return false;
-  }
-  JsonObject b = cfg["bambuddy"].as<JsonObject>();
-  device_format = b.isNull() ? std::string() : std::string(b["locationFormat"] | "");
-  return true;
-}
-
-static bool http_locations_request_(esp_http_client_method_t method, const std::string &url,
-                                    const std::string &body, std::string &response,
-                                    std::string &error, int timeout_ms = 2000) {
-  HttpContext ctx;
-  esp_http_client_config_t cfg = {};
-  cfg.url = url.c_str();
-  cfg.method = method;
-  cfg.timeout_ms = timeout_ms;
-  cfg.buffer_size = 1024;
-  cfg.buffer_size_tx = 1024;
-  cfg.event_handler = http_event_handler;
-  cfg.user_data = &ctx;
-  esp_http_client_handle_t c = esp_http_client_init(&cfg);
-  if (c == nullptr) {
-    error = "HTTP-Client konnte nicht gestartet werden";
-    return false;
-  }
-  if (!body.empty()) {
-    esp_http_client_set_header(c, "Content-Type", "application/json");
-    esp_http_client_set_post_field(c, body.c_str(), (int) body.size());
-  }
-  esp_err_t err = esp_http_client_perform(c);
-  int code = esp_http_client_get_status_code(c);
-  esp_http_client_cleanup(c);
-  response = std::move(ctx.body);
-  if (err != ESP_OK) {
-    error = std::string("Verbindung fehlgeschlagen (") + esp_err_to_name(err) + ")";
-    return false;
-  }
-  if (code != 200) {
-    std::string detail;
-    JsonDocument doc;
-    if (deserializeJson(doc, response.c_str()) == DeserializationError::Ok) {
-      detail = doc["error"] | "";
-    }
-    error = "HTTP " + std::to_string(code);
-    if (!detail.empty()) error += ": " + detail;
-    return false;
-  }
-  return true;
-}
-
-static std::string make_bambuddy_put_body_(const std::string &format) {
-  JsonDocument doc;
-  doc["locationFormat"] = format.c_str();
-  std::string out;
-  serializeJson(doc, out);
-  return out;
-}
-
-static std::string make_led_put_body_(const LocationLedConfig &led,
-                                      const std::vector<LocationShelfConfig> &shelves) {
-  JsonDocument doc;
-  doc["brightness"] = led.brightness;
-  doc["highlightColor"] = led.highlight_color.c_str();
-  doc["pulse"] = led.pulse;
-  doc["spoolColor"] = led.spool_color;
-  JsonArray arr = doc["shelves"].to<JsonArray>();
-  for (const auto &sh : shelves) {
-    JsonObject o = arr.add<JsonObject>();
+  doc["enabled"] = cfg.enabled;
+  doc["location_format"] = cfg.location_format.c_str();
+  doc["brightness"] = cfg.brightness;
+  doc["color"] = cfg.color.c_str();
+  doc["pulse"] = cfg.pulse;
+  doc["spool_color"] = cfg.spool_color;
+  JsonArray shelves = doc["shelves"].to<JsonArray>();
+  for (const auto &sh : cfg.shelves) {
+    JsonObject o = shelves.add<JsonObject>();
     o["name"] = sh.name.c_str();
-    o["pin"] = sh.pin;
     o["enabled"] = sh.enabled;
+    if (sh.url.empty()) o["url"] = nullptr;
+    else o["url"] = sh.url.c_str();
+    o["segment_id"] = sh.segment_id;
     o["rows"] = sh.rows;
     o["cols"] = sh.cols;
-    o["pixelsPerSpool"] = sh.pixels_per_spool;
+    o["pixels_per_spool"] = sh.pixels_per_spool;
   }
   std::string out;
   serializeJson(doc, out);
   return out;
+}
+
+static std::string wled_error_text(const std::string &resp, int status) {
+  if (status == 0) return "Bambuddy nicht erreichbar";
+  std::string msg;
+  JsonDocument doc;
+  if (deserializeJson(doc, resp.c_str()) == DeserializationError::Ok) {
+    JsonVariant d = doc["detail"];
+    if (d.is<const char *>()) {
+      msg = d.as<const char *>();
+    } else if (d.is<JsonArray>()) {
+      JsonArray items = d.as<JsonArray>();
+      if (!items.isNull() && items.size() > 0) {
+        JsonObject first = items[0].as<JsonObject>();
+        if (!first.isNull() && first["msg"].is<const char *>()) {
+          msg = first["msg"].as<const char *>();
+        }
+      }
+    }
+  }
+  if (msg.empty()) msg = "HTTP " + std::to_string(status);
+  return msg;
+}
+
+static void parse_wled_test_info(const std::string &resp, std::string &name,
+                                 std::string &version, int &leds, int &max_segments) {
+  name.clear();
+  version.clear();
+  leds = 0;
+  max_segments = 0;
+  JsonDocument doc;
+  if (deserializeJson(doc, resp.c_str()) != DeserializationError::Ok) return;
+  if (doc["name"].is<const char *>()) name = doc["name"].as<const char *>();
+  if (doc["version"].is<const char *>()) version = doc["version"].as<const char *>();
+  if (doc["leds"].is<int>()) leds = doc["leds"].as<int>();
+  if (doc["max_segments"].is<int>()) max_segments = doc["max_segments"].as<int>();
 }
 
 // Decode a hex string ("0A1B…") into raw bytes; a trailing odd nibble is ignored.
@@ -732,38 +420,15 @@ void BambuddyAPIComponent::setup() {
   state_mutex_ = xSemaphoreCreateMutex();
   job_mutex_   = xSemaphoreCreateMutex();
 
-  // ---- BuddySearch forwarder (Inventory search -> BuddySearch /api/search) --
-  buddysearch_urls_ = load_buddysearch_urls_nvs();
-  buddysearch_mutex_ = xSemaphoreCreateMutex();
-  buddysearch_wake_ = xSemaphoreCreateBinary();
-  if (buddysearch_mutex_ == nullptr || buddysearch_wake_ == nullptr ||
-      xTaskCreatePinnedToCore(&BambuddyAPIComponent::buddysearch_worker_trampoline_,
-                              "buddysearch_fwd", 8192, this, 1, nullptr, 1) != pdPASS) {
-    ESP_LOGW(TAG, "BuddySearch forwarder task could not be started");
+  // ---- WLED spool search forwarder (Inventory search -> Bambuddy WLED) ----
+  wled_mutex_ = xSemaphoreCreateMutex();
+  wled_wake_ = xSemaphoreCreateBinary();
+  if (wled_mutex_ == nullptr || wled_wake_ == nullptr ||
+      xTaskCreatePinnedToCore(&BambuddyAPIComponent::wled_worker_trampoline_,
+                              "wled_search", 8192, this, 1, nullptr, 1) != pdPASS) {
+    ESP_LOGW(TAG, "WLED spool search task could not be started");
   } else {
-    if (buddysearch_urls_.empty()) {
-      ESP_LOGI(TAG, "BuddySearch forwarding disabled");
-    } else {
-      for (const auto &url : buddysearch_urls_) {
-        ESP_LOGI(TAG, "BuddySearch forwarding -> %s", url.c_str());
-      }
-    }
-  }
-
-  // ---- Central locations config (Location-Format + shelves) --------------
-  locations_mutex_ = xSemaphoreCreateMutex();
-  locations_wake_ = xSemaphoreCreateBinary();
-  locations_format_ = DEFAULT_LOCATION_FORMAT;
-  locations_led_ = LocationLedConfig{};
-  locations_targets_.clear();
-  locations_saved_ = load_locations_nvs_(locations_format_, locations_led_, locations_targets_);
-  if (locations_mutex_ == nullptr || locations_wake_ == nullptr ||
-      xTaskCreatePinnedToCore(&BambuddyAPIComponent::locations_worker_trampoline_,
-                              "loc_sync", 9216, this, 1, nullptr, 1) != pdPASS) {
-    ESP_LOGW(TAG, "Locations sync task could not be started");
-  } else {
-    ESP_LOGI(TAG, "Locations config: %u stored target(s), format %s",
-             (unsigned) locations_targets_.size(), locations_format_.c_str());
+    ESP_LOGI(TAG, "WLED spool search forwarding ready");
   }
 
   // ---- Local load cell ----------------------------------------------------
@@ -1152,7 +817,10 @@ void BambuddyAPIComponent::http_task_loop() {
           display_state_.status_message = "Registration failed, retrying...";
         }
         unlock_state();
-        if (ok) ESP_LOGI(TAG, "Device registered successfully");
+        if (ok) {
+          ESP_LOGI(TAG, "Device registered successfully");
+          request_wled_config();
+        }
       }
       vTaskDelay(pdMS_TO_TICKS(100));
       continue;
@@ -1286,6 +954,15 @@ void BambuddyAPIComponent::http_task_loop() {
           break;
         case HttpJob::WIFI_SCAN:
           api_wifi_scan();
+          break;
+        case HttpJob::FETCH_WLED_CONFIG:
+          api_get_wled_config();
+          break;
+        case HttpJob::SAVE_WLED_CONFIG:
+          api_save_wled_config(job.s1);
+          break;
+        case HttpJob::TEST_WLED_CONNECTION:
+          api_test_wled_connection(job.s1);
           break;
         case HttpJob::SCALE_PUSH_NFC_SCANNED:
         case HttpJob::SCALE_PUSH_NFC_REMOVED:
@@ -2614,861 +2291,227 @@ void BambuddyAPIComponent::enqueue_factor_report(float factor) {
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// BuddySearch forwarding
+// WLED spool search (Inventory search -> Bambuddy WLED shelf highlight)
 // ---------------------------------------------------------------------------
 
-std::vector<std::string> BambuddyAPIComponent::get_buddysearch_urls() {
-  if (buddysearch_mutex_ == nullptr) return buddysearch_urls_;
-  xSemaphoreTake(buddysearch_mutex_, portMAX_DELAY);
-  std::vector<std::string> urls = buddysearch_urls_;
-  xSemaphoreGive(buddysearch_mutex_);
-  return urls;
-}
-
-static bool normalize_buddysearch_url_(const std::string &raw, std::string &out, std::string &error) {
-  std::string url = raw;
-  size_t a = 0, b = url.size();
-  while (a < b && (url[a] == ' ' || url[a] == '\t' || url[a] == '\r' || url[a] == '\n')) a++;
-  while (b > a && (url[b - 1] == ' ' || url[b - 1] == '\t' || url[b - 1] == '\r' || url[b - 1] == '\n')) b--;
-  url = url.substr(a, b - a);
-  if (url.empty()) {
-    error = "Bitte einen BuddySearch-Hostnamen angeben.";
-    return false;
+void BambuddyAPIComponent::forward_search_to_wled(const std::vector<WledSpoolRef> &spools) {
+  if (wled_mutex_ == nullptr || wled_wake_ == nullptr) return;
+  JsonDocument doc;
+  JsonArray arr = doc["spools"].to<JsonArray>();
+  size_t count = 0;
+  for (const auto &sp : spools) {
+    if (sp.id <= 0 || count >= 10000) continue;
+    JsonObject o = arr.add<JsonObject>();
+    o["id"] = sp.id;
+    if (sp.storage_location.empty()) o["storage_location"] = nullptr;
+    else o["storage_location"] = sp.storage_location.c_str();
+    if (sp.rgba.empty()) o["rgba"] = nullptr;
+    else o["rgba"] = sp.rgba.c_str();
+    count++;
   }
-  // The Web UI asks for a hostname/IP only; http:// is added automatically.
-  // Keep accepting full http:// URLs for older clients and scripts.
-  std::string lower = url;
-  for (char &c : lower) {
-    if (c >= 'A' && c <= 'Z') c = (char) (c - 'A' + 'a');
-  }
-  if (lower.rfind("http://", 0) == 0) {
-    url = url.substr(7);
-  } else if (lower.rfind("https://", 0) == 0) {
-    error = "Bitte nur den Hostnamen oder die IP-Adresse angeben (BuddySearch nutzt HTTP).";
-    return false;
-  } else if (url.find("://") != std::string::npos) {
-    error = "Bitte nur den Hostnamen oder die IP-Adresse angeben.";
-    return false;
-  }
-  while (!url.empty() && url.back() == '/') url.pop_back();
-  if (url.empty()) {
-    error = "Bitte einen BuddySearch-Hostnamen angeben.";
-    return false;
-  }
-  for (char c : url) {
-    if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '/' || c == '?' || c == '#' || c == '@') {
-      error = "Bitte nur den Hostnamen oder die IP-Adresse angeben (ohne Pfad).";
-      return false;
-    }
-  }
-  url = "http://" + url;
-  if (url.size() > 180) {
-    error = "Die BuddySearch-Adresse ist zu lang.";
-    return false;
-  }
-  out = url;
-  return true;
-}
-
-bool BambuddyAPIComponent::configure_buddysearch_urls(const std::vector<std::string> &urls, std::string &error) {
-  if (urls.size() > (size_t) BUDDYSEARCH_MAX_TARGETS) {
-    error = "Maximal 8 BuddySearch-Geraete werden unterstuetzt.";
-    return false;
-  }
-  std::vector<std::string> cleaned;
-  cleaned.reserve(urls.size());
-  for (const auto &raw : urls) {
-    std::string url;
-    if (!normalize_buddysearch_url_(raw, url, error)) return false;
-    bool dup = false;
-    for (const auto &u : cleaned) {
-      if (u == url) {
-        dup = true;
-        break;
-      }
-    }
-    if (dup) {
-      error = "Jede BuddySearch-URL darf nur einmal vorkommen.";
-      return false;
-    }
-    cleaned.push_back(std::move(url));
-  }
-  if (buddysearch_mutex_ != nullptr) {
-    xSemaphoreTake(buddysearch_mutex_, portMAX_DELAY);
-    buddysearch_urls_ = cleaned;
-    xSemaphoreGive(buddysearch_mutex_);
-  } else {
-    buddysearch_urls_ = cleaned;
-  }
-  save_buddysearch_urls_nvs(cleaned);
-  prune_locations_targets_(cleaned);
-  if (cleaned.empty()) {
-    ESP_LOGI(TAG, "BuddySearch forwarding disabled");
-  } else {
-    std::string joined;
-    for (size_t i = 0; i < cleaned.size(); i++) {
-      if (i) joined += ", ";
-      joined += cleaned[i];
-    }
-    ESP_LOGI(TAG, "BuddySearch targets (%u): %s", (unsigned) cleaned.size(), joined.c_str());
-  }
-  return true;
-}
-
-void BambuddyAPIComponent::forward_search_to_buddysearch(const std::string &query,
-                                                         const std::vector<int> &ids) {
-  if (buddysearch_mutex_ == nullptr || buddysearch_wake_ == nullptr) return;
-  std::string payload = "{\"query\":\"" + esc(query) + "\",\"ids\":[";
-  for (size_t i = 0; i < ids.size() && i < 512; i++) {
-    if (i) payload += ',';
-    payload += std::to_string(ids[i]);
-  }
-  payload += "]}";
-  xSemaphoreTake(buddysearch_mutex_, portMAX_DELAY);
-  if (payload == buddysearch_payload_) {
-    xSemaphoreGive(buddysearch_mutex_);
+  std::string payload;
+  serializeJson(doc, payload);
+  xSemaphoreTake(wled_mutex_, portMAX_DELAY);
+  if (payload == wled_payload_) {
+    xSemaphoreGive(wled_mutex_);
     return;
   }
-  buddysearch_payload_ = payload;
-  buddysearch_pending_ = true;
-  xSemaphoreGive(buddysearch_mutex_);
-  xSemaphoreGive(buddysearch_wake_);
+  wled_payload_ = std::move(payload);
+  wled_pending_ = true;
+  xSemaphoreGive(wled_mutex_);
+  xSemaphoreGive(wled_wake_);
 }
 
-void BambuddyAPIComponent::buddysearch_worker_trampoline_(void *arg) {
-  static_cast<BambuddyAPIComponent *>(arg)->buddysearch_worker_loop_();
+void BambuddyAPIComponent::wled_worker_trampoline_(void *arg) {
+  static_cast<BambuddyAPIComponent *>(arg)->wled_worker_loop_();
 }
 
-void BambuddyAPIComponent::post_to_buddysearch_(const std::string &url, const std::string &payload) {
-  std::string endpoint = url;
-  while (!endpoint.empty() && endpoint.back() == '/') endpoint.pop_back();
-  endpoint += "/api/search";
+void BambuddyAPIComponent::post_wled_highlight_(const std::string &payload) {
+  if (backend_url_.empty()) return;
+  const std::string url = backend_url_for("/api/v1", "/inventory/wled-search/highlight");
   esp_http_client_config_t cfg = {};
-  cfg.url = endpoint.c_str();
+  cfg.url = url.c_str();
   cfg.method = HTTP_METHOD_POST;
-  cfg.timeout_ms = 1500;
+  cfg.timeout_ms = 5000;
   cfg.buffer_size = 512;
   cfg.buffer_size_tx = 512;
+  cfg.crt_bundle_attach = esp_crt_bundle_attach;
+  cfg.transport_type = HTTP_TRANSPORT_UNKNOWN;
   esp_http_client_handle_t c = esp_http_client_init(&cfg);
   if (c == nullptr) return;
+  if (!api_key_.empty()) esp_http_client_set_header(c, "X-API-Key", api_key_.c_str());
   esp_http_client_set_header(c, "Content-Type", "application/json");
   esp_http_client_set_post_field(c, payload.c_str(), (int) payload.size());
   esp_err_t err = esp_http_client_perform(c);
-  int code = esp_http_client_get_status_code(c);
+  const int code = esp_http_client_get_status_code(c);
   esp_http_client_cleanup(c);
-  if (err != ESP_OK || code != 200) {
-    ESP_LOGW(TAG, "BuddySearch POST %s failed (%s, HTTP %d)", endpoint.c_str(),
-             esp_err_to_name(err), code);
+  if (err != ESP_OK || code < 200 || code >= 300) {
+    ESP_LOGW(TAG, "WLED highlight POST failed (%s, HTTP %d)", esp_err_to_name(err), code);
   }
 }
 
-void BambuddyAPIComponent::buddysearch_worker_loop_() {
+void BambuddyAPIComponent::wled_worker_loop_() {
   for (;;) {
-    if (xSemaphoreTake(buddysearch_wake_, portMAX_DELAY) != pdTRUE) continue;
-    // Broadcast one coalesced payload to all configured BuddySearch targets.
-    // If a newer search arrives while broadcasting, stop sending the stale
-    // payload and restart with the latest one.
+    if (xSemaphoreTake(wled_wake_, portMAX_DELAY) != pdTRUE) continue;
     for (;;) {
-      vTaskDelay(pdMS_TO_TICKS(120));  // coalesce rapid search edits
+      vTaskDelay(pdMS_TO_TICKS(120));  // coalesce rapid inventory search edits
       std::string payload;
-      std::vector<std::string> urls;
-      xSemaphoreTake(buddysearch_mutex_, portMAX_DELAY);
-      if (!buddysearch_pending_) {
-        xSemaphoreGive(buddysearch_mutex_);
+      xSemaphoreTake(wled_mutex_, portMAX_DELAY);
+      if (!wled_pending_) {
+        xSemaphoreGive(wled_mutex_);
         break;
       }
-      buddysearch_pending_ = false;
-      payload = buddysearch_payload_;
-      urls = buddysearch_urls_;
-      xSemaphoreGive(buddysearch_mutex_);
-      if (payload.empty() || urls.empty()) break;
-      bool superseded = false;
-      for (const auto &url : urls) {
-        xSemaphoreTake(buddysearch_mutex_, portMAX_DELAY);
-        const bool newer = buddysearch_pending_;
-        xSemaphoreGive(buddysearch_mutex_);
-        if (newer) {
-          superseded = true;
-          break;
-        }
-        post_to_buddysearch_(url, payload);
-      }
-      if (!superseded) break;
+      wled_pending_ = false;
+      payload = wled_payload_;
+      xSemaphoreGive(wled_mutex_);
+      if (payload.empty()) break;
+      post_wled_highlight_(payload);
+      xSemaphoreTake(wled_mutex_, portMAX_DELAY);
+      const bool newer = wled_pending_;
+      xSemaphoreGive(wled_mutex_);
+      if (!newer) break;
     }
   }
 }
 
-// ---------------------------------------------------------------------------
-// Central locations config (Location-Format + shelves) -> all BuddySearch
-// ---------------------------------------------------------------------------
+// ---- WLED spool search config / connection test (HTTP task) ----------------
 
-std::string BambuddyAPIComponent::get_location_format() {
-  if (locations_mutex_ == nullptr) return locations_format_;
-  xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-  std::string fmt = locations_format_;
-  xSemaphoreGive(locations_mutex_);
-  return fmt;
+void BambuddyAPIComponent::request_wled_config() {
+  lock_state();
+  display_state_.wled_config.loading = true;
+  display_state_.wled_config.error.clear();
+  display_state_.wled_config.generation++;
+  unlock_state();
+  HttpJob job{};
+  job.kind = HttpJob::FETCH_WLED_CONFIG;
+  if (!enqueue_job(job)) {
+    lock_state();
+    display_state_.wled_config.loading = false;
+    display_state_.wled_config.error = "Warteschlange voll";
+    display_state_.wled_config.generation++;
+    unlock_state();
+  }
 }
 
-LocationLedConfig BambuddyAPIComponent::get_location_led() {
-  if (locations_mutex_ == nullptr) return locations_led_;
-  xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-  LocationLedConfig led = locations_led_;
-  xSemaphoreGive(locations_mutex_);
-  return led;
+void BambuddyAPIComponent::save_wled_config(const WledSpoolSearchConfig &config) {
+  lock_state();
+  display_state_.wled_config.saving = true;
+  display_state_.wled_config.error.clear();
+  display_state_.wled_config.generation++;
+  unlock_state();
+  HttpJob job{};
+  job.kind = HttpJob::SAVE_WLED_CONFIG;
+  job.s1 = wled_config_to_json(config);
+  if (!enqueue_job(job)) {
+    lock_state();
+    display_state_.wled_config.saving = false;
+    display_state_.wled_config.error = "Warteschlange voll";
+    display_state_.wled_config.generation++;
+    unlock_state();
+  }
 }
 
-bool BambuddyAPIComponent::get_locations_config_saved() {
-  if (locations_mutex_ == nullptr) return locations_saved_;
-  xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-  const bool saved = locations_saved_;
-  xSemaphoreGive(locations_mutex_);
-  return saved;
+void BambuddyAPIComponent::test_wled_connection(const std::string &url) {
+  lock_state();
+  display_state_.wled_test = WledTestResult{};
+  display_state_.wled_test.running = true;
+  display_state_.wled_test.url = url;
+  display_state_.wled_test.generation++;
+  unlock_state();
+  HttpJob job{};
+  job.kind = HttpJob::TEST_WLED_CONNECTION;
+  job.s1 = url;
+  if (!enqueue_job(job)) {
+    lock_state();
+    display_state_.wled_test.running = false;
+    display_state_.wled_test.done = true;
+    display_state_.wled_test.ok = false;
+    display_state_.wled_test.message = "Warteschlange voll";
+    display_state_.wled_test.generation++;
+    unlock_state();
+  }
 }
 
-std::vector<LocationTargetConfig> BambuddyAPIComponent::get_location_targets() {
-  const std::vector<std::string> urls = get_buddysearch_urls();
-  std::vector<LocationTargetConfig> stored;
-  if (locations_mutex_ != nullptr) {
-    xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-    stored = locations_targets_;
-    xSemaphoreGive(locations_mutex_);
+void BambuddyAPIComponent::api_get_wled_config() {
+  std::string resp;
+  int status = 0;
+  const bool http_ok = http_request(
+      HTTP_METHOD_GET, backend_url_for("/api/v1", "/inventory/wled-search/config"),
+      "", resp, 5000, true, true, &status);
+  WledSpoolSearchConfig cfg;
+  const bool ok = http_ok && parse_wled_config_json(resp, cfg);
+  std::string error;
+  if (!ok) {
+    error = http_ok ? "Ungueltige Antwort von Bambuddy" : wled_error_text(resp, status);
+    ESP_LOGW(TAG, "WLED config GET failed: %s", error.c_str());
+  }
+  lock_state();
+  display_state_.wled_config.loading = false;
+  display_state_.wled_config.generation++;
+  if (ok) {
+    display_state_.wled_config.loaded = true;
+    display_state_.wled_config.error.clear();
+    display_state_.wled_config.config = cfg;
   } else {
-    stored = locations_targets_;
+    display_state_.wled_config.error = error;
   }
-  std::vector<LocationTargetConfig> out;
-  out.reserve(urls.size());
-  for (const auto &url : urls) {
-    LocationTargetConfig t;
-    bool found = false;
-    for (const auto &st : stored) {
-      if (st.url == url) {
-        t = st;
-        found = true;
-        break;
-      }
-    }
-    t.url = url;
-    if (found) {
-      t.loaded = true;
-      while (t.shelves.size() < 4) t.shelves.push_back(LocationShelfConfig{});
-      if (t.shelves.size() > 4) t.shelves.resize(4);
-      for (auto &sh : t.shelves) {
-        if (sh.pin < 0) sh.pin = 0;
-        if (sh.rows < 1) sh.rows = 4;
-        if (sh.cols < 1) sh.cols = 5;
-        if (sh.pixels_per_spool < 1) sh.pixels_per_spool = 2;
-      }
-    } else {
-      t.loaded = false;
-      t.allowed_pins.clear();
-      t.shelves = default_unloaded_shelves_();
-    }
-    out.push_back(std::move(t));
-  }
-  return out;
+  unlock_state();
 }
 
-LocationsSyncStatus BambuddyAPIComponent::get_locations_sync_status() {
-  if (locations_mutex_ == nullptr) return locations_sync_;
-  xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-  LocationsSyncStatus st = locations_sync_;
-  xSemaphoreGive(locations_mutex_);
-  return st;
-}
-
-void BambuddyAPIComponent::persist_locations_nvs_locked_() {
-  const std::string json = serialize_locations_nvs_(locations_format_, locations_led_, locations_targets_);
-  if (json.size() > LOCATIONS_NVS_MAX_LEN) {
-    ESP_LOGW(TAG, "Locations config too large for NVS (%u bytes)", (unsigned) json.size());
-    return;
+void BambuddyAPIComponent::api_save_wled_config(const std::string &json_body) {
+  std::string resp;
+  int status = 0;
+  const bool http_ok = http_request(
+      HTTP_METHOD_PUT, backend_url_for("/api/v1", "/inventory/wled-search/config"),
+      json_body, resp, 5000, true, true, &status);
+  WledSpoolSearchConfig cfg;
+  const bool ok = http_ok && parse_wled_config_json(resp, cfg);
+  std::string error;
+  if (!ok) {
+    error = http_ok ? "Ungueltige Antwort von Bambuddy" : wled_error_text(resp, status);
+    ESP_LOGW(TAG, "WLED config PUT failed: %s", error.c_str());
   }
-  nvs_handle_t h;
-  if (nvs_open(NVS_NET_HOSTNAME_NS, NVS_READWRITE, &h) != ESP_OK) return;
-  if (nvs_set_str(h, NVS_LOCATIONS_CONFIG, json.c_str()) == ESP_OK) nvs_commit(h);
-  nvs_close(h);
-}
-
-void BambuddyAPIComponent::prune_locations_targets_(const std::vector<std::string> &urls) {
-  if (locations_mutex_ == nullptr) return;
-  xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-  bool changed = false;
-  for (auto it = locations_targets_.begin(); it != locations_targets_.end();) {
-    bool keep = false;
-    for (const auto &u : urls) {
-      if (u == it->url) {
-        keep = true;
-        break;
-      }
-    }
-    if (!keep) {
-      it = locations_targets_.erase(it);
-      changed = true;
-    } else {
-      ++it;
-    }
-  }
-  // The target list is part of the locations key; invalidate any in-flight
-  // pull/push that was started against the previous list.
-  locations_config_generation_++;
-  if (changed) persist_locations_nvs_locked_();
-  xSemaphoreGive(locations_mutex_);
-}
-
-bool BambuddyAPIComponent::configure_locations(const std::string &location_format,
-                                               const LocationLedConfig &led,
-                                               const std::vector<LocationTargetConfig> &targets,
-                                               std::string &error) {
-  const std::string fmt = trim_copy_(location_format);
-  if (!valid_location_format_(fmt)) {
-    error = "Location-Format muss {shelf}, {row} und {col} je einmal enthalten (maximal 63 Zeichen).";
-    return false;
-  }
-  LocationLedConfig normalized_led = led;
-  if (normalized_led.brightness < 0 || normalized_led.brightness > 100) {
-    error = "Helligkeit muss zwischen 0 und 100 Prozent liegen.";
-    return false;
-  }
-  if (!normalize_hex_color_(normalized_led.highlight_color, normalized_led.highlight_color)) {
-    error = "Markierungsfarbe muss das Format #RRGGBB haben.";
-    return false;
-  }
-  const std::vector<std::string> urls = get_buddysearch_urls();
-  if (urls.empty()) {
-    error = "Keine BuddySearch-Geraete konfiguriert.";
-    return false;
-  }
-  std::vector<LocationTargetConfig> stored;
-  if (locations_mutex_ != nullptr) {
-    xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-    stored = locations_targets_;
-    xSemaphoreGive(locations_mutex_);
+  lock_state();
+  display_state_.wled_config.saving = false;
+  display_state_.wled_config.generation++;
+  if (ok) {
+    display_state_.wled_config.loaded = true;
+    display_state_.wled_config.error.clear();
+    display_state_.wled_config.config = cfg;
   } else {
-    stored = locations_targets_;
+    display_state_.wled_config.error = error;
   }
-  for (const auto &t : targets) {
-    bool known = false;
-    for (const auto &u : urls) {
-      if (u == t.url) {
-        known = true;
-        break;
-      }
-    }
-    if (!known) {
-      error = "Unbekanntes BuddySearch-Geraet: " + t.url;
-      return false;
-    }
-  }
-  std::vector<LocationTargetConfig> cleaned;
-  cleaned.reserve(urls.size());
-  std::vector<std::string> enabled_names;
-  for (const auto &url : urls) {
-    const LocationTargetConfig *provided = nullptr;
-    for (const auto &t : targets) {
-      if (t.url == url) {
-        provided = &t;
-        break;
-      }
-    }
-    const LocationTargetConfig *old = nullptr;
-    for (const auto &t : stored) {
-      if (t.url == url) {
-        old = &t;
-        break;
-      }
-    }
-    LocationTargetConfig next;
-    next.url = url;
-    next.allowed_pins = old ? old->allowed_pins : std::vector<int>{};
-    if (provided != nullptr) {
-      next.shelves = provided->shelves;
-    } else if (old != nullptr && old->shelves.size() == 4) {
-      next.shelves = old->shelves;
-    } else {
-      error = "Fuer " + url + " fehlt die Regal-Konfiguration.";
-      return false;
-    }
-    if (next.shelves.size() != 4) {
-      error = "Jedes BuddySearch-Geraet braucht genau 4 Regal-Eintraege.";
-      return false;
-    }
-    next.loaded = true;
-    int enabled_count = 0;
-    std::vector<int> used_pins;
-    for (size_t i = 0; i < next.shelves.size(); i++) {
-      LocationShelfConfig &sh = next.shelves[i];
-      sh.name = trim_copy_(sh.name);
-      const std::string where = "Regal " + std::to_string(i + 1) + " (" + url + "): ";
-      if (sh.name.size() > 31) {
-        error = where + "Name darf maximal 31 Zeichen lang sein.";
-        return false;
-      }
-      if (!location_pin_allowed_(sh.pin, next.allowed_pins)) {
-        error = where + "GPIO " + std::to_string(sh.pin) + " ist nicht erlaubt (erlaubt: " +
-                location_allowed_label_(next.allowed_pins) + ").";
-        return false;
-      }
-      if (sh.rows < 1 || sh.rows > 12 || sh.cols < 1 || sh.cols > 12 || sh.pixels_per_spool < 1 ||
-          sh.pixels_per_spool > 8) {
-        error = where + "ungueltiges Raster (1-12 Reihen/Spalten, 1-8 Pixel pro Spule).";
-        return false;
-      }
-      if ((long) sh.rows * sh.cols * sh.pixels_per_spool > 300) {
-        error = where + "zu viele LEDs (maximal 300).";
-        return false;
-      }
-      if (!sh.enabled) continue;
-      if (sh.name.empty()) {
-        error = where + "Bitte einen Regalnamen eintragen.";
-        return false;
-      }
-      const std::string key = lower_ascii_(sh.name);
-      bool dup = false;
-      for (const auto &n : enabled_names) {
-        if (n == key) {
-          dup = true;
-          break;
-        }
-      }
-      if (dup) {
-        error = "Regalname \"" + sh.name + "\" wird doppelt verwendet.";
-        return false;
-      }
-      if (pin_in_list_(sh.pin, used_pins)) {
-        error = where + "GPIO " + std::to_string(sh.pin) + " wird von mehreren Regalen verwendet.";
-        return false;
-      }
-      enabled_names.push_back(key);
-      used_pins.push_back(sh.pin);
-      enabled_count++;
-    }
-    if (enabled_count == 0) {
-      error = "Mindestens ein Regal muss bei " + url + " aktiviert sein.";
-      return false;
-    }
-    cleaned.push_back(std::move(next));
-  }
-  const std::string json = serialize_locations_nvs_(fmt, normalized_led, cleaned);
-  if (json.size() > LOCATIONS_NVS_MAX_LEN) {
-    error = "Die Locations-Konfiguration ist zu gross fuer den Geraetespeicher.";
-    return false;
-  }
-  if (locations_mutex_ != nullptr) {
-    xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-    locations_format_ = fmt;
-    locations_led_ = normalized_led;
-    locations_targets_ = cleaned;
-    locations_saved_ = true;
-    locations_config_generation_++;
-    locations_pull_pending_ = false;
-    locations_pull_include_shared_ = false;
-    locations_push_pending_ = true;
-    persist_locations_nvs_locked_();
-    xSemaphoreGive(locations_mutex_);
+  unlock_state();
+}
+
+void BambuddyAPIComponent::api_test_wled_connection(const std::string &url) {
+  const std::string body = "{\"url\":" + json_string(url) + "}";
+  std::string resp;
+  int status = 0;
+  const bool http_ok = http_request(
+      HTTP_METHOD_POST,
+      backend_url_for("/api/v1", "/inventory/wled-search/test-connection"),
+      body, resp, 6000, true, true, &status);
+  std::string name, version;
+  int leds = 0, max_segments = 0;
+  if (http_ok) parse_wled_test_info(resp, name, version, leds, max_segments);
+  lock_state();
+  display_state_.wled_test.running = false;
+  display_state_.wled_test.done = true;
+  display_state_.wled_test.url = url;
+  display_state_.wled_test.generation++;
+  if (http_ok) {
+    display_state_.wled_test.ok = true;
+    display_state_.wled_test.message.clear();
+    display_state_.wled_test.name = std::move(name);
+    display_state_.wled_test.version = std::move(version);
+    display_state_.wled_test.leds = leds;
+    display_state_.wled_test.max_segments = max_segments;
   } else {
-    locations_format_ = fmt;
-    locations_led_ = normalized_led;
-    locations_targets_ = cleaned;
-    locations_saved_ = true;
-    locations_config_generation_++;
-    locations_pull_pending_ = false;
-    locations_pull_include_shared_ = false;
-    locations_push_pending_ = true;
-    persist_locations_nvs_locked_();
+    display_state_.wled_test.ok = false;
+    display_state_.wled_test.message = wled_error_text(resp, status);
   }
-  if (locations_wake_ != nullptr) xSemaphoreGive(locations_wake_);
-  ESP_LOGI(TAG, "Locations config saved (%u device(s)), push queued", (unsigned) cleaned.size());
-  return true;
-}
-
-void BambuddyAPIComponent::request_locations_pull(bool include_shared) {
-  if (locations_mutex_ == nullptr || locations_wake_ == nullptr) return;
-  xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-  locations_pull_pending_ = true;
-  locations_pull_include_shared_ = include_shared;
-  xSemaphoreGive(locations_mutex_);
-  xSemaphoreGive(locations_wake_);
-}
-
-void BambuddyAPIComponent::locations_worker_trampoline_(void *arg) {
-  static_cast<BambuddyAPIComponent *>(arg)->locations_worker_loop_();
-}
-
-void BambuddyAPIComponent::locations_worker_loop_() {
-  for (;;) {
-    if (xSemaphoreTake(locations_wake_, portMAX_DELAY) != pdTRUE) continue;
-    for (;;) {
-      bool do_push = false, do_pull = false, do_scan = false, include_shared = false;
-      xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-      if (locations_push_pending_) {
-        locations_push_pending_ = false;
-        do_push = true;
-      } else if (locations_pull_pending_) {
-        locations_pull_pending_ = false;
-        do_pull = true;
-        include_shared = locations_pull_include_shared_;
-        locations_pull_include_shared_ = false;
-      } else if (buddysearch_scan_pending_) {
-        buddysearch_scan_pending_ = false;
-        do_scan = true;
-      } else {
-        xSemaphoreGive(locations_mutex_);
-        break;
-      }
-      xSemaphoreGive(locations_mutex_);
-      if (do_push) run_locations_push_();
-      else if (do_pull) run_locations_pull_(include_shared);
-      else if (do_scan) run_buddysearch_discovery_();
-    }
-  }
-}
-
-void BambuddyAPIComponent::run_locations_pull_(bool include_shared) {
-  const std::vector<std::string> urls = get_buddysearch_urls();
-  uint32_t gen = 0;
-  if (locations_mutex_ != nullptr) {
-    xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-    gen = locations_config_generation_;
-    locations_sync_ = LocationsSyncStatus{};
-    locations_sync_.running = true;
-    locations_sync_.mode = "pull";
-    locations_sync_.total = (int) urls.size();
-    xSemaphoreGive(locations_mutex_);
-  } else {
-    gen = locations_config_generation_;
-    locations_sync_ = LocationsSyncStatus{};
-    locations_sync_.running = true;
-    locations_sync_.mode = "pull";
-    locations_sync_.total = (int) urls.size();
-  }
-  std::vector<LocationTargetConfig> pulled;
-  std::string pulled_format;
-  LocationLedConfig pulled_led;
-  bool have_format = false;
-  bool have_led = false;
-  int done = 0;
-  for (const auto &url : urls) {
-    std::string endpoint = url;
-    while (!endpoint.empty() && endpoint.back() == '/') endpoint.pop_back();
-    endpoint += "/api/config";
-    std::string resp, err;
-    LocationTargetConfig target;
-    std::string dev_format;
-    LocationLedConfig dev_led;
-    bool ok = false;
-    if (http_locations_request_(HTTP_METHOD_GET, endpoint, "", resp, err)) {
-      if (parse_device_config_json_(url, resp, target, dev_format, dev_led, err)) {
-        if (!have_format && valid_location_format_(dev_format)) {
-          pulled_format = dev_format;
-          have_format = true;
-        }
-        if (!have_led) {
-          pulled_led = dev_led;
-          have_led = true;
-        }
-        pulled.push_back(std::move(target));
-        ok = true;
-      }
-    }
-    if (!ok) {
-      if (err.empty()) err = "Unbekannter Fehler";
-      ESP_LOGW(TAG, "BuddySearch config pull %s failed: %s", url.c_str(), err.c_str());
-    } else {
-      ESP_LOGI(TAG, "BuddySearch config pulled from %s", url.c_str());
-    }
-    done++;
-    if (locations_mutex_ != nullptr) {
-      xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-      LocationSyncResult r;
-      r.url = url;
-      r.ok = ok;
-      r.message = ok ? std::string() : err;
-      locations_sync_.results.push_back(std::move(r));
-      locations_sync_.done = done;
-      xSemaphoreGive(locations_mutex_);
-    }
-  }
-  if (locations_mutex_ != nullptr) {
-    xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-    if (gen == locations_config_generation_) {
-      std::vector<LocationTargetConfig> merged;
-      merged.reserve(urls.size());
-      bool applied = false;
-      for (const auto &url : urls) {
-        const LocationTargetConfig *fresh = nullptr;
-        for (const auto &t : pulled) {
-          if (t.url == url) {
-            fresh = &t;
-            break;
-          }
-        }
-        const LocationTargetConfig *old = nullptr;
-        for (const auto &t : locations_targets_) {
-          if (t.url == url) {
-            old = &t;
-            break;
-          }
-        }
-        if (fresh != nullptr) {
-          merged.push_back(*fresh);
-          applied = true;
-        } else if (old != nullptr) {
-          merged.push_back(*old);
-        }
-      }
-      if (applied) {
-        locations_targets_ = std::move(merged);
-        if (include_shared && have_format) locations_format_ = pulled_format;
-        if (include_shared && have_led) locations_led_ = pulled_led;
-        locations_saved_ = true;
-        persist_locations_nvs_locked_();
-        ESP_LOGI(TAG, "Locations config updated from %u BuddySearch device(s)", (unsigned) pulled.size());
-      }
-    } else {
-      ESP_LOGW(TAG, "Discarding stale BuddySearch config pull results");
-    }
-    locations_sync_.running = false;
-    locations_sync_.mode = "pull";
-    xSemaphoreGive(locations_mutex_);
-  }
-}
-
-void BambuddyAPIComponent::run_locations_push_() {
-  const std::vector<std::string> urls = get_buddysearch_urls();
-  std::string fmt;
-  LocationLedConfig led;
-  std::vector<LocationTargetConfig> cfg;
-  if (locations_mutex_ != nullptr) {
-    xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-    fmt = locations_format_;
-    led = locations_led_;
-    cfg = locations_targets_;
-    locations_sync_ = LocationsSyncStatus{};
-    locations_sync_.running = true;
-    locations_sync_.mode = "push";
-    locations_sync_.total = (int) urls.size();
-    xSemaphoreGive(locations_mutex_);
-  } else {
-    fmt = locations_format_;
-    led = locations_led_;
-    cfg = locations_targets_;
-    locations_sync_ = LocationsSyncStatus{};
-    locations_sync_.running = true;
-    locations_sync_.mode = "push";
-    locations_sync_.total = (int) urls.size();
-  }
-  const std::string fmt_body = make_bambuddy_put_body_(fmt);
-  int done = 0;
-  for (const auto &url : urls) {
-    const LocationTargetConfig *target = nullptr;
-    for (const auto &t : cfg) {
-      if (t.url == url) {
-        target = &t;
-        break;
-      }
-    }
-    std::string base = url;
-    while (!base.empty() && base.back() == '/') base.pop_back();
-    bool ok = false;
-    std::string msg;
-    if (target == nullptr || target->shelves.size() != 4) {
-      msg = "Keine Regal-Konfiguration fuer dieses Geraet gespeichert.";
-    } else {
-      std::string resp, err;
-      if (!http_locations_request_(HTTP_METHOD_PUT, base + "/api/config/bambuddy", fmt_body, resp, err)) {
-        msg = "Location-Format: " + err;
-      } else {
-        const std::string led_body = make_led_put_body_(led, target->shelves);
-        if (!http_locations_request_(HTTP_METHOD_PUT, base + "/api/config/led", led_body, resp, err)) {
-          msg = "Regale: " + err;
-        } else {
-          ok = true;
-        }
-      }
-    }
-    if (ok) ESP_LOGI(TAG, "Locations config pushed to %s", url.c_str());
-    else ESP_LOGW(TAG, "Locations config push %s failed: %s", url.c_str(), msg.c_str());
-    done++;
-    if (locations_mutex_ != nullptr) {
-      xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-      LocationSyncResult r;
-      r.url = url;
-      r.ok = ok;
-      r.message = msg;
-      locations_sync_.results.push_back(std::move(r));
-      locations_sync_.done = done;
-      xSemaphoreGive(locations_mutex_);
-    }
-  }
-  if (locations_mutex_ != nullptr) {
-    xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-    locations_sync_.running = false;
-    locations_sync_.mode = "push";
-    xSemaphoreGive(locations_mutex_);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// BuddySearch device discovery (mDNS _http._tcp + /api/meta verification)
-// ---------------------------------------------------------------------------
-
-void BambuddyAPIComponent::request_buddysearch_discovery() {
-  if (locations_mutex_ == nullptr || locations_wake_ == nullptr) return;
-  xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-  buddysearch_scan_pending_ = true;
-  buddysearch_discovery_.running = true;
-  buddysearch_discovery_.done = false;
-  buddysearch_discovery_.message = "Suche nach BuddySearch-Geräten läuft...";
-  xSemaphoreGive(locations_mutex_);
-  xSemaphoreGive(locations_wake_);
-}
-
-BuddySearchDiscoveryStatus BambuddyAPIComponent::get_buddysearch_discovery() {
-  if (locations_mutex_ == nullptr) return buddysearch_discovery_;
-  xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-  BuddySearchDiscoveryStatus st = buddysearch_discovery_;
-  xSemaphoreGive(locations_mutex_);
-  return st;
-}
-
-void BambuddyAPIComponent::run_buddysearch_discovery_() {
-  if (locations_mutex_ != nullptr) {
-    xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-    buddysearch_discovery_.running = true;
-    buddysearch_discovery_.done = false;
-    buddysearch_discovery_.generation++;
-    buddysearch_discovery_.message = "Suche nach BuddySearch-Geräten läuft...";
-    buddysearch_discovery_.results.clear();
-    xSemaphoreGive(locations_mutex_);
-  } else {
-    buddysearch_discovery_ = BuddySearchDiscoveryStatus{};
-    buddysearch_discovery_.running = true;
-    buddysearch_discovery_.generation++;
-    buddysearch_discovery_.message = "Suche nach BuddySearch-Geräten läuft...";
-  }
-  std::vector<BuddySearchDiscoveryResult> found;
-  auto finish = [&](const std::string &message) {
-    if (locations_mutex_ != nullptr) {
-      xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-      buddysearch_discovery_.running = false;
-      buddysearch_discovery_.done = true;
-      buddysearch_discovery_.generation++;
-      buddysearch_discovery_.message = message;
-      buddysearch_discovery_.results = found;
-      xSemaphoreGive(locations_mutex_);
-    } else {
-      buddysearch_discovery_.running = false;
-      buddysearch_discovery_.done = true;
-      buddysearch_discovery_.generation++;
-      buddysearch_discovery_.message = message;
-      buddysearch_discovery_.results = found;
-    }
-    ESP_LOGI(TAG, "BuddySearch discovery: %s (%u found)", message.c_str(), (unsigned) found.size());
-  };
-#ifdef USE_MDNS
-  mdns_result_t *results = nullptr;
-  const esp_err_t qerr = mdns_query_ptr("_http", "_tcp", 2500, 24, &results);
-  if (qerr != ESP_OK) {
-    if (results != nullptr) mdns_query_results_free(results);
-    finish(std::string("mDNS-Suche fehlgeschlagen: ") + esp_err_to_name(qerr));
-    return;
-  }
-  struct DiscoveryCandidate {
-    std::string ip;
-    std::string hostname;
-    std::string instance;
-    uint16_t port;
-    int priority;
-  };
-  std::vector<DiscoveryCandidate> candidates;
-  for (mdns_result_t *r = results; r != nullptr; r = r->next) {
-    std::string host_label = r->hostname ? r->hostname : "";
-    while (!host_label.empty() && host_label.back() == '.') host_label.pop_back();
-    // espressif/mdns exposes r->hostname as the label without ".local"; normalize
-    // to the full mDNS name for display/HTTP and keep the label for mdns_query_a.
-    std::string lhost = lower_ascii_(host_label);
-    if (lhost.size() > 6 && lhost.compare(lhost.size() - 6, 6, ".local") == 0) {
-      host_label = host_label.substr(0, host_label.size() - 6);
-      lhost = lhost.substr(0, lhost.size() - 6);
-    }
-    const std::string hostname = host_label.empty() ? std::string() : (host_label + ".local");
-    const std::string instance = r->instance_name ? r->instance_name : "";
-    std::string ip;
-    for (mdns_ip_addr_t *a = r->addr; a != nullptr; a = a->next) {
-      if (a->addr.type == ESP_IPADDR_TYPE_V4) {
-        ip = ipv4_to_string_(a->addr.u_addr.ip4);
-        break;
-      }
-    }
-    if (ip.empty() && !host_label.empty()) {
-      esp_ip4_addr_t a4 = {};
-      if (mdns_query_a(host_label.c_str(), 500, &a4) == ESP_OK) ip = ipv4_to_string_(a4);
-    }
-    if (ip.empty() && hostname.empty()) continue;
-    DiscoveryCandidate c;
-    c.ip = ip;
-    c.hostname = hostname;
-    c.instance = instance;
-    c.port = r->port != 0 ? r->port : 80;
-    const std::string lname = lower_ascii_(hostname + " " + instance);
-    c.priority = (lname.find("buddy") != std::string::npos || lname.find("spool") != std::string::npos) ? 0 : 1;
-    bool dup = false;
-    for (const auto &e : candidates) {
-      if (e.ip == c.ip && e.hostname == c.hostname && e.port == c.port) {
-        dup = true;
-        break;
-      }
-    }
-    if (!dup) candidates.push_back(std::move(c));
-  }
-  mdns_query_results_free(results);
-  std::stable_sort(candidates.begin(), candidates.end(),
-                   [](const DiscoveryCandidate &a, const DiscoveryCandidate &b) {
-                     return a.priority < b.priority;
-                   });
-  if (candidates.size() > 24) candidates.resize(24);
-  for (const auto &c : candidates) {
-    const std::string connect_host = !c.ip.empty() ? c.ip : c.hostname;
-    std::string host = connect_host;
-    if (c.port != 80) host += ":" + std::to_string((unsigned) c.port);
-    const std::string base = "http://" + host;
-    std::string resp, perr;
-    if (!http_locations_request_(HTTP_METHOD_GET, base + "/api/meta", "", resp, perr, 1200)) continue;
-    JsonDocument doc;
-    if (deserializeJson(doc, resp.c_str()) != DeserializationError::Ok || !doc.is<JsonObject>()) continue;
-    const std::string name = doc["name"] | "";
-    if (name.find("BuddySearch") == std::string::npos) continue;
-    bool already = false;
-    for (const auto &f : found) {
-      if (f.host == host) {
-        already = true;
-        break;
-      }
-    }
-    if (already) continue;
-    BuddySearchDiscoveryResult item;
-    item.host = host;
-    item.ip = c.ip;
-    item.hostname = c.hostname;
-    item.version = doc["version"] | "";
-    item.chip = doc["chip"] | "";
-    item.mac = doc["mac"] | "";
-    found.push_back(std::move(item));
-    if (locations_mutex_ != nullptr) {
-      xSemaphoreTake(locations_mutex_, portMAX_DELAY);
-      buddysearch_discovery_.results = found;
-      xSemaphoreGive(locations_mutex_);
-    }
-  }
-  if (found.empty()) {
-    finish("Keine BuddySearch-Geräte im lokalen Netzwerk gefunden.");
-  } else {
-    finish(found.size() == 1 ? std::string("1 BuddySearch-Gerät gefunden.")
-                              : std::to_string(found.size()) + " BuddySearch-Geräte gefunden.");
-  }
-#else
-  finish("mDNS ist nicht verfügbar.");
-#endif
+  unlock_state();
 }
 
 bool BambuddyAPIComponent::api_register_device() {
@@ -4556,8 +3599,9 @@ void BambuddyAPIComponent::set_selected_printer(int idx) {
   else
     display_state_.selected_printer_id.clear();
   if (changed) {
-    // Drop the previous printer's AMS at once so the dynamic view doesn't show
-    // stale units until the forced re-poll below completes.
+    // Drop the previous printer's error/AMS at once so the home view doesn't
+    // show stale state until the forced re-poll below completes.
+    display_state_.printer_error = false;
     display_state_.ams_units.clear();
     display_state_.dual_nozzle = false;
     // Same for the plug cache: it was filtered for the previous printer, so
@@ -4723,6 +3767,7 @@ void BambuddyAPIComponent::api_get_printers() {
     display_state_.selected_printer_idx = 0;
     display_state_.selected_printer_id.clear();
     display_state_.printer_connected = false;
+    display_state_.printer_error = false;
     display_state_.ams_units.clear();
     display_state_.dual_nozzle = false;
     display_state_.plugs.clear();
@@ -4751,6 +3796,7 @@ void BambuddyAPIComponent::api_get_printers() {
   display_state_.selected_printer_id = printers[new_idx].id;
   bool sel_changed = (display_state_.selected_printer_id != old_selected);
   if (sel_changed) {
+    display_state_.printer_error = false;
     display_state_.ams_units.clear();
     display_state_.dual_nozzle = false;
     display_state_.plugs.clear();
@@ -4797,6 +3843,21 @@ void BambuddyAPIComponent::api_get_settings() {
     ESP_LOGI(TAG, "Bambuddy time_format -> %s clock", use_24h ? "24h" : "12h");
   }
   clock_24h_ = use_24h;
+}
+
+// True when a printer-status JSON body carries an entry in "hms_errors".
+// Only the array's first non-whitespace character after '[' needs checking.
+static bool status_has_hms_errors(const std::string &resp) {
+  const size_t key = resp.find("\"hms_errors\"");
+  if (key == std::string::npos) return false;
+  const size_t open = resp.find('[', key);
+  if (open == std::string::npos) return false;
+  for (size_t i = open + 1; i < resp.size(); i++) {
+    const unsigned char c = static_cast<unsigned char>(resp[i]);
+    if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
+    return c != ']';
+  }
+  return false;
 }
 
 void BambuddyAPIComponent::api_get_printer_status(const std::string &printer_id) {
@@ -4847,9 +3908,12 @@ void BambuddyAPIComponent::api_get_printer_status(const std::string &printer_id)
   int remaining_min = parse_json_int(resp, "remaining_time", 0);
   int layer = parse_json_int(resp, "layer_num", 0);
   int layers = parse_json_int(resp, "total_layers", 0);
+  const bool printer_error = connected &&
+      (status_has_hms_errors(resp) || print_state == "FAILED" || print_state == "ERROR");
 
   lock_state();
   display_state_.printer_connected = connected;
+  display_state_.printer_error = printer_error;
   display_state_.awaiting_plate_clear = awaiting_plate_clear;
   display_state_.nozzle_temp = nozzle;
   display_state_.nozzle_target = nozzle_target;
@@ -4863,8 +3927,9 @@ void BambuddyAPIComponent::api_get_printer_status(const std::string &printer_id)
   display_state_.print_stage = print_stage;
   display_state_.print_job = print_job;
   unlock_state();
-  ESP_LOGD(TAG, "Printer %s connected=%s state=%s stage=%s progress=%.1f", printer_id.c_str(),
-           connected ? "true" : "false", print_state.c_str(), print_stage.c_str(), progress);
+  ESP_LOGD(TAG, "Printer %s connected=%s error=%s state=%s stage=%s progress=%.1f",
+           printer_id.c_str(), connected ? "true" : "false",
+           printer_error ? "true" : "false", print_state.c_str(), print_stage.c_str(), progress);
 }
 
 void BambuddyAPIComponent::api_get_ams() {
@@ -7176,6 +6241,7 @@ void BambuddyAPIComponent::api_get_inventory_spools() {
     sp.brand      = parse_json_string(obj, "brand");
     sp.color_name = parse_json_string(obj, "color_name");
     std::string rgba = parse_json_string(obj, "rgba");
+    sp.rgba       = rgba;
     sp.color_hex  = (rgba.size() >= 6) ? rgba.substr(0, 6) : "";
     sp.location   = parse_json_string(obj, "storage_location");
     sp.location_id = parse_json_int(obj, "location_id", 0);

@@ -53,23 +53,32 @@ export function InventoryPage() {
     }
   }, [inv?.created_spool_id, inv?.inventory_spools_generation, createOpen]);
 
-  // Forward the current inventory search result IDs to BuddySearch (debounced)
-  // so its shelf LEDs mark exactly the spools found here. An empty search sends
-  // an empty ID list and clears the BuddySearch highlight.
-  const forwardInventorySearch = k.forwardInventorySearch;
-  const invGen = inv?.inventory_spools_generation ?? -1;
-  const matchedIds = inv ? filterSpools(inv.inventory_spools, search).map((sp) => sp.id) : [];
-  const matchedKey = matchedIds.join(',');
+  // Forward the current inventory search matches to Bambuddy's WLED spool
+  // search (debounced) so the configured shelf LEDs mark exactly these spools.
+  // An empty search sends an empty list and clears the highlight; leaving the
+  // page also releases it.
+  const highlightWledSpools = k.highlightWledSpools;
+  const searchActive = search.trim().length > 0;
+  const wledSpools =
+    searchActive && inv
+      ? filterSpools(inv.inventory_spools, search).map((sp) => {
+          const hex = (sp.color_hex || '').replace(/^#/, '');
+          const rgba = sp.rgba || (hex.length >= 6 ? `${hex.slice(0, 6)}FF` : '');
+          return { id: sp.id, storage_location: sp.location || '', rgba };
+        })
+      : [];
+  const wledKey = JSON.stringify(wledSpools);
   useEffect(() => {
-    if (!inv) return;
-    const q = search.trim();
-    const ids = q ? (matchedKey ? matchedKey.split(',').map(Number) : []) : [];
     const timer = window.setTimeout(() => {
-      void forwardInventorySearch(q, ids);
-    }, 250);
+      void highlightWledSpools(JSON.parse(wledKey) as { id: number; storage_location: string; rgba: string }[]);
+    }, 180);
     return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, matchedKey, invGen, forwardInventorySearch]);
+  }, [wledKey, highlightWledSpools]);
+  useEffect(() => {
+    return () => {
+      void highlightWledSpools([]);
+    };
+  }, [highlightWledSpools]);
 
   if (!s || !inv) return <PageLoading />;
 

@@ -70,70 +70,51 @@ SpoolBuddy registers with Bambuddy using its runtime network hostname (from
 
 ---
 
-## BambuTagger-BuddySearch integration
+## WLED spool search
 
-SpoolBuddy can work together with a
-**[BambuTagger-BuddySearch](https://github.com/VID-PRO/BambuTagger-BuddySearch)**
-device (touch display or headless ESP32-S3-N16R8 build) on the same LAN to
-locate spools in the cabinet:
+SpoolBuddy works with Bambuddy's **WLED spool search** feature to locate
+spools in the cabinet on WLED strips:
 
 - Type a search or pick a filter in the **Inventory** page (web UI, or the
-  Inventory tab on the full touch console). SpoolBuddy forwards the matching
-  Bambuddy spool IDs to all configured BuddySearch devices (up to 8).
-- Each BuddySearch marks exactly those spools that are placed on its own
-  shelves (max. 4 shelves per device): placed spools light up on the matching
-  WS2812B LEDs and the search is shown on its display. Spools on other
-  BuddySearch cabinets or without a shelf location are ignored by its LEDs.
+  Inventory tab on the full touch console). SpoolBuddy sends the matching
+  spools (`id`, `storage_location`, `rgba`) to Bambuddy's
+  `POST /api/v1/inventory/wled-search/highlight`; forwarding runs on a small
+  coalescing worker task so typing never blocks the UI.
+- Bambuddy parses each spool's storage location using the configured location
+  format (default `{shelf} Row {row} Col {col}`), maps it onto the shelf grid
+  (zigzag wiring, up to 4 shelves, max 300 LEDs each) and drives the WLED
+  controllers/segments: placed spools light up, optionally pulsing or in the
+  spool's own colour.
 - Clearing the search/filter (or showing the unfiltered inventory) sends an
-  empty result list and removes the highlight on all BuddySearch devices again.
-- Forwarding runs on a small worker task with coalescing, so typing in the
-  search field never blocks the SpoolBuddy UI. The HTTP call is
-  `POST <buddysearch-url>/api/search` with body
-  `{"query":"…","ids":[…]}` per device, cleared with
-  `{"query":"","ids":[]}`.
+  empty list and clears the highlight; WLED segments touched by the search are
+  unfrozen again. Leaving the Inventory page in the web UI also clears it.
+- The highlight works for both the built-in Bambuddy inventory and Spoolman
+  spools, because SpoolBuddy includes the storage location and colour in the
+  payload.
 
-Configuration: open the SpoolBuddy web UI → **System → BuddySearch** and add
-up to 8 BuddySearch hosts. Enter only the hostname or IP address, for example
-`192.168.1.125`, `192.168.1.126` or `bambutagger-buddysearch.local` (mDNS);
-`http://` is added automatically (full `http://...` URLs are still accepted
-for scripts/compatibility). The list is stored in NVS (namespace `spoolbuddy`,
-keys `bs_count` and `bs_url_0` … `bs_url_7`; the legacy single key
-`buddysearch_url` is migrated automatically) and survives OTA updates. A new
-search is broadcast to every configured device; the list may also be left
-empty to disable forwarding. No extra wiring is needed beyond all devices
-sharing the same network.
+### WLED configuration
 
-### Central location & shelf config
+The SpoolBuddy web UI page **Lagerorte** (`#/locations`) reads and edits
+Bambuddy's WLED spool search configuration
+(`GET/PUT /api/v1/inventory/wled-search/config`, stored in Bambuddy's settings
+key `wled_spool_search_config`):
 
-The SpoolBuddy web UI page **Lagerorte** (`#/locations`) manages the
-Location-Format, the shared LED appearance (brightness, highlight colour, pulse,
-spool colour) and the shelf configuration (4 slots per BuddySearch device:
-name, LED GPIO, enabled, rows, cols, pixels per spool) once for all configured
-BuddySearch devices:
+- Enable/disable the spool search, choose the location format, brightness,
+  highlight colour, pulse and spool colour.
+- Configure up to 4 shelves: name, enabled, WLED base URL, segment ID (0–31),
+  rows/cols (1–12), pixels per spool (1–8), max 300 LEDs per shelf.
+- **Testen** calls `POST /api/v1/inventory/wled-search/test-connection` for a
+  shelf URL and shows WLED name, version, LED count and segments.
+- **Von Bambuddy laden** refreshes the configuration from the Bambuddy backend;
+  **WLED-Konfiguration speichern** saves it back there. The same configuration
+  is available in Bambuddy under **Settings → WLED → Spool search highlighting**.
+- State is exposed in `/api/status` (`wled_config`, `wled_test`); actions are
+  `/api/actions/wled-search`, `/api/actions/wled-config`,
+  `/api/actions/wled-config-load` and `/api/actions/wled-test-connection`.
 
-- **Von Geräten laden** pulls the current configuration (`GET /api/config`,
-  including the device's `allowedPins`) from every BuddySearch host; on first
-  open this happens automatically for targets without a stored configuration
-  (including Location-Format and LED appearance from the first reachable device).
-- **Speichern & an alle Geräte verteilen** stores the configuration in NVS
-  (namespace `spoolbuddy`, key `loc_cfg`) and pushes it asynchronously to every
-  target: `PUT <host>/api/config/bambuddy` with `locationFormat` and
-  `PUT <host>/api/config/led` with `brightness`, `highlightColor`, `pulse`,
-  `spoolColor` and the 4 shelves. Shelf names must be unique across all devices;
-  each device keeps its own 4-shelf limit.
-- Sync progress and per-device errors are included in `/api/status`
-  (`locations_config`, `locations_sync`); actions are
-  `/api/actions/locations-config` and `/api/actions/locations-pull`.
-
-Local BuddySearch device search: the **System → BuddySearch** card has a
-**BuddySearch-Geräte suchen** button. SpoolBuddy browses mDNS (`_http._tcp`),
-verifies candidates through `GET /api/meta` and lists hostname, IP, version and
-chip with a **Hinzufügen** button that inserts the discovered device's mDNS name
-(`<hostname>.local`, falling back to the IP only when no mDNS hostname was
-resolved) into the list (up to 8). State and results are in `/api/status` (`buddysearch_discovery`) and
-the scan is triggered via `POST /api/actions/buddysearch-scan`. mDNS discovers
-devices in the same local network segment; devices in routed subnets must be
-added manually.
+The previous BambuTagger-BuddySearch forwarding (device host list, mDNS
+discovery and NVS-pushed shelf configuration) has been removed; existing NVS
+keys are simply ignored.
 
 ---
 
@@ -212,10 +193,10 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 | --- | --- |
 | **Übersicht** | Backend/printer/NFC/scale health, live weight with tare & calibration, current NFC tag/spool with link/create/write/unlink actions, plate-clear & archive prompts |
 | **Drucker** | Selected printer telemetry, AMS units/trays with assign/remove spool, smart plug toggles |
-| **Inventar** | Active spools with remaining filament, tag write / weigh / untag / archive, new-spool form, storage locations with tag linking; searches are forwarded to BuddySearch |
-| **Lagerorte** | Central Location-Format and shelf configuration (name, GPIO, raster) for all BuddySearch devices (up to 8); load from devices and distribute to every device |
+| **Inventar** | Active spools with remaining filament, tag write / weigh / untag / archive, new-spool form, storage locations with tag linking; search matches light up the WLED shelves via Bambuddy's WLED spool search |
+| **Lagerorte** | Bambuddy WLED spool search configuration: location format, LED appearance and up to 4 WLED shelves (URL, segment, raster) with connection test; load from and save to Bambuddy |
 | **Netzwerk** | WiFi status and credentials, hotspot/captive-portal info |
-| **System** | Device/firmware info, memory, active tag-write status, Bambuddy settings, BuddySearch host list incl. local device search, timezone, GitHub-release & local OTA update (status and progress shown on the console display), reboot |
+| **System** | Device/firmware info, memory, active tag-write status, Bambuddy settings, timezone, GitHub-release & local OTA update (status and progress shown on the console display), reboot |
 
 The UI sources live in `web/` (React + Vite) and are embedded as gzip-compressed
 assets by `scripts/embed_web_spoolbuddy.py` into

@@ -581,7 +581,7 @@ script:
           // name (the printer is on the settings tile; the icon shows whether
           // it's connected).
           lv_obj_set_style_text_color(id(lite_ic_printer),
-              lv_color_hex(s.printer_connected ? 0x00AE42 : 0xF44336), LV_PART_MAIN);
+              lv_color_hex((s.printer_connected && !s.printer_error) ? 0x00AE42 : 0xF44336), LV_PART_MAIN);
           {
             static int prev_clock_min = -2;
             static bool prev_clock_24h = true;
@@ -831,7 +831,7 @@ script:
               if (np > 1) snprintf(nb, sizeof(nb), "%d / %d", sel + 1, np);
               lv_label_set_text(id(lite_printer_sub), nb);
               lv_obj_set_style_text_color(id(lite_printer_icon),
-                  lv_color_hex(s.printer_connected ? 0x00AE42 : 0xF44336), LV_PART_MAIN);
+                  lv_color_hex((s.printer_connected && !s.printer_error) ? 0x00AE42 : 0xF44336), LV_PART_MAIN);
             } else {
               lv_label_set_text(id(lite_printer_name), "No printers");
               lv_label_set_text(id(lite_printer_sub), "");

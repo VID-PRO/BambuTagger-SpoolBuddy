@@ -723,14 +723,17 @@ script:
             if (is_sel) online = snap.printer_connected;
             const std::string &st = snap.print_state;
             bool printing = is_sel && online && (st == "RUNNING" || st == "PAUSE");
+            // Active printer error: mark the badge red so a fault stands out on
+            // the home dashboard at a glance.
+            bool error = is_sel && online && snap.printer_error;
 
             lv_obj_t *badge = lv_obj_create(parent);
             lv_obj_set_width(badge, lv_pct(100));
             lv_obj_set_height(badge, 28);
-            lv_obj_set_style_bg_color(badge, lv_color_hex(printing ? 0x263D2E : 0x3A3A3A), 0);
+            lv_obj_set_style_bg_color(badge, lv_color_hex(error ? 0x4A1B1B : printing ? 0x263D2E : 0x3A3A3A), 0);
             lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
-            lv_obj_set_style_border_width(badge, printing ? 1 : 0, 0);
-            lv_obj_set_style_border_color(badge, lv_color_hex(0x00AE42), 0);
+            lv_obj_set_style_border_width(badge, (error || printing) ? 1 : 0, 0);
+            lv_obj_set_style_border_color(badge, lv_color_hex(error ? 0xF44336 : 0x00AE42), 0);
             lv_obj_set_style_radius(badge, 14, 0);
             lv_obj_set_style_pad_all(badge, 0, 0);
             lv_obj_set_style_pad_left(badge, 10, 0);
@@ -759,7 +762,7 @@ script:
             lv_obj_set_style_border_width(dot, 0, 0);
             lv_obj_set_style_pad_all(dot, 0, 0);
             lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
-            lv_obj_set_style_bg_color(dot, lv_color_hex(online ? 0x00AE42 : 0x808080), 0);
+            lv_obj_set_style_bg_color(dot, lv_color_hex(error ? 0xF44336 : online ? 0x00AE42 : 0x808080), 0);
             lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
             lv_obj_set_scrollable(dot, false);
 
@@ -768,7 +771,7 @@ script:
             lv_label_set_long_mode(lbl, LV_LABEL_LONG_DOT);
             lv_label_set_text(lbl, p.name.c_str());
             lv_obj_set_style_text_font(lbl, id(roboto_12), 0);
-            lv_obj_set_style_text_color(lbl, lv_color_hex(0xF5F5F5), 0);
+            lv_obj_set_style_text_color(lbl, lv_color_hex(error ? 0xFFCDD2 : 0xF5F5F5), 0);
 
             if (printing) {
               // Small progress bar between the printer name and the end time.
@@ -1010,20 +1013,27 @@ script:
             }
             list.push_back(&sp);
           }
-          // Forward the current Inventory result set to BuddySearch so it
-          // highlights exactly these spool IDs on the shelf LEDs. Clearing the
-          // search/filter sends an empty query + ID list and clears BuddySearch.
+          // Forward the current Inventory result set to Bambuddy's WLED spool
+          // search so it highlights exactly these spools on the shelf LEDs.
+          // Clearing the search/filter sends an empty list and clears it.
           {
-            std::string buddy_label;
-            if (!id(inv_search).empty()) buddy_label = id(inv_search);
-            else if (filt == "__ams__") buddy_label = "In AMS";
-            else if (!filt.empty()) buddy_label = filt;
-            std::vector<int> buddy_ids;
-            if (!buddy_label.empty()) {
-              buddy_ids.reserve(list.size());
-              for (const auto *bsp : list) buddy_ids.push_back(bsp->id);
+            const bool active = !id(inv_search).empty() || filt == "__ams__" || !filt.empty();
+            std::vector<bambuddy_api::WledSpoolRef> refs;
+            if (active) {
+              refs.reserve(list.size());
+              for (const auto *bsp : list) {
+                bambuddy_api::WledSpoolRef r;
+                r.id = bsp->id;
+                r.storage_location = bsp->location;
+                if (!bsp->rgba.empty()) {
+                  r.rgba = bsp->rgba;
+                } else if (bsp->color_hex.size() >= 6) {
+                  r.rgba = bsp->color_hex.substr(0, 6) + "FF";
+                }
+                refs.push_back(std::move(r));
+              }
             }
-            bambuddy->forward_search_to_buddysearch(buddy_label, buddy_ids);
+            bambuddy->forward_search_to_wled(refs);
           }
           if (s.inventory_spools.empty()) {
             lv_label_set_text(empty, s.inventory_spools_loading ? "Loading..." : "No spools in inventory");
@@ -3865,7 +3875,7 @@ script:
 
           // ---- Header icons ----
           lv_obj_set_style_text_color(id(ic_printer),
-              s.printer_connected ? lv_color_hex(0x00AE42) : lv_color_hex(0xF44336),
+              (s.printer_connected && !s.printer_error) ? lv_color_hex(0x00AE42) : lv_color_hex(0xF44336),
               LV_PART_MAIN);
           bool wifi_up = (s.backend_state == bambuddy_api::BackendState::REGISTERED
                        || s.backend_state == bambuddy_api::BackendState::CONNECTING);
@@ -4662,6 +4672,7 @@ script:
 
             uint32_t sig = (uint32_t)(np * 131 + (nsel + 1) * 17)
                          ^ ((uint32_t) s.printer_connected * 2654435761u)
+                         ^ ((uint32_t) s.printer_error * 374761393u)
                          ^ ((uint32_t) s.tray_now * 3266489917u)
                          // Printer telemetry, rounded to what the page shows so
                          // sub-degree jitter doesn't repaint the tab.
@@ -4693,7 +4704,7 @@ script:
               // Header: status dot + printer name + state
               if (nsel >= 0 && nsel < np) {
                 lv_label_set_text(id(prn_name), s.printers[nsel].name.c_str());
-                bool ok = s.printer_connected;
+                bool ok = s.printer_connected && !s.printer_error;
                 lv_obj_set_style_bg_color(id(prn_dot),
                     lv_color_hex(ok ? 0x00AE42 : 0xF44336), LV_PART_MAIN);
                 // Current status: the printer's detailed stage name ("Printing
@@ -4713,8 +4724,8 @@ script:
                 else                      sttxt = st;
                 lv_label_set_text(id(prn_state), ok ? sttxt.c_str() : "Offline");
                 uint32_t st_col = 0x00AE42;
-                if (!ok || st == "FAILED")      st_col = 0xF44336;
-                else if (st == "PAUSE")         st_col = 0xE0A030;
+                if (!ok || s.printer_error || st == "FAILED") st_col = 0xF44336;
+                else if (st == "PAUSE")                     st_col = 0xE0A030;
                 lv_obj_set_style_text_color(id(prn_state),
                     lv_color_hex(st_col), LV_PART_MAIN);
               } else {
@@ -4979,6 +4990,7 @@ script:
             {
               uint32_t p_sig = (uint32_t) s.printers.size() * 2654435761u
                              ^ ((uint32_t) s.printer_connected * 40503u)
+                             ^ ((uint32_t) s.printer_error * 374761393u)
                              ^ ((uint32_t)(s.selected_printer_idx + 1) * 17u);
               for (const auto &p : s.printers) {
                 for (char c : p.name) p_sig = p_sig * 31u + (uint32_t)(uint8_t) c;
@@ -5236,7 +5248,8 @@ script:
               lv_label_set_text(pdot[i], "\U000F0765");
               // For the selected printer use printer_connected (from status API);
               // for others fall back to the list-endpoint online field.
-              bool dot_ok = (i == sel) ? s.printer_connected : s.printers[i].online;
+              bool dot_ok = (i == sel) ? (s.printer_connected && !s.printer_error)
+                                       : s.printers[i].online;
               lv_obj_set_style_text_color(pdot[i],
                   dot_ok ? lv_color_hex(0x00AE42) : lv_color_hex(0xF44336),
                   LV_PART_MAIN);
@@ -5246,7 +5259,8 @@ script:
             if (np > 0 && sel >= 0 && sel < np) {
               lv_label_set_text(id(lbl_printer_sel), s.printers[sel].name.c_str());
               lv_obj_set_style_text_color(id(lbl_printer_sel_icon),
-                  s.printer_connected ? lv_color_hex(0x00AE42) : lv_color_hex(0xF44336),
+                  (s.printer_connected && !s.printer_error) ? lv_color_hex(0x00AE42)
+                                                            : lv_color_hex(0xF44336),
                   LV_PART_MAIN);
             } else {
               lv_label_set_text(id(lbl_printer_sel), np > 0 ? "Select printer" : "No printers");
@@ -5266,7 +5280,8 @@ script:
                 snprintf(qs_buf, sizeof(qs_buf), "%s", s.printers[sel].name.c_str());
               lv_label_set_text(id(qs_printer_sub), qs_buf);
               lv_obj_set_style_text_color(id(qs_printer_icon),
-                  s.printer_connected ? lv_color_hex(0x00AE42) : lv_color_hex(0xF44336),
+                  (s.printer_connected && !s.printer_error) ? lv_color_hex(0x00AE42)
+                                                            : lv_color_hex(0xF44336),
                   LV_PART_MAIN);
             } else {
               lv_label_set_text(id(qs_printer_sub), "No printers");

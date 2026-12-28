@@ -32,6 +32,16 @@ actually goes over the wire. The console consumes the Bambuddy API
 | GET | `/api/v1/settings/ui-preferences` | Read `require_plate_clear` (the popup only shows when Bambuddy requires plate-clear confirmation) and `time_format` (header clock format) |
 | POST | `/api/v1/printers/{id}/clear-plate` | Confirm the build plate is clear (popup **Confirm**) |
 | GET | `/api/v1/spoolman/status` | Which inventory Bambuddy uses (Spoolman or its own database) |
+| POST | `/api/v1/inventory/wled-search/highlight` | Forward Inventory search matches as `{"spools":[{"id":…,"storage_location":…,"rgba":…}]}`; an empty list clears the WLED highlight |
+| GET/PUT | `/api/v1/inventory/wled-search/config` | Read/save Bambuddy's WLED spool search configuration (`wled_spool_search_config`) for the **Lagerorte** page |
+| POST | `/api/v1/inventory/wled-search/test-connection` | Test a WLED shelf URL via Bambuddy and return name, version, LED count and segment limit |
+
+The WLED endpoints require Bambuddy's `inventory:read` (highlight) or
+`printers:update` (config/test) permission; the SpoolBuddy API key uses its
+usual Bambuddy permissions. SpoolBuddy exposes the config/test state in
+`/api/status` (`wled_config`, `wled_test`) and the local actions
+`/api/actions/wled-search`, `/api/actions/wled-config`,
+`/api/actions/wled-config-load` and `/api/actions/wled-test-connection`.
 
 ## Tag data sent with a scan
 

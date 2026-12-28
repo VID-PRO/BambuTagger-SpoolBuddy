@@ -146,6 +146,7 @@ export interface PrinterInfo {
 
 export interface PrinterTelemetry {
   connected: boolean;
+  error?: boolean;
   nozzle_temp: number;
   nozzle_target: number;
   bed_temp: number;
@@ -181,6 +182,7 @@ export interface InventorySpool {
   brand: string;
   color_name: string;
   color_hex: string;
+  rgba: string;
   location: string;
   location_id: number;
   net_weight_g: number;
@@ -203,65 +205,52 @@ export interface RecentSpool {
   color_hex: string;
 }
 
-export interface LocationShelfConfig {
+export interface WledShelfConfig {
   name: string;
-  pin: number;
   enabled: boolean;
+  url: string | null;
+  segment_id: number;
   rows: number;
   cols: number;
-  pixelsPerSpool: number;
+  pixels_per_spool: number;
 }
 
-export interface LocationTargetConfig {
-  url: string;
-  loaded: boolean;
-  allowedPins: number[];
-  shelves: LocationShelfConfig[];
-}
-
-export interface LocationLedConfig {
+export interface WledSpoolSearchConfig {
+  enabled: boolean;
+  location_format: string;
   brightness: number;
-  highlightColor: string;
+  color: string;
   pulse: boolean;
-  spoolColor: boolean;
+  spool_color: boolean;
+  shelves: WledShelfConfig[];
 }
 
-export interface LocationsConfig {
-  locationFormat: string;
-  led: LocationLedConfig;
-  saved: boolean;
-  targets: LocationTargetConfig[];
+export interface WledConfigState {
+  loaded: boolean;
+  loading: boolean;
+  saving: boolean;
+  error: string;
+  generation: number;
+  config: WledSpoolSearchConfig;
 }
 
-export interface LocationSyncResult {
-  url: string;
-  ok: boolean;
-  message: string;
-}
-
-export interface LocationsSyncStatus {
-  running: boolean;
-  mode: '' | 'pull' | 'push';
-  done: number;
-  total: number;
-  results: LocationSyncResult[];
-}
-
-export interface BuddySearchDiscoveryResult {
-  host: string;
-  hostname: string;
-  ip: string;
-  version: string;
-  chip: string;
-  mac: string;
-}
-
-export interface BuddySearchDiscoveryStatus {
+export interface WledTestResult {
   running: boolean;
   done: boolean;
-  generation: number;
+  ok: boolean;
+  url: string;
   message: string;
-  results: BuddySearchDiscoveryResult[];
+  name: string;
+  version: string;
+  leds: number;
+  max_segments: number;
+  generation: number;
+}
+
+export interface WledSpoolRef {
+  id: number;
+  storage_location: string;
+  rgba: string;
 }
 
 export interface StatusResponse {
@@ -295,15 +284,13 @@ export interface StatusResponse {
   selected_printer_idx: number;
   selected_printer_id: string;
   printer_connected: boolean;
+  printer_error?: boolean;
   printers: PrinterInfo[];
   backend_url: string;
   backend_api_key_set: boolean;
-  buddysearch_url: string;
-  buddysearch_urls: string[];
-  buddysearch_discovery: BuddySearchDiscoveryStatus;
+  wled_config: WledConfigState;
+  wled_test: WledTestResult;
   timezone: string;
-  locations_config: LocationsConfig;
-  locations_sync: LocationsSyncStatus;
   printer: PrinterTelemetry;
   ams_units: AmsUnit[];
   storage_locations: StorageLocation[];
