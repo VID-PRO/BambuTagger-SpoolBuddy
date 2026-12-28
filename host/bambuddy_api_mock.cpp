@@ -194,7 +194,8 @@ void fill_inventory_spools(DisplayState &ds) {
     sp.brand = s.brand;
     sp.color_name = s.color_name;
     sp.color_hex = s.color_hex;
-    sp.rgba = s.color_hex.size() >= 6 ? s.color_hex.substr(0, 6) + "FF" : std::string();
+    const std::string hex = s.color_hex != nullptr ? s.color_hex : "";
+    sp.rgba = hex.size() >= 6 ? hex.substr(0, 6) + "FF" : std::string();
     sp.net_weight_g = s.label_weight_g;
     sp.weight_used_g = s.label_weight_g - s.remaining_g;
     sp.remaining_g = s.remaining_g;
