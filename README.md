@@ -146,7 +146,7 @@ added manually.
 | Scale | ✅ HX711 | ✅ NAU7802 on I²C | ✅ NAU7802 on I²C | ✅ NAU7802 on I²C | ✅ NAU7802 on I²C |
 | Speaker built in | ✅ | ❌ | ❌ | ✅ | ❌ |
 | 3D-printed case | [SpoolEase](https://github.com/VID-PRO/BambuTagger-SpoolBuddy/blob/main/3DPrints/BambuTagger-SpoolBuddy-Ease.3mf) | [PandaTouch](https://github.com/VID-PRO/BambuTagger-SpoolBuddy/blob/main/3DPrints/BambuTagger-SpoolBuddy.3mf) | — | — | — |
-| Why pick it | Full feature set, smaller footprint | Bigger screen, one self-contained board, less to wire | Cheap, widely available 800×480 board; NFC on the free microSD/header pins | Bigger 7″ screen on the same cheap 800×480 Sunton RGB board; NFC/scale on the header pins | Tiny and cheap; scan, load and Quick Weight with almost no tapping. No on-device spool management |
+| Why pick it | Full feature set, smaller footprint | Bigger screen, one self-contained board, less to wire | Cheap, widely available 800×480 board; NFC on the free microSD/header pins | Bigger 7″ screen on the same cheap 800×480 Sunton RGB board; onboard speaker and NFC/scale on the header pins | Tiny and cheap; scan, load and Quick Weight with almost no tapping. No on-device spool management |
 
 The WT32-SC01 Plus, Panda Touch and Sunton ESP32-8048S043/ESP32-8048S070 run
 the identical tabbed UI — only the hardware pinout differs. The Lite runs a

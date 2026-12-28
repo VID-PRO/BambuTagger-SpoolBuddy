@@ -86,7 +86,7 @@ storage-location tags, AMS-removal staging) works on both.
 | Tare / calibrate the scale | ✅ | ✅ |
 | Brightness, inactivity (sleep), NFC in sleep, clear location on AMS load | ✅ | ✅ |
 | WiFi in sleep | ✅ | ❌ |
-| Sound (chimes) | ✅ WT32-SC01 Plus only | ❌ |
+| Sound (chimes) | ✅ WT32-SC01 Plus, Sunton ESP32-8048S070 | ❌ |
 
 ### Where SpoolBuddy is ahead
 

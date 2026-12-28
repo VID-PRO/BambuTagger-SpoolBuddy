@@ -121,12 +121,14 @@ different kind of knob: it decides which version of this repo the build
 pulls its components, UI packages and images from — see
 [tracking `main` vs. pinning a release](setup.md#tracking-main-vs-pinning-a-release).
 
-The Panda Touch, Sunton ESP32-8048S043 and Sunton ESP32-8048S070 consoles omit
-`speaker_id` entirely rather than setting it — see their known limitations
+The Panda Touch and Sunton ESP32-8048S043 consoles omit `speaker_id` entirely
+rather than setting it — see their known limitations
 ([Panda Touch](console-pandatouch.md#known-limitations),
-[ESP32-8048S043](console-esp32-8048s043.md#known-limitations),
-[ESP32-8048S070](console-esp32-8048s070.md#known-limitations)) for what that
-changes. Leaving out the `bambuddy_nfc:` block works the same way on any
+[ESP32-8048S043](console-esp32-8048s043.md#known-limitations)) for what that
+changes. The Sunton ESP32-8048S070 enables its onboard MAX98357 amplifier
+(`speaker_id: rtttl_player`, speaker on connector P6; see
+[its wiring notes](console-esp32-8048s070.md#wiring-the-speaker-nfc-reader-and-load-cell)).
+Leaving out the `bambuddy_nfc:` block works the same way on any
 console without a PN532: the NFC calls become no-ops and the NFC-in-sleep
 setting hides itself.
 

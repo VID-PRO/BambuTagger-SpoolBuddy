@@ -13,14 +13,16 @@
 #     so no touch axis transform is needed (unlike the 8048S043).
 #   - Backlight: PWM on GPIO2.
 #   - NFC: optional external PN532 in I2C mode on a separate I2C bus
-#     (SDA=GPIO17, SCL=GPIO18 on header P4), shared with the NAU7802
-#     load-cell ADC (address 0x2A), like on the Panda Touch. Set the
+#     (SDA=GPIO11, SCL=GPIO12 on header P2), shared with the NAU7802
+#     load-cell ADC (address 0x2A). The microSD slot is not used by this
+#     firmware, so its header pins are repurposed for this bus. Set the
 #     PN532's DIP switches to I2C mode (switch 1 ON, switch 2 OFF).
 #     Without a PN532 the console still boots; NFC is just reported as not OK.
 #   - Scale: NAU7802 24-bit ADC + load cell on that external I2C bus.
-#   - No speaker on this board, so no speaker_id/rtttl is configured (same
-#     as the Panda Touch build: the chime calls no-op and the Sound setting
-#     hides itself).
+#   - Speaker: onboard MAX98357 I2S class-D amplifier on connector P6
+#     (DIN=GPIO17, LRCLK=GPIO18, BCLK=GPIO0 on V1.1 boards; V1.0 boards
+#     route BCLK to GPIO19, which shares the GT911 touch SDA). The chimes
+#     play through it; speaker_id/rtttl are configured below.
 #   - Serial/upload goes through the onboard CH340C on UART0 (GPIO43/44),
 #     hence logger hardware_uart: UART0.
 #   - Hardware: ESP32-S3, 16MB flash, 8MB octal PSRAM.
@@ -38,6 +40,9 @@ substitutions:
   # below. Pin to a release tag instead of tracking main if you want
   # reproducible builds.
   espoolbuddy_ref: main
+  # Onboard MAX98357 bit clock. V1.1 boards wire it to GPIO0 (BOOT);
+  # V1.0 boards wire it to GPIO19, which conflicts with the GT911 touch SDA.
+  speaker_bclk_pin: GPIO0
   # Screen geometry consumed by espoolbuddy/lvgl.yaml's root page and
   # lvgl: rotation — everything below the root sizes itself relative to its
   # parent (flex/grid/pct), so these are the only resolution-specific values
@@ -258,7 +263,7 @@ time:
     # timezone: Europe/Berlin
 
 # ============================================================================
-# I2C ? GT911 touch on I2C0; PN532 + NAU7802 on external I2C1 (P4)
+# I2C ? GT911 touch on I2C0; PN532 + NAU7802 on external I2C1 (header P2)
 # ============================================================================
 i2c:
   # I2C0 ? GT911 touch controller (onboard)
@@ -268,16 +273,18 @@ i2c:
     frequency: 400000
 
   # I2C1 ? external bus for the PN532 NFC reader (0x24) and the NAU7802
-  # load-cell ADC (0x2A): header P4, GPIO17 = SDA, GPIO18 = SCL, 3.3 V, GND.
-  # 100 kHz with a 10 ms timeout because the PN532 can stretch SCL.
+  # load-cell ADC (0x2A): header P2, GPIO11 = SDA, GPIO12 = SCL (take 3.3 V
+  # and GND from P4/P5). These were the unused microSD pins; leave the
+  # microSD slot empty. 100 kHz with a 10 ms timeout because the PN532 can
+  # stretch SCL. P4's GPIO17/18 now drive the onboard MAX98357 speaker amp.
   - id: ext_i2c
-    sda: GPIO17
-    scl: GPIO18
+    sda: GPIO11
+    scl: GPIO12
     frequency: 100000
     timeout: 10ms
 
 # ============================================================================
-# BambuddyNFC ? PN532 via I2C on the external P4 bus (SDA=GPIO17, SCL=GPIO18)
+# BambuddyNFC ? PN532 via I2C on the external P2 bus (SDA=GPIO11, SCL=GPIO12)
 # Set the PN532's DIP switches to I2C mode (switch 1 ON, switch 2 OFF).
 # No IRQ wire: the external I2C bus exposes only SDA/SCL, so the reader
 # polls the status byte.
@@ -388,7 +395,37 @@ touchscreen:
       - script.execute: wake_backlight   # console bundle
 
 # ============================================================================
-# BambuddyAPI — no speaker on this board, so speaker_id is omitted
+# Audio - onboard MAX98357 I2S class-D amplifier ("speaker out", header P6)
+#   LRCLK/WS = GPIO18   DIN/DOUT = GPIO17   BCLK = ${speaker_bclk_pin}
+#   V1.1 boards route BCLK to GPIO0; V1.0 boards to GPIO19 (touch SDA).
+# Short RTTTL chimes are fired from the UI interval lambda in
+# espoolbuddy/app.yaml: one when a tag is scanned (console PN532 *or*
+# a scale-pushed scan), and one when the scale settles on a real load.
+# ============================================================================
+i2s_audio:
+  - id: i2s_audio_bus
+    i2s_lrclk_pin: GPIO18
+    i2s_bclk_pin: ${speaker_bclk_pin}
+
+speaker:
+  - platform: i2s_audio
+    id: chime_speaker
+    i2s_audio_id: i2s_audio_bus
+    dac_type: external
+    i2s_dout_pin: GPIO17
+    channel: mono
+
+rtttl:
+  id: rtttl_player
+  speaker: chime_speaker
+  gain: 100%
+  on_finished_playback:
+    then:
+      - speaker.stop:
+          id: chime_speaker
+
+# ============================================================================
+# BambuddyAPI - backend connection (speaker amplifier enabled)
 # ============================================================================
 bambuddy_api:
   id: bambuddy
@@ -403,6 +440,7 @@ bambuddy_api:
                                 # The default 750ms can count a pause mid-placement as settled, at a partial load.
     stable_after: 2s            # reading counts as settled after this long without a move
     # timeout: 5s               # no reading for this long -> "No scale connected"
-  heartbeat_interval: 10        # seconds — tag scan triggers an immediate heartbeat
+  speaker_id: rtttl_player      # optional - omit for no speaker (no-ops + hides Settings UI)
+  heartbeat_interval: 10        # seconds - tag scan triggers an immediate heartbeat
   printer_poll_interval: 15     # seconds between AMS/printer status polls
   sleep_factor: 12              # poll multiplier while asleep
