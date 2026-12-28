@@ -37,11 +37,11 @@ actually goes over the wire. The console consumes the Bambuddy API
 | POST | `/api/v1/inventory/wled-search/test-connection` | Test a WLED shelf URL via Bambuddy and return name, version, LED count and segment limit |
 
 The WLED endpoints require Bambuddy's `inventory:read` (highlight) or
-`printers:update` (config/test) permission; the SpoolBuddy API key uses its
-usual Bambuddy permissions. SpoolBuddy exposes the config/test state in
-`/api/status` (`wled_config`, `wled_test`) and the local actions
-`/api/actions/wled-search`, `/api/actions/wled-config`,
-`/api/actions/wled-config-load` and `/api/actions/wled-test-connection`.
+`inventory:update` (config/test; maps to the API-key scope `can_manage_inventory`)
+permission. SpoolBuddy exposes the config/test state in `/api/status`
+(`wled_config`, `wled_test`) and the local actions `/api/actions/wled-search`,
+`/api/actions/wled-config`, `/api/actions/wled-config-load` and
+`/api/actions/wled-test-connection`.
 
 ## Tag data sent with a scan
 
