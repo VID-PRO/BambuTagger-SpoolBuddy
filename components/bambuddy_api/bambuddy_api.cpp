@@ -3845,17 +3845,99 @@ void BambuddyAPIComponent::api_get_settings() {
   clock_24h_ = use_24h;
 }
 
-// True when a printer-status JSON body carries an entry in "hms_errors".
-// Only the array's first non-whitespace character after '[' needs checking.
-static bool status_has_hms_errors(const std::string &resp) {
+// Find the first occurrence of "key": inside a JSON object slice [begin, end),
+// returning a pointer to the first byte of its value (whitespace skipped).
+static const char *json_object_field(const std::string &json, size_t begin, size_t end,
+                                     const char *key) {
+  const size_t klen = strlen(key);
+  for (size_t i = begin; i < end; i++) {
+    if (json[i] != '"') continue;
+    const size_t ks = i + 1;
+    const size_t ke = json.find('"', ks);
+    if (ke == std::string::npos || ke >= end) return nullptr;
+    if (ke - ks == klen && json.compare(ks, klen, key) == 0) {
+      const size_t colon = json.find(':', ke + 1);
+      if (colon == std::string::npos || colon >= end) return nullptr;
+      size_t v = colon + 1;
+      while (v < end && (json[v] == ' ' || json[v] == '\t' ||
+                         json[v] == '\r' || json[v] == '\n')) v++;
+      if (v < end) return json.c_str() + v;
+      return nullptr;
+    }
+    i = ke;
+  }
+  return nullptr;
+}
+
+// True when a printer-status JSON body carries an active, countable HMS fault.
+// Mirrors Bambuddy's frontend filterKnownHMSErrors() rule: severity 3
+// notifications (e.g. the lingering 0503000000030027 notice after an error was
+// cleared) have no description/actions and must not keep the printer red.
+// A fault counts when its severity is >= 1 and it either offers actions or has
+// a description; an hms[] level-3 notice with a 16-char full_code is excluded
+// unless it carries actions.
+static bool status_has_active_hms_errors(const std::string &resp) {
   const size_t key = resp.find("\"hms_errors\"");
   if (key == std::string::npos) return false;
-  const size_t open = resp.find('[', key);
+  const size_t open = resp.find('[', key + 12);
   if (open == std::string::npos) return false;
-  for (size_t i = open + 1; i < resp.size(); i++) {
-    const unsigned char c = static_cast<unsigned char>(resp[i]);
-    if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
-    return c != ']';
+
+  size_t i = open + 1;
+  while (i < resp.size()) {
+    while (i < resp.size() && (resp[i] == ' ' || resp[i] == '\t' ||
+                               resp[i] == '\r' || resp[i] == '\n' || resp[i] == ',')) i++;
+    if (i >= resp.size() || resp[i] == ']') break;
+    if (resp[i] != '{') { i++; continue; }
+
+    // Find the matching closing brace of this error object, respecting
+    // strings/escapes so nested actions/description text is skipped.
+    const size_t ob = i + 1;
+    int depth = 1;
+    bool in_str = false, esc = false;
+    size_t pos = ob;
+    for (; pos < resp.size(); pos++) {
+      const char c = resp[pos];
+      if (in_str) {
+        if (esc) esc = false;
+        else if (c == '\\') esc = true;
+        else if (c == '"') in_str = false;
+      } else if (c == '"') {
+        in_str = true;
+      } else if (c == '{') {
+        depth++;
+      } else if (c == '}') {
+        if (--depth == 0) break;
+      }
+    }
+    if (pos >= resp.size()) break;
+    const size_t ob_end = pos;
+
+    int severity = 0;
+    const char *sev = json_object_field(resp, ob, ob_end, "severity");
+    if (sev) severity = atoi(sev);
+    if (severity >= 1) {
+      bool has_actions = false;
+      const char *act = json_object_field(resp, ob, ob_end, "actions");
+      if (act && *act == '[') {
+        size_t p = static_cast<size_t>(act - resp.c_str()) + 1;
+        while (p < ob_end && (resp[p] == ' ' || resp[p] == '\t' ||
+                              resp[p] == '\r' || resp[p] == '\n')) p++;
+        has_actions = (p < ob_end && resp[p] != ']');
+      }
+      bool has_desc = false;
+      const char *desc = json_object_field(resp, ob, ob_end, "description");
+      if (desc && *desc == '"' && desc[1] != '"') has_desc = true;
+      bool full16 = false;
+      const char *fc = json_object_field(resp, ob, ob_end, "full_code");
+      if (fc && *fc == '"') {
+        const size_t fs = static_cast<size_t>(fc - resp.c_str()) + 1;
+        const size_t fe = resp.find('"', fs);
+        full16 = (fe != std::string::npos && fe <= ob_end && fe - fs == 16);
+      }
+      if (has_actions) return true;
+      if (has_desc && !(severity == 3 && full16)) return true;
+    }
+    i = pos + 1;
   }
   return false;
 }
@@ -3909,7 +3991,8 @@ void BambuddyAPIComponent::api_get_printer_status(const std::string &printer_id)
   int layer = parse_json_int(resp, "layer_num", 0);
   int layers = parse_json_int(resp, "total_layers", 0);
   const bool printer_error = connected &&
-      (status_has_hms_errors(resp) || print_state == "FAILED" || print_state == "ERROR");
+      (status_has_active_hms_errors(resp) ||
+       print_state == "FAILED" || print_state == "ERROR");
 
   lock_state();
   display_state_.printer_connected = connected;

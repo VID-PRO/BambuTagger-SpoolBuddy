@@ -614,8 +614,10 @@ struct DisplayState {
   std::string selected_printer_id;
   bool printer_connected{false};
   // True when the selected printer reports an active error while connected:
-  // a non-empty hms_errors list or the FAILED/ERROR print state. Used to mark
-  // the printer red on the home dashboard/header.
+  // a countable HMS fault (level 1/2, or an actionable/described fault;
+  // level-3 notifications and empty hms_errors entries do not count) or the
+  // FAILED/ERROR print state. Used to mark the printer red on the home
+  // dashboard/header.
   bool printer_error{false};
   // True when the backend reports the printer is waiting for the user to
   // physically clear the build plate (awaiting_plate_clear on GET
