@@ -62,18 +62,28 @@ jobs:
       matrix:
         # Release images: WT32-SC01 Plus, Panda Touch, Sunton ESP32-8048S043
         # and Sunton ESP32-8048S070, each with both BLE label printers
-        # (M220 + CT221B picker). WT32 uses the local HX711 scale on SpoolEase
-        # Duo wiring; Panda Touch and both Sunton boards use the built-in
-        # NAU7802 on the external I2C bus.
+        # (M220 + CT221B picker) and a Brother QL network printer variant
+        # (GitHub OTA selects the asset matching the compiled printer package).
+        # WT32 uses the local HX711 scale on SpoolEase Duo wiring; Panda Touch
+        # and both Sunton boards use the built-in NAU7802 on the external I2C
+        # bus.
         include:
           - config: espoolbuddy_console_scale_hx711.yaml
             label_printer: select
+          - config: espoolbuddy_console_scale_hx711.yaml
+            label_printer: brother_ql
           - config: espoolbuddy_console_pandatouch.yaml
             label_printer: select
+          - config: espoolbuddy_console_pandatouch.yaml
+            label_printer: brother_ql
           - config: espoolbuddy_console_esp32-8048s043.yaml
             label_printer: select
+          - config: espoolbuddy_console_esp32-8048s043.yaml
+            label_printer: brother_ql
           - config: espoolbuddy_console_esp32-8048s070.yaml
             label_printer: select
+          - config: espoolbuddy_console_esp32-8048s070.yaml
+            label_printer: brother_ql
     steps:
       - name: Checkout
         uses: actions/checkout@v4

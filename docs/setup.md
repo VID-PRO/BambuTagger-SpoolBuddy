@@ -26,20 +26,26 @@ you're flashing:
 | Console — Lite (Waveshare ESP32-S3-Touch-LCD-1.47) | [`espoolbuddy_console_lite.yaml`](../espoolbuddy_console_lite.yaml) |
 | Scale | [`espoolbuddy_scale.yaml`](../espoolbuddy_scale.yaml) |
 
-The GitHub release ships four console images (each with `.bin` and `.ota.bin`):
-`BambuTagger-SpoolBuddy_WT32-SC01-Plus_LabelPrinter.bin` for the WT32-SC01 Plus
-with the local HX711 scale on the
+The GitHub release ships four console images (each with `.bin` and `.ota.bin`),
+each in two label-printer flavours:
+`BambuTagger-SpoolBuddy_WT32-SC01-Plus_LabelPrinter.bin` (BLE picker) and
+`BambuTagger-SpoolBuddy_WT32-SC01-Plus_BrotherQL.bin` (network Brother QL)
+for the WT32-SC01 Plus with the local HX711 scale on the
 [SpoolEase Duo wiring](console-builtin-scale.md#spoolese-duo-wiring-hx711),
-`BambuTagger-SpoolBuddy_PandaTouch_LabelPrinter.bin` for the Panda Touch with
+`BambuTagger-SpoolBuddy_PandaTouch_LabelPrinter.bin` and
+`BambuTagger-SpoolBuddy_PandaTouch_BrotherQL.bin` for the Panda Touch with
 its built-in NAU7802 scale,
-`BambuTagger-SpoolBuddy_Sunton-ESP32-8048S043_LabelPrinter.bin` for the Sunton
+`BambuTagger-SpoolBuddy_Sunton-ESP32-8048S043_LabelPrinter.bin` and
+`BambuTagger-SpoolBuddy_Sunton-ESP32-8048S043_BrotherQL.bin` for the Sunton
 ESP32-8048S043 with its built-in NAU7802 scale, and
-`BambuTagger-SpoolBuddy_Sunton-ESP32-8048S070_LabelPrinter.bin` for the Sunton
-ESP32-8048S070 with its built-in NAU7802 scale. All four include both
-Bluetooth label printers (Phomemo M220 + Clabel CT221B, selectable in
-**Settings > System > Label printer**). The WT32-SC01 Plus release is
-HX711-only; the SpoolmanScale NAU7802 configuration is source-only and is not
-built by CI.
+`BambuTagger-SpoolBuddy_Sunton-ESP32-8048S070_LabelPrinter.bin` and
+`BambuTagger-SpoolBuddy_Sunton-ESP32-8048S070_BrotherQL.bin` for the Sunton
+ESP32-8048S070 with its built-in NAU7802 scale. The `_LabelPrinter` images
+include both Bluetooth label printers (Phomemo M220 + Clabel CT221B,
+selectable in **Settings > System > Label printer**); the `_BrotherQL` images
+use the network Brother QL package. GitHub OTA picks the asset matching the
+compiled label-printer package. The WT32-SC01 Plus release is HX711-only; the
+SpoolmanScale NAU7802 configuration is source-only and is not built by CI.
 
 ## 1. Get Bambuddy running first
 
