@@ -483,7 +483,12 @@ lvgl:
                                                 pad_right: 16
                                                 on_click:
                                                   then:
-                                                    - lambda: 'lv_obj_set_hidden(id(content_features), false);'
+                                                    - lambda: |-
+                                                        lv_obj_set_hidden(id(content_features), false);
+                                                        auto snap = bambuddy->snapshot();
+                                                        if (!snap.wled_config.loading && !snap.wled_config.saving)
+                                                          bambuddy->request_wled_config();
+                                                        id(update_wled_ui).execute();
                                                 widgets:
                                                   - label: {flex_grow: 1, text: "Features", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5}
                                                   - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x00C64D}
@@ -1604,20 +1609,18 @@ lvgl:
                                           bg_opa: TRANSP
                                           border_width: 0
                                           pad_all: 0
-                                          scrollbar_mode: "OFF"
+                                          pad_bottom: 6
+                                          scrollbar_mode: "AUTO"
                                           layout:
-                                            type: grid
-                                            grid_columns: ["FR(1)"]
-                                            grid_rows: ["FR(1)", "FR(1)"]
-                                            grid_cell_x_align: stretch
-                                            grid_cell_y_align: stretch
+                                            type: flex
+                                            flex_flow: column
                                             pad_row: 6
                                           widgets:
                                             # ---- Row: Sound on/off (Off | On segments) ----
                                             - obj:
                                                 id: row_sound_toggle
-                                                grid_cell_row_pos: 0
-                                                grid_cell_column_pos: 0
+                                                width: 100%
+                                                height: 42
                                                 bg_opa: TRANSP
                                                 border_width: 0
                                                 pad_left: 14
@@ -1693,8 +1696,8 @@ lvgl:
                                             # ---- Row: Clear Location on AMS Load (Off | On segments) ----
                                             - obj:
                                                 id: row_clearloc_toggle
-                                                grid_cell_row_pos: 1
-                                                grid_cell_column_pos: 0
+                                                width: 100%
+                                                height: 42
                                                 bg_opa: TRANSP
                                                 border_width: 0
                                                 pad_left: 14
@@ -1744,6 +1747,241 @@ lvgl:
                                                           - script.execute: update_clearloc_btn
                                                       widgets:
                                                         - label: {id: lbl_clearloc_on, text: "On", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
+
+                                            # ---- WLED spool search: global settings stored in Bambuddy ----
+                                            # Row: enabled (Off | On)
+                                            - obj:
+                                                id: row_wled_toggle
+                                                width: 100%
+                                                height: 42
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_left: 14
+                                                pad_top: 0
+                                                pad_bottom: 0
+                                                pad_right: 10
+                                                scrollbar_mode: "OFF"
+                                                layout:
+                                                  type: flex
+                                                  flex_flow: row
+                                                  flex_align_cross: center
+                                                  flex_align_track: center
+                                                  pad_column: 8
+                                                widgets:
+                                                  - label:
+                                                      width: 130
+                                                      text: "WLED search"
+                                                      text_font: roboto_16
+                                                      long_mode: DOT
+                                                      pad_top: 4
+                                                      text_color: 0xA0A0A0
+                                                  - button:
+                                                      id: btn_wled_off
+                                                      flex_grow: 1
+                                                      height: 32
+                                                      styles: sty_card
+                                                      scrollbar_mode: "OFF"
+                                                      on_click:
+                                                        then:
+                                                          - lambda: 'id(wled_cfg_enabled) = 0;'
+                                                          - script.execute: wled_save_draft
+                                                      widgets:
+                                                        - label: {id: lbl_wled_off, text: "Off", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
+                                                  - button:
+                                                      id: btn_wled_on
+                                                      flex_grow: 1
+                                                      height: 32
+                                                      styles: sty_card
+                                                      scrollbar_mode: "OFF"
+                                                      on_click:
+                                                        then:
+                                                          - lambda: 'id(wled_cfg_enabled) = 1;'
+                                                          - script.execute: wled_save_draft
+                                                      widgets:
+                                                        - label: {id: lbl_wled_on, text: "On", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
+
+                                            # Row: brightness (0-100%, 10% steps; saved on release)
+                                            - obj:
+                                                id: row_wled_brightness
+                                                width: 100%
+                                                height: 42
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_left: 14
+                                                pad_top: 0
+                                                pad_bottom: 0
+                                                pad_right: 10
+                                                scrollbar_mode: "OFF"
+                                                layout:
+                                                  type: flex
+                                                  flex_flow: row
+                                                  flex_align_cross: center
+                                                  flex_align_track: center
+                                                  pad_column: 10
+                                                widgets:
+                                                  - label:
+                                                      width: 130
+                                                      text: "WLED brightness"
+                                                      text_font: roboto_16
+                                                      long_mode: DOT
+                                                      pad_top: 4
+                                                      text_color: 0xA0A0A0
+                                                  - slider:
+                                                      id: sl_wled_brightness
+                                                      flex_grow: 1
+                                                      height: 16
+                                                      min_value: 0
+                                                      max_value: 100
+                                                      value: 100
+                                                      on_value:
+                                                        then:
+                                                          - lambda: |-
+                                                              int v = (int) lroundf(x);
+                                                              if (v < 0) v = 0;
+                                                              if (v > 100) v = 100;
+                                                              id(wled_cfg_brightness) = v;
+                                                              char b[8];
+                                                              snprintf(b, sizeof(b), "%d%%", v);
+                                                              lv_label_set_text(id(lbl_wled_brightness_val), b);
+                                                      on_release:
+                                                        then:
+                                                          - script.execute: wled_save_draft
+                                                  - label:
+                                                      id: lbl_wled_brightness_val
+                                                      width: 50
+                                                      text: "100%"
+                                                      text_font: roboto_16
+                                                      pad_top: 4
+                                                      text_color: 0xF5F5F5
+                                                      text_align: RIGHT
+
+                                            # Row: highlight color (#RRGGBB; tap opens the on-screen keyboard)
+                                            - obj:
+                                                id: row_wled_color
+                                                width: 100%
+                                                height: 42
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_left: 14
+                                                pad_top: 0
+                                                pad_bottom: 0
+                                                pad_right: 10
+                                                scrollbar_mode: "OFF"
+                                                layout:
+                                                  type: flex
+                                                  flex_flow: row
+                                                  flex_align_cross: center
+                                                  flex_align_track: center
+                                                  pad_column: 8
+                                                widgets:
+                                                  - label:
+                                                      width: 130
+                                                      text: "WLED color"
+                                                      text_font: roboto_16
+                                                      long_mode: DOT
+                                                      pad_top: 4
+                                                      text_color: 0xA0A0A0
+                                                  - button:
+                                                      id: btn_wled_color
+                                                      flex_grow: 1
+                                                      height: 32
+                                                      styles: sty_card
+                                                      scrollbar_mode: "OFF"
+                                                      layout:
+                                                        type: flex
+                                                        flex_flow: row
+                                                        flex_align_cross: center
+                                                        pad_column: 8
+                                                      pad_left: 8
+                                                      pad_right: 8
+                                                      on_click:
+                                                        then:
+                                                          - lambda: |-
+                                                              auto snap = bambuddy->snapshot();
+                                                              if (!snap.wled_config.loaded) {
+                                                                bambuddy->request_wled_config();
+                                                                return;
+                                                              }
+                                                              id(wled_cfg_color_input) = id(wled_cfg_color);
+                                                              id(text_modal_open).execute(std::string("WLED color (#RRGGBB)"), 14);
+                                                      widgets:
+                                                        - obj:
+                                                            id: wled_color_swatch
+                                                            width: 18
+                                                            height: 18
+                                                            radius: 4
+                                                            bg_color: 0x00E676
+                                                            bg_opa: COVER
+                                                            border_width: 1
+                                                            border_color: 0x4A4A4A
+                                                            pad_all: 0
+                                                            scrollbar_mode: "OFF"
+                                                            scrollable: false
+                                                        - label: {id: lbl_wled_color, flex_grow: 1, text: "#00E676", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5, long_mode: DOT}
+                                                        - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x00C64D}
+
+                                            # Row: LEDs in spool colour (Off | On)
+                                            - obj:
+                                                id: row_wled_spool_color
+                                                width: 100%
+                                                height: 42
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_left: 14
+                                                pad_top: 0
+                                                pad_bottom: 0
+                                                pad_right: 10
+                                                scrollbar_mode: "OFF"
+                                                layout:
+                                                  type: flex
+                                                  flex_flow: row
+                                                  flex_align_cross: center
+                                                  flex_align_track: center
+                                                  pad_column: 8
+                                                widgets:
+                                                  - label:
+                                                      width: 130
+                                                      text: "Spool color"
+                                                      text_font: roboto_16
+                                                      long_mode: DOT
+                                                      pad_top: 4
+                                                      text_color: 0xA0A0A0
+                                                  - button:
+                                                      id: btn_wled_spool_off
+                                                      flex_grow: 1
+                                                      height: 32
+                                                      styles: sty_card
+                                                      scrollbar_mode: "OFF"
+                                                      on_click:
+                                                        then:
+                                                          - lambda: 'id(wled_cfg_spool_color) = 0;'
+                                                          - script.execute: wled_save_draft
+                                                      widgets:
+                                                        - label: {id: lbl_wled_spool_off, text: "Off", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
+                                                  - button:
+                                                      id: btn_wled_spool_on
+                                                      flex_grow: 1
+                                                      height: 32
+                                                      styles: sty_card
+                                                      scrollbar_mode: "OFF"
+                                                      on_click:
+                                                        then:
+                                                          - lambda: 'id(wled_cfg_spool_color) = 1;'
+                                                          - script.execute: wled_save_draft
+                                                      widgets:
+                                                        - label: {id: lbl_wled_spool_on, text: "On", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
+
+                                            # Status line (loading / saving / error / stored in Bambuddy)
+                                            - label:
+                                                id: lbl_wled_status
+                                                width: 100%
+                                                height: 20
+                                                text: ""
+                                                text_font: roboto_12
+                                                text_color: 0x808080
+                                                pad_left: 14
+                                                pad_right: 10
+                                                long_mode: DOT
 
                                 # ---- Label printer configuration subpage (opened from
                                 #      Settings > System > Label printer; overlays content_cfg) ----

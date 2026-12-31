@@ -70,7 +70,10 @@ their LED ranges do not overlap. **Testen** runs a WLED connection test
 (`name`, `version`, LEDs, max. segments). **Von Bambuddy laden** / **Neu laden**
 reads the configuration and locations from the backend;
 **WLED-Konfiguration speichern** saves the global options. Save errors and test
-results are shown inline on the page.
+results are shown inline on the page. On the full touch console the global
+options are available under **Settings → Features** (WLED search, WLED
+brightness, WLED color and Spool color) and are loaded from and saved to
+Bambuddy.
 
 ## Network
 

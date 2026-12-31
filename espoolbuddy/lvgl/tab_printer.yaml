@@ -51,6 +51,7 @@ obj:
               text_align: CENTER
     # ---- Main row: info column (left) + preview card (right) ----
     - obj:
+        id: prn_main_row
         width: 100%
         flex_grow: 1
         bg_opa: TRANSP
@@ -58,7 +59,8 @@ obj:
         pad_all: 0
         pad_left: 12
         pad_right: 12
-        pad_bottom: 6
+        pad_top: 2
+        pad_bottom: 2
         scrollbar_mode: "OFF"
         layout:
           type: flex
@@ -81,7 +83,7 @@ obj:
               layout:
                 type: flex
                 flex_flow: column
-                pad_row: 6
+                pad_row: 4
               widgets:
                 # Selected printer: status dot + name + state
                 - obj:
@@ -175,7 +177,7 @@ obj:
                     layout:
                       type: flex
                       flex_flow: column
-                      pad_row: 6
+                      pad_row: 4
                     widgets:
                       # Nozzle | Bed
                       - obj:
@@ -350,7 +352,10 @@ obj:
                                   - label: {width: 60, text: "Left", text_font: roboto_12, text_color: 0xA0A0A0}
                                   - label: {id: prn_v_remaining, flex_grow: 1, text: "-", text_font: roboto_16, text_color: 0xF5F5F5, text_align: RIGHT, long_mode: DOT}
           # ======== RIGHT: preview card ========
+          # Sized on the Printer tab to the available main-row height by
+          # layout_printer_cover (app.yaml); 152x152 is the startup fallback.
           - obj:
+              id: prn_cover_card
               width: 152
               height: 152
               styles: sty_card
@@ -367,10 +372,11 @@ obj:
               widgets:
                 # Current/last print plate thumbnail (GET /printers/{id}/cover,
                 # declared as platform: online_image in the entry YAML).
-                # Explicit 140x140 size (same as the online_image resize) so
-                # the flex centering works from the first frame: the runtime
-                # image starts as 0x0 until its first download, which otherwise
-                # leaves the widget's position off-centre.
+                # Explicit starting size so flex centering works from the
+                # first frame (the runtime image starts as 0x0 until its first
+                # download); layout_printer_cover enlarges it to the available
+                # height and sets LV_IMAGE_ALIGN_CONTAIN so the decoded image
+                # scales to fit.
                 - image:
                     id: prn_cover
                     src: img_printer_cover

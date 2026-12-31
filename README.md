@@ -104,7 +104,9 @@ key `wled_spool_search_config`) and each storage location's optional
 
 - Enable/disable the spool search and choose brightness, highlight colour and
   spool colour (one colour per spool; multiple matching spools on one location
-  use the highlight colour).
+  use the highlight colour). On the full touch console the same global
+  options live under **Settings → Features** (WLED search, WLED brightness,
+  WLED color and Spool color), loaded from and saved to Bambuddy.
 - Per storage location (listed from Bambuddy with its full nested path, e.g.
   `Billy-01 / Row 1 Col 1`): WLED base URL, segment ID (0–31), first LED
   (0–1199) and LED count (1–1200; first + count ≤ 1200). Save via

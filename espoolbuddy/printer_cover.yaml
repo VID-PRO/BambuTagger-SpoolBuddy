@@ -21,7 +21,9 @@ image:
     url: "http://127.0.0.1/cover"
     format: PNG
     type: RGB565
-    resize: 140x140
+    # Decode large enough for the biggest preview card (the Printer page sizes
+    # it to the available height and scales with LV_IMAGE_ALIGN_CONTAIN).
+    resize: 320x320
     buffer_size: 16384
     request_headers:
       # Evaluated on every fetch, so it follows API-key changes made in Settings.

@@ -9,8 +9,6 @@ esphome:
         - lambda: |-
             if (!bambuddy->has_speaker()) {
               lv_obj_del(id(row_sound_toggle));
-              lv_obj_set_grid_cell(id(row_clearloc_toggle),
-                  LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 0, 1);
               // The quick-settings tiles row is a centred flex row, so removing
               // the Sound tile just re-centres the Printer tile — no re-flow.
               lv_obj_del(id(qs_tile_sound));
@@ -98,6 +96,8 @@ esphome:
                 id(hostname_cfg) = txt;
               } else if (mode == 13) {
                 id(lp_cfg_host) = txt;
+              } else if (mode == 14) {
+                id(wled_cfg_color_input) = txt;
               }
             }, LV_EVENT_VALUE_CHANGED, nullptr);
             // ---- On-screen keyboard (plain buttons, shared UI fonts) ----
@@ -457,6 +457,31 @@ globals:
     type: std::string
     restore_value: no
     initial_value: '""'
+  # ---- Settings > Features > WLED spool search (authoritative copy is in Bambuddy) ----
+  - id: wled_cfg_enabled
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: wled_cfg_brightness
+    type: int
+    restore_value: no
+    initial_value: '100'
+  - id: wled_cfg_color
+    type: std::string
+    restore_value: no
+    initial_value: '"#00E676"'
+  - id: wled_cfg_color_input
+    type: std::string
+    restore_value: no
+    initial_value: '"#00E676"'
+  - id: wled_cfg_notice
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+  - id: wled_cfg_spool_color
+    type: int
+    restore_value: no
+    initial_value: '0'
   # ---- Settings > Bambuddy page state ----
   - id: bambuddy_cfg_url
     type: std::string
@@ -475,7 +500,7 @@ globals:
     type: std::string
     restore_value: no
     initial_value: '""'
-  - id: text_modal_mode        # 0 = inv search, 1 = write search, 2..7 write form, 8 WiFi SSID, 9 WiFi pass, 10/11 Bambuddy, 12 hostname, 13 label printer IP
+  - id: text_modal_mode        # 0 = inv search, 1 = write search, 2..7 write form, 8 WiFi SSID, 9 WiFi pass, 10/11 Bambuddy, 12 hostname, 13 label printer IP, 14 WLED color
     type: int
     restore_value: no
     initial_value: '0'
@@ -629,8 +654,12 @@ script:
           // since the last fetch shows up.
           if (t == 1 || t == 4 || t == 6) bambuddy->request_inventory_spools();
           // Printer page preview: pull the current/last plate thumbnail on
-          // entry (the online_image itself never polls).
-          if (t == 5) id(refresh_printer_cover).execute();
+          // entry (the online_image itself never polls) and size the preview
+          // to the available main-row height.
+          if (t == 5) {
+            id(refresh_printer_cover).execute();
+            id(layout_printer_cover).execute();
+          }
           if (t == 1) id(render_write).execute();
           // Always close modals when switching tabs
           lv_obj_set_hidden(id(ams_modal_card), true);
@@ -658,6 +687,7 @@ script:
           id(update_dim_timeout_lbl).execute();
           id(update_backlight_brightness).execute();
           id(update_clearloc_btn).execute();
+          id(update_wled_ui).execute();
           id(update_label_printer_row).execute();
           // Close the Settings subpages when switching away from settings
           lv_obj_set_hidden(id(content_sleep), true);
@@ -708,6 +738,21 @@ script:
           id(img_printer_cover)->set_url(
               base + "/api/v1/printers/" + s.selected_printer_id + "/cover");
           id(img_printer_cover)->update();
+
+  # Size the Printer page preview card/image to the available main-row height.
+  # The square image is scaled with LV_IMAGE_ALIGN_CONTAIN so the 320x320
+  # decoded cover fits both the 480x320 WT32 and the 800x480 Sunton panels.
+  - id: layout_printer_cover
+    then:
+      - lambda: |-
+          lv_obj_update_layout(id(main_col));
+          int h = lv_obj_get_content_height(id(prn_main_row));
+          if (h < 120) h = 120;
+          lv_image_set_inner_align(id(prn_cover), LV_IMAGE_ALIGN_CONTAIN);
+          int img = h - 12;
+          if (img < 80) img = 80;
+          lv_obj_set_size(id(prn_cover_card), h, h);
+          lv_obj_set_size(id(prn_cover), img, img);
 
   # Home dashboard printer badges: full-width pill per configured printer with
   # an online/offline dot, rebuilt whenever the printer list or online flags
@@ -1730,6 +1775,7 @@ script:
           else if (mode == 11) initial = id(bambuddy_cfg_key);
           else if (mode == 12) initial = id(hostname_cfg);
           else if (mode == 13) initial = id(lp_cfg_host);
+          else if (mode == 14) initial = id(wled_cfg_color);
           const char *ph = "";
           if (mode == 0) ph = "Search spools...";
           else if (mode == 1) ph = "Search by material, color, brand...";
@@ -1744,6 +1790,7 @@ script:
           else if (mode == 11) ph = "Bambuddy API key";
           else if (mode == 12) ph = "bambutagger-spoolbuddy";
           else if (mode == 13) ph = "192.168.1.50";
+          else if (mode == 14) ph = "#00E676";
           lv_textarea_set_placeholder_text(id(text_modal_input), ph);
           lv_textarea_set_password_mode(id(text_modal_input), mode == 9 || mode == 11);
           lv_textarea_set_text(id(text_modal_input), initial.c_str());
@@ -1767,6 +1814,37 @@ script:
             }
             #endif
             id(update_label_printer_row).execute();
+          } else if (m == 14) {
+            auto snap = bambuddy->snapshot();
+            if (snap.wled_config.loaded) {
+              std::string c = id(wled_cfg_color_input);
+              auto is_space = [](char ch) { return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n'; };
+              size_t a = 0, b = c.size();
+              while (a < b && is_space(c[a])) a++;
+              while (b > a && is_space(c[b - 1])) b--;
+              c = c.substr(a, b - a);
+              if (!c.empty() && c[0] != '#') c.insert(c.begin(), '#');
+              auto is_hex = [](char ch) {
+                return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+              };
+              bool ok = c.size() == 7 && c[0] == '#';
+              for (size_t i = 1; ok && i < 7; i++) ok = is_hex(c[i]);
+              if (ok) {
+                for (size_t i = 1; i < 7; i++) {
+                  if (c[i] >= 'a' && c[i] <= 'f') c[i] = (char) (c[i] - 'a' + 'A');
+                }
+                id(wled_cfg_notice) = "";
+                if (c != id(wled_cfg_color)) {
+                  id(wled_cfg_color) = c;
+                  id(wled_save_draft).execute();
+                } else {
+                  id(update_wled_ui).execute();
+                }
+              } else {
+                id(wled_cfg_notice) = "Invalid color (use #RRGGBB)";
+                id(update_wled_ui).execute();
+              }
+            }
           } else if (m == 8 || m == 9) {
             id(refresh_wifi_ui).execute();
           } else if (m == 10 || m == 11) {
@@ -2896,6 +2974,90 @@ script:
               on ? lv_color_hex(0x0E3A1D) : lv_color_hex(0x2D2D2D), LV_PART_MAIN);
           lv_obj_set_style_text_color(id(lbl_clearloc_on),
               on ? lv_color_hex(0x00C64D) : lv_color_hex(0x808080), LV_PART_MAIN);
+
+  # Refresh the Settings > Features WLED spool search controls and status line
+  # from the local drafts and the state fetched from Bambuddy. Called on
+  # boot/tab-switch, after edits and whenever the config generation changes.
+  - id: update_wled_ui
+    then:
+      - lambda: |-
+          bool on = id(wled_cfg_enabled) != 0;
+          lv_obj_set_style_bg_color(id(btn_wled_off),
+              !on ? lv_color_hex(0x0E3A1D) : lv_color_hex(0x2D2D2D), LV_PART_MAIN);
+          lv_obj_set_style_text_color(id(lbl_wled_off),
+              !on ? lv_color_hex(0x00C64D) : lv_color_hex(0x808080), LV_PART_MAIN);
+          lv_obj_set_style_bg_color(id(btn_wled_on),
+              on ? lv_color_hex(0x0E3A1D) : lv_color_hex(0x2D2D2D), LV_PART_MAIN);
+          lv_obj_set_style_text_color(id(lbl_wled_on),
+              on ? lv_color_hex(0x00C64D) : lv_color_hex(0x808080), LV_PART_MAIN);
+
+          int br = id(wled_cfg_brightness);
+          if (br < 0) br = 0;
+          if (br > 100) br = 100;
+          char bb[8];
+          snprintf(bb, sizeof(bb), "%d%%", br);
+          lv_label_set_text(id(lbl_wled_brightness_val), bb);
+
+          std::string clr = id(wled_cfg_color);
+          if (clr.empty()) clr = "#00E676";
+          lv_label_set_text(id(lbl_wled_color), clr.c_str());
+          uint32_t rgb = 0x00E676;
+          if (clr.size() == 7 && clr[0] == '#') {
+            char *endp = nullptr;
+            unsigned long v = strtoul(clr.c_str() + 1, &endp, 16);
+            if (endp != nullptr && *endp == '\0') rgb = (uint32_t) v;
+          }
+          lv_obj_set_style_bg_color(id(wled_color_swatch), lv_color_hex(rgb), LV_PART_MAIN);
+
+          bool sc = id(wled_cfg_spool_color) != 0;
+          lv_obj_set_style_bg_color(id(btn_wled_spool_off),
+              !sc ? lv_color_hex(0x0E3A1D) : lv_color_hex(0x2D2D2D), LV_PART_MAIN);
+          lv_obj_set_style_text_color(id(lbl_wled_spool_off),
+              !sc ? lv_color_hex(0x00C64D) : lv_color_hex(0x808080), LV_PART_MAIN);
+          lv_obj_set_style_bg_color(id(btn_wled_spool_on),
+              sc ? lv_color_hex(0x0E3A1D) : lv_color_hex(0x2D2D2D), LV_PART_MAIN);
+          lv_obj_set_style_text_color(id(lbl_wled_spool_on),
+              sc ? lv_color_hex(0x00C64D) : lv_color_hex(0x808080), LV_PART_MAIN);
+
+          auto snap = bambuddy->snapshot();
+          const auto &wc = snap.wled_config;
+          std::string st;
+          uint32_t col = 0x808080;
+          if (!wc.error.empty()) {
+            st = wc.error;
+            col = 0xFF8888;
+          } else if (!id(wled_cfg_notice).empty()) {
+            st = id(wled_cfg_notice);
+            col = 0xFF8888;
+          } else if (wc.loading) {
+            st = "Loading from Bambuddy...";
+          } else if (wc.saving) {
+            st = "Saving...";
+          } else if (!wc.loaded) {
+            st = "Not loaded";
+          }
+          lv_label_set_text(id(lbl_wled_status), st.c_str());
+          lv_obj_set_style_text_color(id(lbl_wled_status), lv_color_hex(col), LV_PART_MAIN);
+
+  # Save the global WLED spool search settings to Bambuddy (authoritative copy
+  # lives there; the local globals are just the display's edit draft).
+  - id: wled_save_draft
+    then:
+      - lambda: |-
+          auto snap = bambuddy->snapshot();
+          if (!snap.wled_config.loaded) {
+            bambuddy->request_wled_config();
+            id(update_wled_ui).execute();
+            return;
+          }
+          id(wled_cfg_notice) = "";
+          bambuddy_api::WledSpoolSearchConfig cfg;
+          cfg.enabled = id(wled_cfg_enabled) != 0;
+          cfg.brightness = id(wled_cfg_brightness);
+          cfg.color = id(wled_cfg_color);
+          cfg.spool_color = id(wled_cfg_spool_color) != 0;
+          bambuddy->save_wled_config(cfg);
+          id(update_wled_ui).execute();
 
   # Build the Storage Locations settings list from scratch every time
   # storage_locations changes (see the generation-diff check in the interval
@@ -5174,6 +5336,27 @@ script:
           if (loc_gen != prev_loc_gen) {
             prev_loc_gen = loc_gen;
             id(render_storage_locations).execute();
+          }
+
+          // ---- WLED spool search settings: sync drafts/controls on load/save ----
+          {
+            static uint32_t prev_wled_gen = 0xFFFFFFFFu;
+            uint32_t wled_gen = s.wled_config.generation;
+            if (wled_gen != prev_wled_gen) {
+              prev_wled_gen = wled_gen;
+              id(wled_cfg_notice) = "";
+              if (s.wled_config.loaded && !s.wled_config.loading && !s.wled_config.saving) {
+                id(wled_cfg_enabled) = s.wled_config.config.enabled ? 1 : 0;
+                int br = s.wled_config.config.brightness;
+                if (br < 0) br = 0;
+                if (br > 100) br = 100;
+                id(wled_cfg_brightness) = br;
+                id(wled_cfg_color) = s.wled_config.config.color;
+                id(wled_cfg_spool_color) = s.wled_config.config.spool_color ? 1 : 0;
+                lv_slider_set_value(id(sl_wled_brightness), br, LV_ANIM_OFF);
+              }
+              id(update_wled_ui).execute();
+            }
           }
 
           // "Link mode" popup. A conflict (this tag already linked
