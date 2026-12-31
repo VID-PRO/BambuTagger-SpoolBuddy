@@ -38,8 +38,41 @@ class LabelPrinter : public Component, public ReplyHandler {
   void set_driver(LabelDriver *driver) { this->driver_ = driver; }
   void set_transport(LabelTransport *transport) { this->transport_ = transport; }
   void set_label_template(const std::string &tmpl) { this->template_ = tmpl; }
+  void set_roll_length(int mm) { this->roll_length_mm_ = mm; }
   void set_label_fields(const std::string &fields) { this->fields_ = fields; }
   void set_x_offset(int dots) { this->x_offset_ = dots; }
+
+  // Runtime settings (web UI), persisted in flash and overriding the YAML
+  // defaults after the next boot. Empty/unset fields keep the defaults.
+  bool host_configurable() const {
+    return this->transport_ != nullptr && this->transport_->host_configurable();
+  }
+  bool media_configurable() const {
+    return this->driver_ != nullptr && this->driver_->media_configurable();
+  }
+  std::string label_host() const {
+    return this->transport_ != nullptr ? this->transport_->host() : std::string();
+  }
+  uint8_t label_media_mm() const {
+    return this->driver_ != nullptr ? this->driver_->media_mm() : 0;
+  }
+  const std::string &label_template() const { return this->template_; }
+  int label_roll_length_mm() const { return this->roll_length_mm_; }
+  const std::string &label_fields() const { return this->fields_; }
+  // Applies the supplied values atomically (validation first), saves them to
+  // flash, and is refused while a print runs. False with `error` set when a
+  // value is invalid or unsupported by the selected printer.
+  bool apply_runtime_settings(bool set_host, const std::string &host,
+                              bool set_media, int media_mm,
+                              bool set_template, const std::string &tmpl,
+                              bool set_fields, const std::string &fields,
+                              bool set_roll_length, int roll_length_mm,
+                              std::string &error);
+  // Convenience wrappers for the on-device Settings page.
+  bool set_runtime_host(const std::string &host, std::string &error);
+  bool cycle_media(int delta);
+  bool cycle_template(int delta);
+  bool adjust_roll_length(int delta_mm);
 
   // Adds a printer the user can pick at runtime (see the printers: config
   // list). A name left empty uses the driver's model name.
@@ -76,9 +109,22 @@ class LabelPrinter : public Component, public ReplyHandler {
     std::string name;
   };
 
+  struct RuntimeSettings {
+    uint32_t magic{0};
+    char host[128]{};
+    char label_template[32]{};
+    char label_fields[128]{};
+    uint16_t roll_length_mm{30};
+    uint8_t media_mm{0};
+    uint8_t reserved{0};
+  };
+  static constexpr uint32_t RUNTIME_SETTINGS_MAGIC = 0x4C505235;  // "LPR5"
+
   void finish_(Result result);
   // Makes the selected entry's driver and transport the active ones.
   void apply_selected_();
+  void load_runtime_settings_();
+  void save_runtime_settings_();
 
   bambuddy_api::BambuddyAPIComponent *api_{nullptr};
   LabelDriver *driver_{nullptr};
@@ -86,7 +132,9 @@ class LabelPrinter : public Component, public ReplyHandler {
   std::vector<PrinterEntry> printers_;
   int selected_{0};
   ESPPreferenceObject pref_;
-  std::string template_{"box_40x30"};
+  ESPPreferenceObject runtime_pref_;
+  std::string template_{"roll"};
+  int roll_length_mm_{30};
   std::string fields_;  // comma-separated; empty = Bambuddy's default
   int x_offset_{0};
 

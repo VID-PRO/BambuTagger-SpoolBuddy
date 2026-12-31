@@ -32,16 +32,22 @@ actually goes over the wire. The console consumes the Bambuddy API
 | GET | `/api/v1/settings/ui-preferences` | Read `require_plate_clear` (the popup only shows when Bambuddy requires plate-clear confirmation) and `time_format` (header clock format) |
 | POST | `/api/v1/printers/{id}/clear-plate` | Confirm the build plate is clear (popup **Confirm**) |
 | GET | `/api/v1/spoolman/status` | Which inventory Bambuddy uses (Spoolman or its own database) |
-| POST | `/api/v1/inventory/wled-search/highlight` | Forward Inventory search matches as `{"spools":[{"id":…,"storage_location":…,"rgba":…}]}`; an empty list clears the WLED highlight |
-| GET/PUT | `/api/v1/inventory/wled-search/config` | Read/save Bambuddy's WLED spool search configuration (`wled_spool_search_config`) for the **Lagerorte** page |
-| POST | `/api/v1/inventory/wled-search/test-connection` | Test a WLED shelf URL via Bambuddy and return name, version, LED count and segment limit |
+| POST | `/api/v1/inventory/wled-search/highlight` | Forward Inventory search matches as `{"spools":[{"id":…,"location_id":…,"rgba":…}]}`; an empty list clears the WLED highlight |
+| GET/PUT | `/api/v1/inventory/wled-search/config` | Read/save Bambuddy's global WLED spool search options (`enabled`, `brightness`, `color`, `spool_color`) for the **Lagerorte** page |
+| POST | `/api/v1/inventory/wled-search/test-connection` | Test a WLED controller URL via Bambuddy and return name, version, LED count and segment limit |
+| PATCH | `/api/v1/inventory/locations/{id}` | Save or clear a storage location's optional `wled_config` (`url`, `segment`, `first_led`, `led_count`; explicit `null` clears it) |
 
 The WLED endpoints require Bambuddy's `inventory:read` (highlight) or
-`inventory:update` (config/test; maps to the API-key scope `can_manage_inventory`)
-permission. SpoolBuddy exposes the config/test state in `/api/status`
-(`wled_config`, `wled_test`) and the local actions `/api/actions/wled-search`,
-`/api/actions/wled-config`, `/api/actions/wled-config-load` and
-`/api/actions/wled-test-connection`.
+`inventory:update` (config/test/location WLED settings; maps to the API-key
+scope `can_manage_inventory`) permission. SpoolBuddy exposes the config/test
+state and per-location WLED settings in `/api/status` (`wled_config`,
+`wled_test`, `storage_locations[].wled_config`, `location_wled_saving`,
+`location_wled_error`) and the local actions `/api/actions/wled-search`,
+`/api/actions/wled-config`, `/api/actions/wled-config-load`,
+`/api/actions/wled-test-connection`, `/api/actions/locations-load` and
+`/api/actions/location-wled`. Label printing from the web UI uses the local
+actions `/api/actions/label-printer-config` and `/api/actions/print-label`
+(`{"spool_id": N}`).
 
 ## Tag data sent with a scan
 

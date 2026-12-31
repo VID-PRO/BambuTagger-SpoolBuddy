@@ -39,13 +39,12 @@ esphome:
             // so this is the only place that mirrors it at startup.
             bambuddy->set_clear_location_on_ams_load(id(clear_location_on_ams_load));
             bambuddy->set_chime_level(id(chime_level));
-            // Settings > System > Label printer is only useful when more than
-            // one label printer is compiled in (label_printer_select.yaml).
-            // Otherwise remove the row and let the remaining rows move up.
+            // Settings > System > Label printer opens the label printer
+            // configuration whenever a label printer package is compiled in.
+            // Without one remove the row and let the remaining rows move up.
             bool show_label_printer = false;
             #ifdef USE_LABEL_PRINTER
-            show_label_printer = label_printer::global_label_printer != nullptr &&
-                                 label_printer::global_label_printer->printer_count() > 1;
+            show_label_printer = label_printer::global_label_printer != nullptr;
             #endif
             if (!show_label_printer) {
               lv_obj_del(id(row_label_printer));
@@ -97,6 +96,8 @@ esphome:
                 id(bambuddy_cfg_key) = txt;
               } else if (mode == 12) {
                 id(hostname_cfg) = txt;
+              } else if (mode == 13) {
+                id(lp_cfg_host) = txt;
               }
             }, LV_EVENT_VALUE_CHANGED, nullptr);
             // ---- On-screen keyboard (plain buttons, shared UI fonts) ----
@@ -452,6 +453,10 @@ globals:
     type: std::string
     restore_value: no
     initial_value: '""'
+  - id: lp_cfg_host
+    type: std::string
+    restore_value: no
+    initial_value: '""'
   # ---- Settings > Bambuddy page state ----
   - id: bambuddy_cfg_url
     type: std::string
@@ -470,7 +475,7 @@ globals:
     type: std::string
     restore_value: no
     initial_value: '""'
-  - id: text_modal_mode        # 0 = inv search, 1 = write search, 2..7 write form, 8 WiFi SSID, 9 WiFi pass, 10/11 Bambuddy, 12 hostname
+  - id: text_modal_mode        # 0 = inv search, 1 = write search, 2..7 write form, 8 WiFi SSID, 9 WiFi pass, 10/11 Bambuddy, 12 hostname, 13 label printer IP
     type: int
     restore_value: no
     initial_value: '0'
@@ -657,6 +662,7 @@ script:
           // Close the Settings subpages when switching away from settings
           lv_obj_set_hidden(id(content_sleep), true);
           lv_obj_set_hidden(id(content_system), true);
+          lv_obj_set_hidden(id(content_label_printer), true);
           lv_obj_set_hidden(id(content_features), true);
           lv_obj_set_hidden(id(content_storage), true);
           lv_obj_set_hidden(id(content_wifi), true);
@@ -1013,18 +1019,19 @@ script:
             }
             list.push_back(&sp);
           }
-          // Forward the current Inventory result set to Bambuddy's WLED spool
-          // search so it highlights exactly these spools on the shelf LEDs.
-          // Clearing the search/filter sends an empty list and clears it.
+          // Forward the current Inventory search matches to Bambuddy's
+          // location-based WLED spool search. Only a non-empty search text
+          // triggers the highlight (filters alone don't); clearing the search
+          // sends an empty list and releases the highlight.
           {
-            const bool active = !id(inv_search).empty() || filt == "__ams__" || !filt.empty();
+            const bool active = !id(inv_search).empty();
             std::vector<bambuddy_api::WledSpoolRef> refs;
             if (active) {
               refs.reserve(list.size());
               for (const auto *bsp : list) {
                 bambuddy_api::WledSpoolRef r;
                 r.id = bsp->id;
-                r.storage_location = bsp->location;
+                r.location_id = bsp->location_id;
                 if (!bsp->rgba.empty()) {
                   r.rgba = bsp->rgba;
                 } else if (bsp->color_hex.size() >= 6) {
@@ -1722,6 +1729,7 @@ script:
           else if (mode == 10) initial = id(bambuddy_cfg_url);
           else if (mode == 11) initial = id(bambuddy_cfg_key);
           else if (mode == 12) initial = id(hostname_cfg);
+          else if (mode == 13) initial = id(lp_cfg_host);
           const char *ph = "";
           if (mode == 0) ph = "Search spools...";
           else if (mode == 1) ph = "Search by material, color, brand...";
@@ -1735,6 +1743,7 @@ script:
           else if (mode == 10) ph = "http://192.168.1.50:8000";
           else if (mode == 11) ph = "Bambuddy API key";
           else if (mode == 12) ph = "bambutagger-spoolbuddy";
+          else if (mode == 13) ph = "192.168.1.50";
           lv_textarea_set_placeholder_text(id(text_modal_input), ph);
           lv_textarea_set_password_mode(id(text_modal_input), mode == 9 || mode == 11);
           lv_textarea_set_text(id(text_modal_input), initial.c_str());
@@ -1750,6 +1759,14 @@ script:
           int m = id(text_modal_mode);
           if (m == 12) {
             id(hostname_save).execute();
+          } else if (m == 13) {
+            #ifdef USE_LABEL_PRINTER
+            if (label_printer::global_label_printer != nullptr) {
+              std::string err;
+              label_printer::global_label_printer->set_runtime_host(id(lp_cfg_host), err);
+            }
+            #endif
+            id(update_label_printer_row).execute();
           } else if (m == 8 || m == 9) {
             id(refresh_wifi_ui).execute();
           } else if (m == 10 || m == 11) {
@@ -2808,21 +2825,22 @@ script:
               on ? lv_color_hex(0x00C64D) : lv_color_hex(0x808080), LV_PART_MAIN);
           lv_label_set_text(id(qs_sound_sub), on ? "On" : "Off");
 
-  # Refresh the Settings "Label printer" row and its picker from the label
-  # printer component (only present with a multi-printer package). Called on
-  # boot/tab-switch (apply_tab) and after choosing a printer.
+  # Refresh the Settings "Label printer" row, its configuration page and the
+  # multi-printer picker from the label printer component. Called on
+  # boot/tab-switch (apply_tab) and after every change.
   - id: update_label_printer_row
     then:
       - lambda: |-
           #ifdef USE_LABEL_PRINTER
           auto *lp = label_printer::global_label_printer;
           if (lp == nullptr) return;
-          int n = lp->printer_count();
-          if (n < 2) return;
           lv_label_set_text(id(lbl_label_printer), lp->selected_printer_name());
+          lv_label_set_text(id(lbl_lp_printer), lp->selected_printer_name());
+          std::string host = lp->label_host();
+          lv_label_set_text(id(lbl_lp_host), host.empty() ? "0.0.0.0" : host.c_str());
+          int n = lp->printer_count();
           lv_obj_t *btns[4] = {id(lp_p0), id(lp_p1), id(lp_p2), id(lp_p3)};
           lv_obj_t *lbls[4] = {id(lp_p0_n), id(lp_p1_n), id(lp_p2_n), id(lp_p3_n)};
-          if (n > 4) n = 4;
           for (int i = 0; i < 4; i++) {
             if (i >= n) {
               lv_obj_set_hidden(btns[i], true);
@@ -2833,6 +2851,34 @@ script:
             bool sel = (i == lp->selected_printer());
             lv_obj_set_style_text_color(lbls[i],
                 sel ? lv_color_hex(0x00C64D) : lv_color_hex(0xF5F5F5), LV_PART_MAIN);
+          }
+          if (lp->media_configurable()) {
+            char b[16];
+            snprintf(b, sizeof(b), "%u mm", (unsigned) lp->label_media_mm());
+            lv_label_set_text(id(lbl_lp_media), b);
+            lv_obj_set_style_text_color(id(lbl_lp_media), lv_color_hex(0xF5F5F5), LV_PART_MAIN);
+          } else {
+            lv_label_set_text(id(lbl_lp_media), "—");
+            lv_obj_set_style_text_color(id(lbl_lp_media), lv_color_hex(0x808080), LV_PART_MAIN);
+          }
+          std::string tmpl = lp->label_template();
+          const char *tname = tmpl.c_str();
+          if (tmpl == "roll") tname = "Roll";
+          else if (tmpl == "box_40x30") tname = "Box 40x30";
+          else if (tmpl == "box_62x29") tname = "Box 62x29";
+          else if (tmpl == "ams_holder_74x33") tname = "AMS 74x33";
+          else if (tmpl == "ams_holder_75x55") tname = "AMS 75x55";
+          else if (tmpl == "dymo_11352") tname = "DYMO 11352";
+          else if (tmpl == "dymo_99012") tname = "DYMO 99012";
+          lv_label_set_text(id(lbl_lp_template), tname);
+          if (tmpl == "roll") {
+            char lb[16];
+            snprintf(lb, sizeof(lb), "%d mm", lp->label_roll_length_mm());
+            lv_label_set_text(id(lbl_lp_length), lb);
+            lv_obj_set_style_text_color(id(lbl_lp_length), lv_color_hex(0xF5F5F5), LV_PART_MAIN);
+          } else {
+            lv_label_set_text(id(lbl_lp_length), "—");
+            lv_obj_set_style_text_color(id(lbl_lp_length), lv_color_hex(0x808080), LV_PART_MAIN);
           }
           #endif
 

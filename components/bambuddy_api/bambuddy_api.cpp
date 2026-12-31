@@ -193,28 +193,9 @@ static bool wled_config_from_json_object(JsonObject o, WledSpoolSearchConfig &ou
   if (o.isNull()) return false;
   WledSpoolSearchConfig cfg;
   cfg.enabled = o["enabled"] | false;
-  cfg.location_format = o["location_format"] | "{shelf} Row {row} Col {col}";
   cfg.brightness = o["brightness"] | 100;
   cfg.color = o["color"] | "#00E676";
-  cfg.pulse = o["pulse"] | true;
   cfg.spool_color = o["spool_color"] | false;
-  JsonArray shelves = o["shelves"].as<JsonArray>();
-  if (!shelves.isNull()) {
-    for (JsonVariant v : shelves) {
-      JsonObject s = v.as<JsonObject>();
-      if (s.isNull()) continue;
-      if (cfg.shelves.size() >= 4) break;
-      WledShelfConfig sh;
-      sh.name = s["name"] | "";
-      sh.enabled = s["enabled"] | true;
-      if (s["url"].is<const char *>()) sh.url = s["url"].as<const char *>();
-      sh.segment_id = s["segment_id"] | 0;
-      sh.rows = s["rows"] | 4;
-      sh.cols = s["cols"] | 5;
-      sh.pixels_per_spool = s["pixels_per_spool"] | 2;
-      cfg.shelves.push_back(std::move(sh));
-    }
-  }
   out = std::move(cfg);
   return true;
 }
@@ -228,23 +209,9 @@ static bool parse_wled_config_json(const std::string &body, WledSpoolSearchConfi
 static std::string wled_config_to_json(const WledSpoolSearchConfig &cfg) {
   JsonDocument doc;
   doc["enabled"] = cfg.enabled;
-  doc["location_format"] = cfg.location_format.c_str();
   doc["brightness"] = cfg.brightness;
   doc["color"] = cfg.color.c_str();
-  doc["pulse"] = cfg.pulse;
   doc["spool_color"] = cfg.spool_color;
-  JsonArray shelves = doc["shelves"].to<JsonArray>();
-  for (const auto &sh : cfg.shelves) {
-    JsonObject o = shelves.add<JsonObject>();
-    o["name"] = sh.name.c_str();
-    o["enabled"] = sh.enabled;
-    if (sh.url.empty()) o["url"] = nullptr;
-    else o["url"] = sh.url.c_str();
-    o["segment_id"] = sh.segment_id;
-    o["rows"] = sh.rows;
-    o["cols"] = sh.cols;
-    o["pixels_per_spool"] = sh.pixels_per_spool;
-  }
   std::string out;
   serializeJson(doc, out);
   return out;
@@ -925,6 +892,9 @@ void BambuddyAPIComponent::http_task_loop() {
         case HttpJob::FETCH_LOCATIONS:
           api_get_locations();
           break;
+        case HttpJob::UPDATE_LOCATION_WLED:
+          api_update_location_wled(job.i1, job.s1);
+          break;
         case HttpJob::REQUEST_TAG_WRITE:
           api_request_tag_write(job.i1);
           break;
@@ -944,7 +914,7 @@ void BambuddyAPIComponent::http_task_loop() {
           api_set_spool_location(job.i1, job.i2);
           break;
         case HttpJob::FETCH_LABEL_PNG:
-          api_fetch_label_png(job.i1, job.s1, job.s2, job.i2);
+          api_fetch_label_png(job.i1, job.s1, job.s2, job.i2, job.i3, job.s3);
           break;
         case HttpJob::FETCH_POWER_PLUG:
           api_get_power_plug();
@@ -2303,20 +2273,22 @@ void BambuddyAPIComponent::forward_search_to_wled(const std::vector<WledSpoolRef
     if (sp.id <= 0 || count >= 10000) continue;
     JsonObject o = arr.add<JsonObject>();
     o["id"] = sp.id;
-    if (sp.storage_location.empty()) o["storage_location"] = nullptr;
-    else o["storage_location"] = sp.storage_location.c_str();
+    if (sp.location_id > 0) o["location_id"] = sp.location_id;
+    else o["location_id"] = nullptr;
     if (sp.rgba.empty()) o["rgba"] = nullptr;
     else o["rgba"] = sp.rgba.c_str();
     count++;
   }
+  const bool active = count > 0;
   std::string payload;
   serializeJson(doc, payload);
   xSemaphoreTake(wled_mutex_, portMAX_DELAY);
-  if (payload == wled_payload_) {
+  if (payload == wled_payload_ && active == wled_active_) {
     xSemaphoreGive(wled_mutex_);
     return;
   }
   wled_payload_ = std::move(payload);
+  wled_active_ = active;
   wled_pending_ = true;
   xSemaphoreGive(wled_mutex_);
   xSemaphoreGive(wled_wake_);
@@ -2355,21 +2327,25 @@ void BambuddyAPIComponent::wled_worker_loop_() {
     if (xSemaphoreTake(wled_wake_, portMAX_DELAY) != pdTRUE) continue;
     for (;;) {
       vTaskDelay(pdMS_TO_TICKS(120));  // coalesce rapid inventory search edits
-      std::string payload;
-      xSemaphoreTake(wled_mutex_, portMAX_DELAY);
-      if (!wled_pending_) {
-        xSemaphoreGive(wled_mutex_);
-        break;
+      while (xSemaphoreTake(wled_wake_, 0) == pdTRUE) {
       }
+      std::string payload;
+      bool active = false;
+      xSemaphoreTake(wled_mutex_, portMAX_DELAY);
       wled_pending_ = false;
       payload = wled_payload_;
+      active = wled_active_;
       xSemaphoreGive(wled_mutex_);
       if (payload.empty()) break;
       post_wled_highlight_(payload);
-      xSemaphoreTake(wled_mutex_, portMAX_DELAY);
-      const bool newer = wled_pending_;
-      xSemaphoreGive(wled_mutex_);
-      if (!newer) break;
+      if (!active) break;  // a cleared highlight needs no periodic refresh
+      // Bambuddy's highlight expires after 2 min without an update. While the
+      // search stays active, refresh it every 50 s (or sooner when a new
+      // search result arrives on wled_wake_).
+      if (xSemaphoreTake(wled_wake_, pdMS_TO_TICKS(50000)) != pdTRUE) {
+        // Timeout: resend the same payload on the next pass.
+        continue;
+      }
     }
   }
 }
@@ -6375,8 +6351,24 @@ void BambuddyAPIComponent::api_get_locations() {
     loc.id          = parse_json_int(obj, "id", 0);
     if (loc.id <= 0) continue;
     loc.name        = parse_json_string(obj, "name");
+    loc.path        = parse_json_string(obj, "path");
     loc.identifier  = parse_json_string(obj, "identifier");
     loc.spool_count = parse_json_int(obj, "spool_count", 0);
+    JsonDocument doc;
+    if (deserializeJson(doc, obj.c_str()) == DeserializationError::Ok) {
+      JsonVariant wc = doc["wled_config"];
+      if (wc.is<JsonObject>()) {
+        JsonObject w = wc.as<JsonObject>();
+        if (w["url"].is<const char *>()) {
+          loc.wled_config.url = w["url"].as<const char *>();
+          loc.wled_config.segment = w["segment"] | 0;
+          loc.wled_config.first_led = w["first_led"] | 0;
+          loc.wled_config.led_count = w["led_count"] | 0;
+          loc.wled_config.present = !loc.wled_config.url.empty() &&
+                                    loc.wled_config.led_count > 0;
+        }
+      }
+    }
     locations.push_back(std::move(loc));
   }
   ESP_LOGD(TAG, "api_get_locations: %d location(s)", (int)locations.size());
@@ -6403,6 +6395,26 @@ std::string BambuddyAPIComponent::find_conflicting_location(const std::string &u
   }
   unlock_state();
   return name;
+}
+
+void BambuddyAPIComponent::api_update_location_wled(int location_id,
+                                                     const std::string &json_body) {
+  char path[48];
+  snprintf(path, sizeof(path), "/inventory/locations/%d", location_id);
+  std::string resp;
+  const bool ok = http_patch_api(path, json_body, resp);
+  std::string error;
+  if (!ok) {
+    error = "Speichern fehlgeschlagen (Bambuddy nicht erreichbar oder ungueltige Eingabe).";
+    ESP_LOGW(TAG, "api_update_location_wled %d failed", location_id);
+  }
+  lock_state();
+  display_state_.location_wled_saving = false;
+  display_state_.location_wled_error.clear();
+  if (!ok) display_state_.location_wled_error = error;
+  display_state_.location_wled_generation++;
+  unlock_state();
+  if (ok) api_get_locations();
 }
 
 void BambuddyAPIComponent::api_link_location_tag(int location_id, const std::string &uid) {
@@ -6952,6 +6964,27 @@ void BambuddyAPIComponent::unlink_location_tag(int location_id) {
   enqueue_job(job);
 }
 
+void BambuddyAPIComponent::update_location_wled(int location_id,
+                                                 const std::string &json_body) {
+  if (location_id <= 0) return;
+  lock_state();
+  display_state_.location_wled_saving = true;
+  display_state_.location_wled_error.clear();
+  display_state_.location_wled_generation++;
+  unlock_state();
+  HttpJob job;
+  job.kind = HttpJob::UPDATE_LOCATION_WLED;
+  job.i1   = location_id;
+  job.s1   = json_body;
+  if (!enqueue_job(job)) {
+    lock_state();
+    display_state_.location_wled_saving = false;
+    display_state_.location_wled_error = "Warteschlange voll";
+    display_state_.location_wled_generation++;
+    unlock_state();
+  }
+}
+
 void BambuddyAPIComponent::request_power_plug() {
   HttpJob job;
   job.kind = HttpJob::FETCH_POWER_PLUG;
@@ -7088,7 +7121,8 @@ void BambuddyAPIComponent::archive_spool(int spool_id) {
 }
 
 void BambuddyAPIComponent::request_label_png(int spool_id, const std::string &tmpl,
-                                             const std::string &fields, int dpi) {
+                                             const std::string &fields, int dpi,
+                                             int roll_length_mm, const std::string &roll_tape) {
   if (spool_id <= 0) return;
   lock_state();
   label_png_.clear();
@@ -7100,8 +7134,10 @@ void BambuddyAPIComponent::request_label_png(int spool_id, const std::string &tm
   job.kind = HttpJob::FETCH_LABEL_PNG;
   job.i1   = spool_id;
   job.i2   = dpi;
+  job.i3   = roll_length_mm;
   job.s1   = tmpl;
   job.s2   = fields;
+  job.s3   = roll_tape;
   if (!enqueue_job(job)) {
     // The queue is full: say so now rather than after the caller's timeout.
     lock_state();
@@ -7133,14 +7169,29 @@ BambuddyAPIComponent::LabelFetch BambuddyAPIComponent::poll_label_png(std::strin
 }
 
 void BambuddyAPIComponent::api_fetch_label_png(int spool_id, const std::string &tmpl,
-                                               const std::string &fields, int dpi) {
+                                               const std::string &fields, int dpi,
+                                               int roll_length_mm, const std::string &roll_tape) {
   // Monochrome drops the colour swatch, which a thermal head can only print as
   // a grey block, and widens the text instead. One spool on a roll template is
   // one page, so Bambuddy answers with a single PNG at the head's resolution.
-  char head[128];
-  snprintf(head, sizeof(head),
-           "{\"spool_ids\":[%d],\"template\":\"%s\",\"format\":\"png\",\"dpi\":%d,\"monochrome\":true",
-           spool_id, esc(tmpl).c_str(), dpi);
+  if (tmpl == "roll" && (roll_length_mm <= 0 || roll_tape.empty())) {
+    ESP_LOGW(TAG, "Label for spool %d: roll template needs length and tape", spool_id);
+    lock_state();
+    if (label_png_spool_ == spool_id && label_png_state_ == LABEL_PENDING) label_png_state_ = LABEL_FAILED;
+    unlock_state();
+    return;
+  }
+  char head[192];
+  if (tmpl == "roll") {
+    snprintf(head, sizeof(head),
+             "{\"spool_ids\":[%d],\"template\":\"roll\",\"roll\":{\"tape\":\"%s\",\"length_mm\":%d},"
+             "\"format\":\"png\",\"dpi\":%d,\"monochrome\":true",
+             spool_id, esc(roll_tape).c_str(), roll_length_mm, dpi);
+  } else {
+    snprintf(head, sizeof(head),
+             "{\"spool_ids\":[%d],\"template\":\"%s\",\"format\":\"png\",\"dpi\":%d,\"monochrome\":true",
+             spool_id, esc(tmpl).c_str(), dpi);
+  }
   std::string body = head;
   // The lines to print. Without "fields" Bambuddy prints its default set (and
   // a Bambuddy that predates the choice ignores the key and does the same).

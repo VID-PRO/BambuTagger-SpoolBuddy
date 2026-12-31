@@ -20,6 +20,14 @@ void LabelPrinterTCP::dump_config() {
   ESP_LOGCONFIG(TAG, "Label printer on the network:\n  Address: %s:%u", this->link_.host(), this->link_.port());
 }
 
+bool LabelPrinterTCP::set_host_config(const std::string &host) {
+  if (this->opened_) return false;
+  this->host_ = host;
+  this->link_.close();
+  this->link_.set_host(this->host_.c_str());
+  return true;
+}
+
 void LabelPrinterTCP::open() {
   this->link_.close();
   // The first attempt goes now, not after an interval.

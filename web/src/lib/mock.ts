@@ -10,6 +10,7 @@ import type {
   JsonObject,
   PrinterInfo,
   StatusResponse,
+  StorageLocation,
   TagFilamentInfo,
   WledSpoolSearchConfig,
   WledTestResult,
@@ -129,13 +130,34 @@ export class MockBackend implements Backend {
   private awaitingPlateClear = false;
   private proposeArchive = false;
   private createdSpoolId = 0;
-  private locations = [
-    { id: 1, name: 'Regal A', identifier: 'LOC-TAG-01', spool_count: 1 },
-    { id: 2, name: 'Regal B', identifier: '', spool_count: 1 },
-    { id: 3, name: 'Trockenbox', identifier: '', spool_count: 1 },
+  private locations: StorageLocation[] = [
+    {
+      id: 1,
+      name: 'Row 1 Col 1',
+      path: 'Billy-01 / Row 1 Col 1',
+      identifier: 'LOC-TAG-01',
+      spool_count: 1,
+      wled_config: { url: 'http://192.168.1.50', segment: 0, first_led: 0, led_count: 2 },
+    },
+    { id: 2, name: 'Row 2 Col 3', path: 'Billy-01 / Row 2 Col 3', identifier: '', spool_count: 1, wled_config: null },
+    {
+      id: 3,
+      name: 'Trockenbox',
+      path: 'Trockenbox',
+      identifier: '',
+      spool_count: 1,
+      wled_config: { url: 'http://192.168.1.50', segment: 1, first_led: 0, led_count: 2 },
+    },
   ];
   private locationPending = 0;
   private locationConflict = '';
+  private labelPrinter = {
+    host: '0.0.0.0',
+    media: 38,
+    template: 'roll',
+    roll_length_mm: 30,
+    fields: 'brand,material,hex,name,location,qr,spool_id',
+  };
   private plugs = [{ id: 1, name: 'Drucker-Steckdose', on: true }];
   private printers: PrinterInfo[] = [
     { id: 'p1', name: 'X1 Carbon', online: true, serial_number: '00M09A000000001', ip_address: '192.168.1.50', model: 'X1 Carbon' },
@@ -144,22 +166,9 @@ export class MockBackend implements Backend {
   private backendUrl = 'http://192.168.1.100:8000';
   private wledConfig: WledSpoolSearchConfig = {
     enabled: true,
-    location_format: '{shelf} Row {row} Col {col}',
     brightness: 100,
     color: '#00E676',
-    pulse: true,
     spool_color: false,
-    shelves: [
-      {
-        name: 'Billy-01',
-        enabled: true,
-        url: 'http://192.168.1.50',
-        segment_id: 0,
-        rows: 4,
-        cols: 5,
-        pixels_per_spool: 2,
-      },
-    ],
   };
   private wledConfigLoaded = true;
   private wledConfigLoading = false;
@@ -341,16 +350,31 @@ export class MockBackend implements Backend {
         saving: this.wledConfigSaving,
         error: this.wledConfigError,
         generation: this.wledConfigGeneration,
-        config: {
-          ...this.wledConfig,
-          shelves: this.wledConfig.shelves.map((s) => ({ ...s })),
-        },
+        config: { ...this.wledConfig },
       },
       wled_test: { ...this.wledTest },
+      location_wled_saving: false,
+      location_wled_error: '',
+      location_wled_generation: 1,
+      label_printer: {
+        present: true,
+        name: 'Brother QL-600 (Demo)',
+        host_configurable: true,
+        host: this.labelPrinter.host,
+        media_configurable: true,
+        media: this.labelPrinter.media,
+        template: this.labelPrinter.template,
+        roll_length_mm: this.labelPrinter.roll_length_mm,
+        fields: this.labelPrinter.fields,
+        busy: false,
+      },
       timezone: 'Europe/Berlin',
       printer: { ...this.printer },
       ams_units: this.amsUnits.map((u) => ({ ...u, trays: u.trays.map((t) => ({ ...t })) })),
-      storage_locations: this.locations.map((l) => ({ ...l })),
+      storage_locations: this.locations.map((l) => ({
+        ...l,
+        wled_config: l.wled_config ? { ...l.wled_config } : null,
+      })),
       storage_locations_loading: false,
       location_link_pending_id: this.locationPending,
       location_link_conflict_msg: this.locationConflict,
@@ -611,6 +635,33 @@ export class MockBackend implements Backend {
         this.statusMessage = 'WLED-Spulensuche aktualisiert';
         break;
       }
+      case '/api/actions/locations-load':
+        this.statusMessage = 'Lagerorte geladen';
+        break;
+      case '/api/actions/location-wled': {
+        const loc = this.locations.find((l) => l.id === num('location_id'));
+        if (!loc) return { ok: false, error: 'Lagerort nicht gefunden.' };
+        const wc = payload.wled_config as Record<string, unknown> | null | undefined;
+        if (!wc) {
+          loc.wled_config = null;
+        } else {
+          const url = String(wc.url ?? '').trim().replace(/\/+$/, '');
+          if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'WLED-URL muss mit http:// oder https:// beginnen.' };
+          const segment = Number(wc.segment ?? 0);
+          const firstLed = Number(wc.first_led ?? 0);
+          const ledCount = Number(wc.led_count ?? 0);
+          if (!Number.isInteger(segment) || segment < 0 || segment > 31) {
+            return { ok: false, error: 'Segment muss zwischen 0 und 31 liegen.' };
+          }
+          if (!Number.isInteger(firstLed) || firstLed < 0 || firstLed > 1199 ||
+              !Number.isInteger(ledCount) || ledCount < 1 || ledCount > 1200 || firstLed + ledCount > 1200) {
+            return { ok: false, error: 'LED-Bereich ungültig (erster LED 0-1199, Anzahl 1-1200, Summe max. 1200).' };
+          }
+          loc.wled_config = { url, segment, first_led: firstLed, led_count: ledCount };
+        }
+        this.statusMessage = 'WLED-Einstellungen des Lagerorts gespeichert';
+        break;
+      }
       case '/api/actions/wled-config-load': {
         this.wledConfigLoading = false;
         this.wledConfigLoaded = true;
@@ -623,83 +674,73 @@ export class MockBackend implements Backend {
         const raw = payload as Record<string, unknown>;
         const cfg: WledSpoolSearchConfig = {
           enabled: Boolean(raw.enabled),
-          location_format: String(raw.location_format ?? '{shelf} Row {row} Col {col}'),
           brightness: Number(raw.brightness ?? 100),
           color: String(raw.color ?? '#00E676').toUpperCase(),
-          pulse: Boolean(raw.pulse),
           spool_color: Boolean(raw.spool_color),
-          shelves: Array.isArray(raw.shelves)
-            ? (raw.shelves as Record<string, unknown>[]).slice(0, 4).map((s) => ({
-                name: String(s.name ?? ''),
-                enabled: Boolean(s.enabled),
-                url: typeof s.url === 'string' && s.url.trim() ? s.url.trim() : null,
-                segment_id: Number(s.segment_id ?? 0),
-                rows: Number(s.rows ?? 4),
-                cols: Number(s.cols ?? 5),
-                pixels_per_spool: Number(s.pixels_per_spool ?? 2),
-              }))
-            : [],
         };
-        const fmt = cfg.location_format.trim();
-        const counts = { shelf: 0, row: 0, col: 0 };
-        let fmtOk = fmt.length > 0;
-        for (let i = 0; i < fmt.length && fmtOk; ) {
-          const ch = fmt[i];
-          if (ch === '{') {
-            const end = fmt.indexOf('}', i + 1);
-            if (end < 0) {
-              fmtOk = false;
-              break;
-            }
-            const name = fmt.slice(i + 1, end);
-            if (name === 'shelf' || name === 'row' || name === 'col') counts[name]++;
-            else fmtOk = false;
-            i = end + 1;
-          } else if (ch === '}') {
-            fmtOk = false;
-          } else {
-            i++;
-          }
+        if (!Number.isInteger(cfg.brightness) || cfg.brightness < 0 || cfg.brightness > 100) {
+          return { ok: false, error: 'Helligkeit muss zwischen 0 und 100 % liegen.' };
         }
-        if (fmtOk && (counts.shelf !== 1 || counts.row !== 1 || counts.col !== 1)) fmtOk = false;
-        if (!fmtOk) return { ok: false, error: 'Location-Format muss {shelf}, {row} und {col} je einmal enthalten.' };
         if (!/^#[0-9a-fA-F]{6}$/.test(cfg.color)) return { ok: false, error: 'Markierungsfarbe muss das Format #RRGGBB haben.' };
-        const names = new Set<string>();
-        const endpoints = new Set<string>();
-        for (const sh of cfg.shelves) {
-          const name = sh.name.trim();
-          if (!name) return { ok: false, error: 'Bitte einen Regalnamen eintragen.' };
-          const key = name.toLowerCase();
-          if (names.has(key)) return { ok: false, error: `Regalname „${name}“ wird doppelt verwendet.` };
-          names.add(key);
-          if (sh.enabled && !sh.url) return { ok: false, error: `Regal „${name}“: WLED-URL ist erforderlich.` };
-          if (sh.rows < 1 || sh.rows > 12 || sh.cols < 1 || sh.cols > 12 || sh.pixels_per_spool < 1 || sh.pixels_per_spool > 8) {
-            return { ok: false, error: `Regal „${name}“: Rasterwerte außerhalb des erlaubten Bereichs.` };
-          }
-          if (sh.segment_id < 0 || sh.segment_id > 31) {
-            return { ok: false, error: `Regal „${name}“: Segment muss zwischen 0 und 31 liegen.` };
-          }
-          if (sh.rows * sh.cols * sh.pixels_per_spool > 300) {
-            return { ok: false, error: `Regal „${name}“: maximal 300 LEDs.` };
-          }
-          if (sh.enabled && sh.url) {
-            const ep = `${sh.url}\n${sh.segment_id}`;
-            if (endpoints.has(ep)) {
-              return { ok: false, error: `Regal „${name}“: WLED-URL und Segment werden doppelt verwendet.` };
-            }
-            endpoints.add(ep);
-          }
-        }
-        this.wledConfig = {
-          ...cfg,
-          location_format: fmt,
-          shelves: cfg.shelves.map((s) => ({ ...s, name: s.name.trim() })),
-        };
+        this.wledConfig = cfg;
         this.wledConfigLoaded = true;
         this.wledConfigSaving = false;
         this.wledConfigError = '';
         this.wledConfigGeneration++;
         this.statusMessage = 'WLED-Konfiguration gespeichert';
+        break;
+      }
+      case '/api/actions/print-label': {
+        const spoolId = num('spool_id');
+        if (!this.inventory.some((sp) => sp.id === spoolId)) {
+          return { ok: false, error: 'Spule nicht gefunden.' };
+        }
+        this.statusMessage = `Etikettendruck für Spule #${spoolId} gestartet`;
+        break;
+      }
+      case '/api/actions/label-printer-config': {
+        const raw = payload as Record<string, unknown>;
+        if (!raw.host && raw.media === undefined && raw.template === undefined) {
+          return { ok: false, error: 'Keine Labelprinter-Einstellungen angegeben.' };
+        }
+        if (raw.host !== undefined) {
+          const host = String(raw.host).trim();
+          if (!host || host.length > 127 || !/^[a-zA-Z0-9._-]+$/.test(host)) {
+            return { ok: false, error: 'Ungültige IP-Adresse oder Hostname.' };
+          }
+          this.labelPrinter.host = host;
+        }
+        if (raw.media !== undefined) {
+          const media = Number(raw.media);
+          if (![12, 29, 38, 50, 54, 62].includes(media)) {
+            return { ok: false, error: 'Nicht unterstützte Bandbreite (12, 29, 38, 50, 54, 62 mm).' };
+          }
+          this.labelPrinter.media = media;
+        }
+        if (raw.template !== undefined) {
+          const template = String(raw.template);
+          if (!['roll', 'ams_holder_74x33', 'ams_holder_75x55', 'box_40x30', 'box_62x29', 'dymo_11352', 'dymo_99012'].includes(template)) {
+            return { ok: false, error: 'Nicht unterstützte Vorlage.' };
+          }
+          this.labelPrinter.template = template;
+        }
+        if (raw.roll_length !== undefined) {
+          const length = Number(raw.roll_length);
+          if (!Number.isInteger(length) || length < 20 || length > 200) {
+            return { ok: false, error: 'Etikettenlänge muss zwischen 20 und 200 mm liegen.' };
+          }
+          this.labelPrinter.roll_length_mm = length;
+        }
+        if (raw.fields !== undefined) {
+          const fields = Array.isArray(raw.fields) ? raw.fields.join(',') : String(raw.fields ?? '');
+          const allowed = ['brand', 'material', 'hex', 'name', 'location', 'material_number', 'temps', 'weight', 'note', 'added', 'qr', 'spool_id'];
+          const list = fields.split(',').map((f) => f.trim()).filter(Boolean);
+          if (list.some((f) => !allowed.includes(f)) || new Set(list).size !== list.length) {
+            return { ok: false, error: 'Ungültige Etikettfelder.' };
+          }
+          this.labelPrinter.fields = allowed.filter((f) => list.includes(f)).join(',');
+        }
+        this.statusMessage = 'Labelprinter-Einstellungen gespeichert';
         break;
       }
       case '/api/actions/wled-test-connection': {

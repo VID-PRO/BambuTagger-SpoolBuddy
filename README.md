@@ -75,42 +75,53 @@ SpoolBuddy registers with Bambuddy using its runtime network hostname (from
 SpoolBuddy works with Bambuddy's **WLED spool search** feature to locate
 spools in the cabinet on WLED strips:
 
-- Type a search or pick a filter in the **Inventory** page (web UI, or the
-  Inventory tab on the full touch console). SpoolBuddy sends the matching
-  spools (`id`, `storage_location`, `rgba`) to Bambuddy's
+- Type search text in the **Inventory** page (web UI, or the Inventory tab on
+  the full touch console). SpoolBuddy sends the matching spools (`id`,
+  `location_id`, `rgba`) to Bambuddy's
   `POST /api/v1/inventory/wled-search/highlight`; forwarding runs on a small
   coalescing worker task so typing never blocks the UI.
-- Bambuddy parses each spool's storage location using the configured location
-  format (default `{shelf} Row {row} Col {col}`), maps it onto the shelf grid
-  (zigzag wiring, up to 4 shelves, max 300 LEDs each) and drives the WLED
-  controllers/segments: placed spools light up, optionally pulsing or in the
-  spool's own colour.
-- Clearing the search/filter (or showing the unfiltered inventory) sends an
-  empty list and clears the highlight; WLED segments touched by the search are
-  unfrozen again. Leaving the Inventory page in the web UI also clears it.
+- Bambuddy reads the WLED settings stored on each spool's **storage location**
+  (controller URL, segment ID 0–31, first LED and LED count, max 1200 LEDs per
+  location) and drives the matching LED ranges in the spool's colour or the
+  highlight colour. An empty search text highlights nothing, even when filters
+  are set.
+- Clearing the search (or showing the unfiltered inventory) sends an empty
+  list and clears the highlight; touched segments are unfrozen again. Leaving
+  the Inventory page in the web UI also clears it. While a search stays open,
+  SpoolBuddy refreshes the highlight so Bambuddy's 2-minute expiry does not
+  clear it (web UI and touch console both refresh automatically).
 - The highlight works for both the built-in Bambuddy inventory and Spoolman
-  spools, because SpoolBuddy includes the storage location and colour in the
-  payload.
+  spools, because SpoolBuddy includes the storage location ID and colour in the
+  payload. Spools without an assigned storage location are not highlighted.
 
 ### WLED configuration
 
 The SpoolBuddy web UI page **Lagerorte** (`#/locations`) reads and edits
 Bambuddy's WLED spool search configuration
 (`GET/PUT /api/v1/inventory/wled-search/config`, stored in Bambuddy's settings
-key `wled_spool_search_config`):
+key `wled_spool_search_config`) and each storage location's optional
+`wled_config`:
 
-- Enable/disable the spool search, choose the location format, brightness,
-  highlight colour, pulse and spool colour.
-- Configure up to 4 shelves: name, enabled, WLED base URL, segment ID (0–31),
-  rows/cols (1–12), pixels per spool (1–8), max 300 LEDs per shelf.
-- **Testen** calls `POST /api/v1/inventory/wled-search/test-connection` for a
-  shelf URL and shows WLED name, version, LED count and segments.
-- **Von Bambuddy laden** refreshes the configuration from the Bambuddy backend;
-  **WLED-Konfiguration speichern** saves it back there. The same configuration
-  is available in Bambuddy under **Settings → WLED → Spool search highlighting**.
-- State is exposed in `/api/status` (`wled_config`, `wled_test`); actions are
-  `/api/actions/wled-search`, `/api/actions/wled-config`,
-  `/api/actions/wled-config-load` and `/api/actions/wled-test-connection`.
+- Enable/disable the spool search and choose brightness, highlight colour and
+  spool colour (one colour per spool; multiple matching spools on one location
+  use the highlight colour).
+- Per storage location (listed from Bambuddy with its full nested path, e.g.
+  `Billy-01 / Row 1 Col 1`): WLED base URL, segment ID (0–31), first LED
+  (0–1199) and LED count (1–1200; first + count ≤ 1200). Save via
+  `PATCH /api/v1/inventory/locations/{id}`, or remove the WLED settings with
+  **WLED entfernen**. **Testen** calls
+  `POST /api/v1/inventory/wled-search/test-connection` and shows WLED name,
+  version, LED count and segments.
+- **Von Bambuddy laden** / **Neu laden** refresh the global configuration and
+  the storage locations; **WLED-Konfiguration speichern** saves the global
+  options. The same settings are available in Bambuddy under **Settings → WLED
+  → Spool search highlighting** and in the storage location editor.
+- State is exposed in `/api/status` (`wled_config`, `wled_test`,
+  `storage_locations[].wled_config`, `location_wled_saving`,
+  `location_wled_error`); actions are `/api/actions/wled-search`,
+  `/api/actions/wled-config`, `/api/actions/wled-config-load`,
+  `/api/actions/wled-test-connection`, `/api/actions/locations-load` and
+  `/api/actions/location-wled`.
 
 The previous BambuTagger-BuddySearch forwarding (device host list, mDNS
 discovery and NVS-pushed shelf configuration) has been removed; existing NVS
@@ -193,10 +204,10 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 | --- | --- |
 | **Übersicht** | Backend/printer/NFC/scale health, live weight with tare & calibration, current NFC tag/spool with link/create/write/unlink actions, plate-clear & archive prompts |
 | **Drucker** | Selected printer telemetry, AMS units/trays with assign/remove spool, smart plug toggles |
-| **Inventar** | Active spools with remaining filament, tag write / weigh / untag / archive, new-spool form, storage locations with tag linking; search matches light up the WLED shelves via Bambuddy's WLED spool search |
-| **Lagerorte** | Bambuddy WLED spool search configuration: location format, LED appearance and up to 4 WLED shelves (URL, segment, raster) with connection test; load from and save to Bambuddy |
+| **Inventar** | Active spools with remaining filament, tag write / weigh / **Etikett drucken** / untag / archive, new-spool form, storage locations with tag linking; search matches light up the WLED ranges of their storage locations via Bambuddy's WLED spool search |
+| **Lagerorte** | Bambuddy WLED spool search configuration: LED appearance and per-location WLED ranges (URL, segment, first LED, LED count) with connection test; locations shown with full path; load from and save to Bambuddy |
 | **Netzwerk** | WiFi status and credentials, hotspot/captive-portal info |
-| **System** | Device/firmware info, memory, active tag-write status, Bambuddy settings, timezone, GitHub-release & local OTA update (status and progress shown on the console display), reboot |
+| **System** | Device/firmware info, memory, active tag-write status, Bambuddy settings, timezone, label printer settings (IP/host default `0.0.0.0`, media width, template incl. **Roll (Labelprinter-Band)** with label length 20–200 mm / default 30 mm, Bambuddy single-label templates and label fields), GitHub-release & local OTA update (status and progress shown on the console display), reboot |
 
 The UI sources live in `web/` (React + Vite) and are embedded as gzip-compressed
 assets by `scripts/embed_web_spoolbuddy.py` into
@@ -272,9 +283,17 @@ its status and a progress bar (and wakes the screen while it runs).
   or the [SpoolEase Duo HX711 wiring](docs/console-builtin-scale.md#spoolese-duo-wiring-hx711);
   custom hand-wired HX711 notes are on the same page
 - **[Label printer](docs/label-printer.md)** — optional: print spool labels
-  on a Phomemo M220 or Clabel CT221B over Bluetooth LE, or a Brother QL on
-  the network, from the spool screen, an AMS slot or directly after a full
-  console tag write — with a runtime printer picker for M220 + CT221B
+  on a Brother QL on the network (TCP 9100, directly or through a
+  BambuTagger-LabelBuddy bridge; other printer packages are described in the
+  docs), from the spool screen, an AMS slot, the web UI's **Etikett drucken**
+  button in the inventory, or directly after a full console tag write. The
+  template (Bambuddy's **Roll (Labelprinter-Band)** with adjustable label
+  length 20–200 mm, default 30 mm, or Bambuddy's fixed single-label
+  templates), label fields, IP address/hostname (default `0.0.0.0`), media
+  width (default `38` mm) and printer choice are configurable at runtime in
+  the web UI under **System → Labelprinter** and on the full touch console
+  under **Settings → System → Label printer**; the values are stored in
+  flash and override the YAML defaults
 - **[Configuration reference](docs/configuration.md)** — every tunable
   setting, what it does, and its default
 - **[API reference](docs/api-reference.md)** — the Bambuddy endpoints this

@@ -19,7 +19,10 @@ class LabelPrinterTCP : public Component, public label_printer::LabelTransport {
   void dump_config() override;
   float get_setup_priority() const override { return setup_priority::AFTER_CONNECTION; }
 
-  void set_host(const char *host) { this->link_.set_host(host); }
+  void set_host(const char *host) {
+    this->host_ = host != nullptr ? host : "";
+    this->link_.set_host(this->host_.c_str());
+  }
   void set_port(uint16_t port) { this->link_.set_port(port); }
 
   void open() override;
@@ -29,10 +32,15 @@ class LabelPrinterTCP : public Component, public label_printer::LabelTransport {
   SendState send_state() const override { return this->send_state_; }
   void close(bool unreachable) override;
 
+  bool host_configurable() const override { return true; }
+  std::string host() const override { return this->host_; }
+  bool set_host_config(const std::string &host) override;
+
  protected:
   void read_replies_();
   void write_job_();
 
+  std::string host_;
   socket::TcpClientLink link_;
   bool opened_{false};
   bool job_out_{false};  // the driver has handed over its last byte

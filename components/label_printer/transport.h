@@ -2,6 +2,8 @@
 
 #include "driver.h"
 
+#include <string>
+
 namespace esphome::label_printer {
 
 // Where the core hands what the printer says.
@@ -35,6 +37,11 @@ class LabelTransport {
   // Ends the job and lets go of the printer. unreachable: it never
   // answered, so a transport that found it may forget it.
   virtual void close(bool unreachable) = 0;
+
+  // Runtime-configurable network endpoint (host only; port stays in YAML).
+  virtual bool host_configurable() const { return false; }
+  virtual std::string host() const { return std::string(); }
+  virtual bool set_host_config(const std::string &host) { return false; }
 
  protected:
   LabelDriver *driver_{nullptr};

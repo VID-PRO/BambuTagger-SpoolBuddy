@@ -32,7 +32,7 @@ substitutions:
   label_template: box_40x30               # fits both the M220 and the CT221B
   label_x_offset: right                   # M220 holder wall; the CT221B's 40 mm head spans the label
   label_bitmap_invert: "true"             # CT221B TSPL polarity; set false only if CT221B labels print negative
-  label_fields: ""                        # the lines to print; empty is Bambuddy's default set
+  label_fields: "brand,material,hex,name,location,qr,spool_id"  # Bambuddy's default field set; also selectable in the web UI
   # Every field Bambuddy knows, in the order it prints them; keep the ones you want:
   # label_fields: "brand,material,hex,name,location,material_number,temps,weight,note,added,qr,spool_id"
 

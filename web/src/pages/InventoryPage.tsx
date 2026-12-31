@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Archive, Database, Link2, Nfc, Plus, RefreshCw, Scale, Search, Tag, Unlink } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Archive, Database, Link2, Nfc, Plus, Printer, RefreshCw, Scale, Search, Tag, Unlink } from 'lucide-react';
 import { PageHeader, PageLoading } from '../components/PageHeader';
 import { Badge, Button, Callout, Card, Modal, ProgressBar, TextField } from '../components/ui';
 import { formatGrams, normalizeHex } from '../lib/format';
@@ -53,10 +53,11 @@ export function InventoryPage() {
     }
   }, [inv?.created_spool_id, inv?.inventory_spools_generation, createOpen]);
 
-  // Forward the current inventory search matches to Bambuddy's WLED spool
-  // search (debounced) so the configured shelf LEDs mark exactly these spools.
-  // An empty search sends an empty list and clears the highlight; leaving the
-  // page also releases it.
+  // Forward the current inventory search matches to Bambuddy's location-based
+  // WLED spool search (debounced) so the configured storage locations light
+  // up. Only a non-empty search text triggers it; while the search stays open
+  // the highlight is refreshed every 60 s (Bambuddy expires it after 2 min).
+  // Clearing the search or leaving the page releases the highlight.
   const highlightWledSpools = k.highlightWledSpools;
   const searchActive = search.trim().length > 0;
   const wledSpools =
@@ -64,18 +65,38 @@ export function InventoryPage() {
       ? filterSpools(inv.inventory_spools, search).map((sp) => {
           const hex = (sp.color_hex || '').replace(/^#/, '');
           const rgba = sp.rgba || (hex.length >= 6 ? `${hex.slice(0, 6)}FF` : '');
-          return { id: sp.id, storage_location: sp.location || '', rgba };
+          return { id: sp.id, location_id: sp.location_id > 0 ? sp.location_id : null, rgba };
         })
       : [];
   const wledKey = JSON.stringify(wledSpools);
+  const wledSentRef = useRef(false);
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void highlightWledSpools(JSON.parse(wledKey) as { id: number; storage_location: string; rgba: string }[]);
-    }, 180);
-    return () => window.clearTimeout(timer);
-  }, [wledKey, highlightWledSpools]);
+    if (wledSpools.length === 0) {
+      // A page that never sent a highlight must not clear another tab's one.
+      if (!wledSentRef.current) return;
+      const timer = window.setTimeout(() => {
+        wledSentRef.current = false;
+        void highlightWledSpools([]);
+      }, 180);
+      return () => window.clearTimeout(timer);
+    }
+    const send = () => {
+      wledSentRef.current = true;
+      void highlightWledSpools(JSON.parse(wledKey) as { id: number; location_id: number | null; rgba: string }[]);
+    };
+    const timer = window.setTimeout(send, 180);
+    const refresh = window.setInterval(() => {
+      void highlightWledSpools(JSON.parse(wledKey) as { id: number; location_id: number | null; rgba: string }[]);
+    }, 60_000);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(refresh);
+    };
+  }, [wledKey, wledSpools.length, highlightWledSpools]);
   useEffect(() => {
     return () => {
+      if (!wledSentRef.current) return;
+      wledSentRef.current = false;
       void highlightWledSpools([]);
     };
   }, [highlightWledSpools]);
@@ -276,6 +297,17 @@ export function InventoryPage() {
                     >
                       Wiegen ({scaleReady ? formatGrams(s.weight.grams) : '—'})
                     </Button>
+                    {s.label_printer?.present && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        icon={<Printer size={13} />}
+                        disabled={Boolean(s.label_printer.busy)}
+                        onClick={() => void k.act('/api/actions/print-label', { spool_id: sp.id }, `Etikettendruck für Spule #${sp.id} gestartet`)}
+                      >
+                        Etikett drucken
+                      </Button>
+                    )}
                     {sp.tagged && (
                       <Button
                         size="sm"
@@ -326,7 +358,7 @@ export function InventoryPage() {
         {s.location_link_pending_id > 0 && (
           <Callout tone="info" title="Verknüpfungsmodus aktiv">
             Lege jetzt einen NFC-Tag auf den Leser, um ihn mit{' '}
-            <strong>{s.storage_locations.find((l) => l.id === s.location_link_pending_id)?.name || `Lagerort #${s.location_link_pending_id}`}</strong> zu verknüpfen.{' '}
+            <strong>{(s.storage_locations.find((l) => l.id === s.location_link_pending_id)?.path || s.storage_locations.find((l) => l.id === s.location_link_pending_id)?.name) || `Lagerort #${s.location_link_pending_id}`}</strong> zu verknüpfen.{' '}
             <span className="sd-inline-actions">
               <Button size="sm" variant="ghost" onClick={() => void k.act('/api/actions/cancel-link-location', {}, 'Verknüpfen abgebrochen')}>
                 Abbrechen
@@ -344,10 +376,11 @@ export function InventoryPage() {
           <div className="sd-location-list">
             {s.storage_locations.map((loc) => {
               const pending = s.location_link_pending_id === loc.id;
+              const locLabel = loc.path || loc.name;
               return (
                 <div key={loc.id} className={`sd-location-row ${pending ? 'is-pending' : ''}`}>
                   <div className="sd-location-copy">
-                    <strong>{loc.name}</strong>
+                    <strong>{locLabel}</strong>
                     <span className="muted small">
                       {loc.spool_count} Spule{loc.spool_count === 1 ? '' : 'n'}
                       {loc.identifier ? <> · Tag <code className="mono">{loc.identifier}</code></> : ' · Kein Tag'}
@@ -369,7 +402,7 @@ export function InventoryPage() {
                         variant="outline"
                         icon={<Link2 size={13} />}
                         disabled={s.location_link_pending_id > 0}
-                        onClick={() => void k.act('/api/actions/begin-link-location', { location_id: loc.id }, `Bitte NFC-Tag für ${loc.name} auflegen`)}
+                        onClick={() => void k.act('/api/actions/begin-link-location', { location_id: loc.id }, `Bitte NFC-Tag für ${locLabel} auflegen`)}
                       >
                         Tag verknüpfen
                       </Button>
@@ -379,7 +412,7 @@ export function InventoryPage() {
                         size="sm"
                         variant="ghost"
                         icon={<Unlink size={13} />}
-                        onClick={() => void k.act('/api/actions/unlink-location', { location_id: loc.id }, `Tag von ${loc.name} gelöst`)}
+                        onClick={() => void k.act('/api/actions/unlink-location', { location_id: loc.id }, `Tag von ${locLabel} gelöst`)}
                       >
                         Tag lösen
                       </Button>

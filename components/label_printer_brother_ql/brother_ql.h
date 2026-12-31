@@ -32,8 +32,11 @@ class BrotherQLDriver : public label_printer::LabelDriver {
   label_printer::Result on_reply(const uint8_t *data, size_t len) override;
   void end() override;
 
+  bool media_configurable() const override { return true; }
+  uint8_t media_mm() const override;
+  bool set_media_mm(uint8_t mm) override;
+
   // For the log: the roll's width in mm and the dots it prints.
-  uint8_t media_mm() const;
   uint16_t printable_dots() const;
 
  protected:

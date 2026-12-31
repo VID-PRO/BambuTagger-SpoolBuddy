@@ -66,6 +66,18 @@ void BrotherQLDriver::set_media(Media media) {
 uint8_t BrotherQLDriver::media_mm() const { return MEDIA_SPECS[this->media_].mm; }
 uint16_t BrotherQLDriver::printable_dots() const { return MEDIA_SPECS[this->media_].printable; }
 
+bool BrotherQLDriver::set_media_mm(uint8_t mm) {
+  switch (mm) {
+    case 12: this->set_media(MEDIA_12); return true;
+    case 29: this->set_media(MEDIA_29); return true;
+    case 38: this->set_media(MEDIA_38); return true;
+    case 50: this->set_media(MEDIA_50); return true;
+    case 54: this->set_media(MEDIA_54); return true;
+    case 62: this->set_media(MEDIA_62); return true;
+    default: return false;
+  }
+}
+
 bool BrotherQLDriver::begin(const label_printer::LabelRaster &raster) {
   const uint16_t rows = raster.height;
   if (raster.row_bytes * 8 != this->info_.head_dots || rows == 0 || rows > MAX_ROWS ||

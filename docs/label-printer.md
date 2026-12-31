@@ -181,6 +181,29 @@ and closed after it.
 
 ## Settings
 
+The YAML substitutions below are the defaults baked into the firmware. The
+SpoolBuddy web UI under **System → Labelprinter** can change the **label
+template** (Bambuddy's **Roll (label printer tape)** with its **label length**
+in mm, or the same fixed single-label templates as Bambuddy's label dialog)
+and the **label fields**. For a **Brother QL on the network**, it can also
+change the **IP address / hostname** (default `0.0.0.0` until configured) and
+the **media width** (`12`, `29`, `38`, `50`, `54` or `62` mm) at runtime.
+The defaults are `roll`, `30` mm length, `38` mm media, `box_40x30` for the
+fixed BLE printers, and Bambuddy's default field set. Those values are stored
+on the device in flash and override the YAML defaults from the next boot
+onward; the print port stays from the YAML configuration. Changes are applied
+to the next print and refused while a label is printing. Other printers hide
+the network/media fields they don't support (the template and fields remain
+selectable). To go back to the YAML defaults, set the same values in the web
+UI again.
+
+On the full touch console, **Settings → System → Label printer** opens the
+same on-device configuration page: Printer (picker on multi-printer builds),
+Address (IP/hostname via the on-screen keyboard), Band (media width),
+Template (Roll and Bambuddy's fixed single-label templates) and Length
+(roll length in 5 mm steps, 20–200 mm, default 30 mm). Changes are applied
+and saved to flash immediately.
+
 All settings are substitutions: set the ones you want to change in your
 console's YAML, next to the package. A setting a printer doesn't have is
 marked —.
@@ -188,26 +211,32 @@ marked —.
 | Substitution | Phomemo M220 | Clabel CT221B | Brother QL | What it does |
 |---|---|---|---|---|
 | `label_printer_mac` | `00:00:00:00:00:00` | `00:00:00:00:00:00` | — | The printer's Bluetooth address. The default finds the printer on the first print and remembers it; set it when there's more than one of that model in range (also used by `label_printer_select.yaml`) |
-| `label_printer_host` | — | **required** | The printer's IPv4 address or hostname. Give the printer a fixed address |
+| `label_printer_host` | — | `0.0.0.0` | The printer's IPv4 address or hostname. Default `0.0.0.0`; set the real address here or in the web UI |
 | `label_printer_port` | — | `9100` | The printer's raw printing port; leave it unless you've changed it on the printer |
-| `label_media` | — | `62` | The continuous roll's width in mm: `12`, `29`, `38`, `50`, `54` or `62`. It must match the roll loaded, or the printer refuses the label ("Printer error"; the log says which roll it has). The M220 has none: it always prints across its whole 72 mm head, and `label_x_offset` puts the label on the roll |
+| `label_media` | — | `38` | The continuous roll's width in mm: `12`, `29`, `38`, `50`, `54` or `62`. It must match the roll loaded, or the printer refuses the label ("Printer error"; the log says which roll it has). The M220 has none: it always prints across its whole 72 mm head, and `label_x_offset` puts the label on the roll |
 | `label_cut` | — | `true` | Cut each label off. `false` leaves them on the roll (the M220 has a tear bar instead) |
-| `label_template` | `box_40x30` | `box_40x30` | `box_62x29` | Which Bambuddy label to print: its size and layout (see [Templates](#templates)) |
+| `label_template` | `box_40x30` | `box_40x30` | `roll` | Which Bambuddy label to print: `roll` (continuous tape with `roll_length`, see [Templates](#templates)) or a fixed template |
+| `roll_length` | `30` | `30` | `30` | Length along the tape for `label_template: roll`, `20`–`200` mm (also adjustable in the web UI); ignored for fixed templates |
 | `label_x_offset` | `right` | `center` | `center` | Where the label sits across the head: `center`, `left`, `right`, or a number of dots right of centre (negative for left). The M220's holder keeps a narrow roll against its right wall; a Brother roll is centred by its guide; the 40 mm CT221B label fills its head. A dot is 1/8 mm on the M220 and CT221B (203 dpi) and 1/11.8 mm on the Brother QL (300 dpi) |
 | `label_bitmap_invert` | — | `true` | — | CT221B only: TSPL's `BITMAP` uses 0 = black and 1 = white, so the console inverts the bitmap it gets from Bambuddy. Set `false` only if a CT221B prints a negative over Bluetooth LE |
-| `label_fields` | empty | empty | empty | The lines to print, comma-separated, e.g. `"spool_id,brand,material,qr"`. Empty is Bambuddy's default set |
+| `label_fields` | `brand,material,hex,name,location,qr,spool_id` | same | same | The lines to print, comma-separated, e.g. `"spool_id,brand,material,qr"`. The default is Bambuddy's default set (brand, material, hex, name, location, qr, spool_id); empty also means Bambuddy's default. Also selectable in the web UI |
 
 ### Templates
 
-Bambuddy draws the label. Its label renderer has these templates; the
-console can print the two single labels for small label printers:
+Bambuddy draws the label. The console and web UI offer Bambuddy's **Roll
+(label printer tape)** format (default) plus the same six single-label
+templates as Bambuddy's label dialog (the A4/Letter sheet templates
+`avery_5160` and `avery_l7160` are for office printers, not a single-label
+head):
 
 | Template | Size (mm) | Phomemo M220 | Clabel CT221B | Brother QL |
 |---|---|---|---|---|
+| `roll` (`roll_length` adjustable, 20–200 mm, default 30) | tape width × length | ✓ | ✓ (38 mm tape) | ✓ (current media width) |
 | `box_40x30` | 40 × 30 | ✓ (its usual stock) | ✓ (its stock) | ✓ on a 50, 54 or 62 mm roll; shrunk to 86% on 38 mm |
 | `box_62x29` | 62 × 29 | ✓ on 62 mm or wider stock | — | ✓ on a 62 mm roll, shrunk to 95% (about 59 × 27.5 mm) |
-| `ams_holder_74x33`, `ams_holder_75x55` | 74 × 33, 75 × 55 | — | — | — |
-| `avery_5160`, `avery_l7160` | sheets for office printers | — | — | — |
+| `ams_holder_74x33`, `ams_holder_75x55` | 74 × 33, 75 × 55 | ✓ (shrunk to fit the 72 mm head) | — | — |
+| `dymo_11352` | 54 × 25 | ✓ | — | ✓ (54 mm roll / 62 mm roll) |
+| `dymo_99012` | 89 × 36 | — (too wide) | — | — (too wide) |
 
 The width is across the head, the length along the feed. A roll's printable
 width is a little less than the roll (58.9 mm of a 62 mm Brother roll), so a

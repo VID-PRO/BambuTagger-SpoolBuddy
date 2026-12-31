@@ -900,6 +900,8 @@ void BambuddyAPIComponent::sim_scale_offline() {
 }
 
 void BambuddyAPIComponent::forward_search_to_wled(const std::vector<WledSpoolRef> &) {}
+void BambuddyAPIComponent::update_location_wled(int, const std::string &) {}
+void BambuddyAPIComponent::api_update_location_wled(int, const std::string &) {}
 void BambuddyAPIComponent::request_wled_config() {
   lock_state();
   display_state_.wled_config.loaded = true;

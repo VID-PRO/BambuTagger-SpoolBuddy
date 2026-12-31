@@ -53,6 +53,12 @@ class LabelDriver {
   virtual const PrinterInfo &info() const = 0;
   virtual const BleProfile *ble_profile() const { return nullptr; }
 
+  // Runtime-configurable media width (continuous roll). Drivers without a
+  // selectable roll keep the defaults.
+  virtual bool media_configurable() const { return false; }
+  virtual uint8_t media_mm() const { return 0; }
+  virtual bool set_media_mm(uint8_t mm) { return false; }
+
   virtual bool begin(const LabelRaster &raster) = 0;
   // Copies up to max bytes of the job into buf; 0 once it's all out.
   virtual size_t next(uint8_t *buf, size_t max) = 0;

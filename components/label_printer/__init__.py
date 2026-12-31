@@ -27,14 +27,23 @@ CONF_TRANSPORT_ID = "transport_id"
 CONF_PRINTERS = "printers"
 CONF_NAME = "name"
 CONF_LABEL_TEMPLATE = "label_template"
+CONF_ROLL_LENGTH = "roll_length"
 CONF_X_OFFSET = "x_offset"
 CONF_LABEL_FIELDS = "label_fields"
 
-# Bambuddy's single-label templates, width across the head by length along
-# the feed. Both fit a 72 mm head. A label a little wider than the printer
-# prints (62 mm on a 62 mm roll whose printable area is narrower) is shrunk
-# to fit when it arrives; one far too wide is refused.
-LABEL_TEMPLATES = ["box_40x30", "box_62x29"]
+# Bambuddy's single-label templates (the label-printer capable ones; sheet
+# templates cannot be printed on a single-label head). Width runs across the
+# head, length along the feed. A label a little wider than the printable area
+# is shrunk to fit when it arrives; one far too wide is refused.
+LABEL_TEMPLATES = [
+    "roll",
+    "ams_holder_74x33",
+    "ams_holder_75x55",
+    "box_40x30",
+    "box_62x29",
+    "dymo_11352",
+    "dymo_99012",
+]
 
 # Bambuddy's label lines (LabelField in its label_renderer.py), top to bottom.
 LABEL_FIELDS = [
@@ -108,9 +117,12 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_DRIVER_ID): cv.use_id(LabelDriver),
             cv.Optional(CONF_TRANSPORT_ID): cv.use_id(LabelTransport),
             cv.Optional(CONF_PRINTERS): cv.ensure_list(PRINTER_SCHEMA),
-            cv.Optional(CONF_LABEL_TEMPLATE, default="box_40x30"): cv.one_of(
+            cv.Optional(CONF_LABEL_TEMPLATE, default="roll"): cv.one_of(
                 *LABEL_TEMPLATES, lower=True
             ),
+            # Label length along the tape for template roll (Bambuddy allows
+            # 20-200 mm, default 30 mm).
+            cv.Optional(CONF_ROLL_LENGTH, default=30): cv.int_range(min=20, max=200),
             # Where the roll runs under the head: "right", "left" or "center", or
             # dots right of centre, negative for left. The M220's holder keeps a
             # roll narrower than the head against its right wall, so that's the
@@ -138,6 +150,7 @@ async def to_code(config):
         cg.add(var.set_driver(await cg.get_variable(config[CONF_DRIVER_ID])))
         cg.add(var.set_transport(await cg.get_variable(config[CONF_TRANSPORT_ID])))
     cg.add(var.set_label_template(config[CONF_LABEL_TEMPLATE]))
+    cg.add(var.set_roll_length(config[CONF_ROLL_LENGTH]))
     cg.add(var.set_x_offset(config[CONF_X_OFFSET]))
     cg.add(var.set_label_fields(",".join(config[CONF_LABEL_FIELDS])))
     cg.add_define("USE_LABEL_PRINTER")

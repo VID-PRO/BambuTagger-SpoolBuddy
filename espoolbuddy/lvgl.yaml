@@ -722,7 +722,12 @@ lvgl:
                                                       pad_right: 8
                                                       on_click:
                                                         then:
-                                                          - lambda: 'lv_obj_set_hidden(id(label_printer_modal), false);'
+                                                          - lambda: |-
+                                                              #ifdef USE_LABEL_PRINTER
+                                                              if (label_printer::global_label_printer == nullptr) return;
+                                                              #endif
+                                                              id(update_label_printer_row).execute();
+                                                              lv_obj_set_hidden(id(content_label_printer), false);
                                                       widgets:
                                                         - label: {id: lbl_label_printer, flex_grow: 1, text: "—", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5, long_mode: DOT}
                                                         - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x00C64D}
@@ -1739,6 +1744,319 @@ lvgl:
                                                           - script.execute: update_clearloc_btn
                                                       widgets:
                                                         - label: {id: lbl_clearloc_on, text: "On", text_font: roboto_16, pad_top: 4, text_color: 0x808080, align: CENTER}
+
+                                # ---- Label printer configuration subpage (opened from
+                                #      Settings > System > Label printer; overlays content_cfg) ----
+                                - obj:
+                                    id: content_label_printer
+                                    width: 100%
+                                    height: 100%
+                                    bg_color: 0x1A1A1A
+                                    bg_opa: COVER
+                                    border_width: 0
+                                    radius: 0
+                                    pad_all: 0
+                                    scrollbar_mode: "OFF"
+                                    hidden: true
+                                    layout:
+                                      type: flex
+                                      flex_flow: column
+                                      pad_row: 6
+                                    widgets:
+                                      - obj:
+                                          width: 100%
+                                          height: 28
+                                          styles: sty_bar
+                                          scrollbar_mode: "OFF"
+                                          widgets:
+                                            - button:
+                                                width: 40
+                                                height: 28
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                radius: 0
+                                                pad_all: 0
+                                                scrollbar_mode: "OFF"
+                                                on_click:
+                                                  then:
+                                                    - lambda: 'lv_obj_set_hidden(id(content_label_printer), true);'
+                                                widgets:
+                                                  - label: {text: "\U000F0141", text_font: mdi_24, text_color: 0x00C64D, align: CENTER}
+                                            - label:
+                                                width: 100%
+                                                text: "Label printer"
+                                                text_font: roboto_20
+                                                pad_top: 5
+                                                text_color: 0x00C64D
+                                                text_align: CENTER
+                                                align: CENTER
+                                      - obj:
+                                          width: 100%
+                                          height: 1
+                                          bg_color: 0x3D3D3D
+                                          bg_opa: COVER
+                                          border_width: 0
+                                          radius: 0
+                                          scrollbar_mode: "OFF"
+                                      - obj:
+                                          id: content_label_printer_rows
+                                          width: 100%
+                                          flex_grow: 1
+                                          bg_opa: TRANSP
+                                          border_width: 0
+                                          pad_all: 0
+                                          scrollbar_mode: "OFF"
+                                          layout:
+                                            type: grid
+                                            grid_columns: ["FR(1)"]
+                                            grid_rows: ["FR(1)", "FR(1)", "FR(1)", "FR(1)", "FR(1)"]
+                                            grid_cell_x_align: stretch
+                                            grid_cell_y_align: stretch
+                                            pad_row: 6
+                                          widgets:
+                                            # Row: printer (multi-printer picker when >1)
+                                            - obj:
+                                                grid_cell_row_pos: 0
+                                                grid_cell_column_pos: 0
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_left: 14
+                                                pad_right: 10
+                                                pad_top: 0
+                                                pad_bottom: 0
+                                                scrollbar_mode: "OFF"
+                                                layout:
+                                                  type: flex
+                                                  flex_flow: row
+                                                  flex_align_cross: center
+                                                  flex_align_track: center
+                                                  pad_column: 8
+                                                widgets:
+                                                  - label: {width: 110, text: "Printer", text_font: roboto_16, pad_top: 4, text_color: 0xA0A0A0}
+                                                  - button:
+                                                      id: btn_lp_printer
+                                                      flex_grow: 1
+                                                      height: 32
+                                                      styles: sty_card
+                                                      scrollbar_mode: "OFF"
+                                                      layout:
+                                                        type: flex
+                                                        flex_flow: row
+                                                        flex_align_cross: center
+                                                        pad_column: 6
+                                                      pad_left: 8
+                                                      pad_right: 8
+                                                      on_click:
+                                                        then:
+                                                          - lambda: |-
+                                                              #ifdef USE_LABEL_PRINTER
+                                                              if (label_printer::global_label_printer != nullptr &&
+                                                                  label_printer::global_label_printer->printer_count() > 1)
+                                                                lv_obj_set_hidden(id(label_printer_modal), false);
+                                                              #endif
+                                                      widgets:
+                                                        - label: {id: lbl_lp_printer, flex_grow: 1, text: "—", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5, long_mode: DOT}
+                                                        - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x00C64D}
+                                            # Row: IP / hostname
+                                            - obj:
+                                                grid_cell_row_pos: 1
+                                                grid_cell_column_pos: 0
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_left: 14
+                                                pad_right: 10
+                                                pad_top: 0
+                                                pad_bottom: 0
+                                                scrollbar_mode: "OFF"
+                                                layout:
+                                                  type: flex
+                                                  flex_flow: row
+                                                  flex_align_cross: center
+                                                  flex_align_track: center
+                                                  pad_column: 8
+                                                widgets:
+                                                  - label: {width: 110, text: "Address", text_font: roboto_16, pad_top: 4, text_color: 0xA0A0A0}
+                                                  - button:
+                                                      id: btn_lp_host
+                                                      flex_grow: 1
+                                                      height: 32
+                                                      styles: sty_card
+                                                      scrollbar_mode: "OFF"
+                                                      layout:
+                                                        type: flex
+                                                        flex_flow: row
+                                                        flex_align_cross: center
+                                                        pad_column: 6
+                                                      pad_left: 8
+                                                      pad_right: 8
+                                                      on_click:
+                                                        then:
+                                                          - lambda: |-
+                                                              #ifdef USE_LABEL_PRINTER
+                                                              auto *lp = label_printer::global_label_printer;
+                                                              if (lp == nullptr || !lp->host_configurable()) return;
+                                                              id(lp_cfg_host) = lp->label_host();
+                                                              #endif
+                                                              id(text_modal_open).execute(std::string("Label printer IP"), 13);
+                                                      widgets:
+                                                        - label: {id: lbl_lp_host, flex_grow: 1, text: "—", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5, long_mode: DOT}
+                                                        - label: {text: "\U000F0142", text_font: mdi_24, pad_top: 6, text_color: 0x00C64D}
+                                            # Row: media width (38 mm default)
+                                            - obj:
+                                                grid_cell_row_pos: 2
+                                                grid_cell_column_pos: 0
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_left: 14
+                                                pad_right: 10
+                                                pad_top: 0
+                                                pad_bottom: 0
+                                                scrollbar_mode: "OFF"
+                                                layout:
+                                                  type: flex
+                                                  flex_flow: row
+                                                  flex_align_cross: center
+                                                  flex_align_track: center
+                                                  pad_column: 8
+                                                widgets:
+                                                  - label: {width: 110, text: "Band", text_font: roboto_16, pad_top: 4, text_color: 0xA0A0A0}
+                                                  - button:
+                                                      id: btn_lp_media_dec
+                                                      width: 40
+                                                      height: 32
+                                                      styles: sty_card
+                                                      scrollbar_mode: "OFF"
+                                                      on_click:
+                                                        then:
+                                                          - lambda: |-
+                                                              #ifdef USE_LABEL_PRINTER
+                                                              if (label_printer::global_label_printer != nullptr)
+                                                                label_printer::global_label_printer->cycle_media(-1);
+                                                              #endif
+                                                              id(update_label_printer_row).execute();
+                                                      widgets:
+                                                        - label: {text: "-", text_font: roboto_20, pad_top: 5, text_color: 0xF5F5F5, align: CENTER}
+                                                  - label: {id: lbl_lp_media, flex_grow: 1, text: "—", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5, text_align: CENTER}
+                                                  - button:
+                                                      id: btn_lp_media_inc
+                                                      width: 40
+                                                      height: 32
+                                                      styles: sty_card
+                                                      scrollbar_mode: "OFF"
+                                                      on_click:
+                                                        then:
+                                                          - lambda: |-
+                                                              #ifdef USE_LABEL_PRINTER
+                                                              if (label_printer::global_label_printer != nullptr)
+                                                                label_printer::global_label_printer->cycle_media(1);
+                                                              #endif
+                                                              id(update_label_printer_row).execute();
+                                                      widgets:
+                                                        - label: {text: "+", text_font: roboto_20, pad_top: 5, text_color: 0xF5F5F5, align: CENTER}
+                                            # Row: Bambuddy label template (including Roll)
+                                            - obj:
+                                                grid_cell_row_pos: 3
+                                                grid_cell_column_pos: 0
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_left: 14
+                                                pad_right: 10
+                                                pad_top: 0
+                                                pad_bottom: 0
+                                                scrollbar_mode: "OFF"
+                                                layout:
+                                                  type: flex
+                                                  flex_flow: row
+                                                  flex_align_cross: center
+                                                  flex_align_track: center
+                                                  pad_column: 8
+                                                widgets:
+                                                  - label: {width: 110, text: "Template", text_font: roboto_16, pad_top: 4, text_color: 0xA0A0A0}
+                                                  - button:
+                                                      id: btn_lp_template_dec
+                                                      width: 40
+                                                      height: 32
+                                                      styles: sty_card
+                                                      scrollbar_mode: "OFF"
+                                                      on_click:
+                                                        then:
+                                                          - lambda: |-
+                                                              #ifdef USE_LABEL_PRINTER
+                                                              if (label_printer::global_label_printer != nullptr)
+                                                                label_printer::global_label_printer->cycle_template(-1);
+                                                              #endif
+                                                              id(update_label_printer_row).execute();
+                                                      widgets:
+                                                        - label: {text: "-", text_font: roboto_20, pad_top: 5, text_color: 0xF5F5F5, align: CENTER}
+                                                  - label: {id: lbl_lp_template, flex_grow: 1, text: "Roll", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5, text_align: CENTER}
+                                                  - button:
+                                                      id: btn_lp_template_inc
+                                                      width: 40
+                                                      height: 32
+                                                      styles: sty_card
+                                                      scrollbar_mode: "OFF"
+                                                      on_click:
+                                                        then:
+                                                          - lambda: |-
+                                                              #ifdef USE_LABEL_PRINTER
+                                                              if (label_printer::global_label_printer != nullptr)
+                                                                label_printer::global_label_printer->cycle_template(1);
+                                                              #endif
+                                                              id(update_label_printer_row).execute();
+                                                      widgets:
+                                                        - label: {text: "+", text_font: roboto_20, pad_top: 5, text_color: 0xF5F5F5, align: CENTER}
+                                            # Row: roll label length (20-200 mm, 5 mm steps)
+                                            - obj:
+                                                grid_cell_row_pos: 4
+                                                grid_cell_column_pos: 0
+                                                bg_opa: TRANSP
+                                                border_width: 0
+                                                pad_left: 14
+                                                pad_right: 10
+                                                pad_top: 0
+                                                pad_bottom: 0
+                                                scrollbar_mode: "OFF"
+                                                layout:
+                                                  type: flex
+                                                  flex_flow: row
+                                                  flex_align_cross: center
+                                                  flex_align_track: center
+                                                  pad_column: 8
+                                                widgets:
+                                                  - label: {width: 110, text: "Length", text_font: roboto_16, pad_top: 4, text_color: 0xA0A0A0}
+                                                  - button:
+                                                      id: btn_lp_length_dec
+                                                      width: 40
+                                                      height: 32
+                                                      styles: sty_card
+                                                      scrollbar_mode: "OFF"
+                                                      on_click:
+                                                        then:
+                                                          - lambda: |-
+                                                              #ifdef USE_LABEL_PRINTER
+                                                              if (label_printer::global_label_printer != nullptr)
+                                                                label_printer::global_label_printer->adjust_roll_length(-5);
+                                                              #endif
+                                                              id(update_label_printer_row).execute();
+                                                      widgets:
+                                                        - label: {text: "-", text_font: roboto_20, pad_top: 5, text_color: 0xF5F5F5, align: CENTER}
+                                                  - label: {id: lbl_lp_length, flex_grow: 1, text: "30 mm", text_font: roboto_16, pad_top: 4, text_color: 0xF5F5F5, text_align: CENTER}
+                                                  - button:
+                                                      id: btn_lp_length_inc
+                                                      width: 40
+                                                      height: 32
+                                                      styles: sty_card
+                                                      scrollbar_mode: "OFF"
+                                                      on_click:
+                                                        then:
+                                                          - lambda: |-
+                                                              #ifdef USE_LABEL_PRINTER
+                                                              if (label_printer::global_label_printer != nullptr)
+                                                                label_printer::global_label_printer->adjust_roll_length(5);
+                                                              #endif
+                                                              id(update_label_printer_row).execute();
+                                                      widgets:
+                                                        - label: {text: "+", text_font: roboto_20, pad_top: 5, text_color: 0xF5F5F5, align: CENTER}
 
                                 # ---- Sleep settings subpage (nested — opened from within
                                 #      content_system; overlays the full content_cfg area) ----

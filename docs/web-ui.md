@@ -48,21 +48,29 @@ actions, and smart plug toggles.
 
 Active spools with remaining filament and fill bars, tag write / weigh / untag
 / archive actions, the new-spool form, and storage locations with tag linking.
-The search field forwards the matching spools (`id`, `storage_location`,
-`rgba`) to Bambuddy's WLED spool search (180 ms debounce). Bambuddy maps the
-storage location onto the configured WLED shelves and lights the matching
-spools; clearing the search or leaving the page releases the highlight.
+When a label printer is configured, each spool card also shows an **Etikett
+drucken** button (POST `/api/actions/print-label`). The search field forwards
+the matching spools (`id`, `location_id`, `rgba`)
+to Bambuddy's WLED spool search (180 ms debounce) and refreshes the highlight
+every 60 seconds while the search stays open. Only a non-empty search text
+triggers it; Bambuddy lights the WLED ranges configured on those spools'
+storage locations. Clearing the search or leaving the page releases the
+highlight.
 
 ## Lagerorte
 
 WLED spool search configuration stored in Bambuddy (`wled_spool_search_config`):
-enable/disable the search, location format (`{shelf}`, `{row}`, `{col}`),
-LED appearance (brightness, highlight colour, pulse, LED in spool colour) and
-up to 4 WLED shelves per Bambuddy (name, enabled, WLED URL, segment ID,
-rows/cols, pixels per spool, max. 300 LEDs each). **Testen** runs a WLED
-connection test (`name`, `version`, LEDs, max. segments). **Von Bambuddy laden**
-reads the configuration from the backend; **WLED-Konfiguration speichern** saves
-it there. Save errors and test results are shown inline on the page.
+enable/disable the search and LED appearance (brightness, highlight colour,
+LED in spool colour). Below that, each storage location from Bambuddy has
+optional WLED settings: WLED URL, segment ID (0–31), first LED (0–1199) and
+LED count (1–1200; first + count ≤ 1200). Each location can be saved or
+cleared (`wled_config` via `PATCH /api/v1/inventory/locations/{id}`)
+independently; several locations may share a controller/segment as long as
+their LED ranges do not overlap. **Testen** runs a WLED connection test
+(`name`, `version`, LEDs, max. segments). **Von Bambuddy laden** / **Neu laden**
+reads the configuration and locations from the backend;
+**WLED-Konfiguration speichern** saves the global options. Save errors and test
+results are shown inline on the page.
 
 ## Network
 
@@ -81,7 +89,12 @@ WiFi status and credentials, plus hotspot and captive-portal information.
 Device and firmware information, memory usage, active tag-write status and
 reboot. Firmware updates (GitHub release or local upload) also show their
 status and progress on the console display while they run. The page also
-configures the Bambuddy connection (URL and API key) and the timezone.
+configures the Bambuddy connection (URL and API key), the timezone, and the
+label printer (Bambuddy's Roll (label printer tape) with adjustable label
+length 20–200 mm, default 30 mm, the same fixed single-label templates and label fields as
+Bambuddy, plus IP address/hostname — default `0.0.0.0` — and media width where
+the compiled printer supports them; stored on the device and overriding the
+YAML defaults).
 
 ## Embedding & API
 
@@ -91,10 +104,15 @@ assets by `scripts/embed_web_spoolbuddy.py` into
 `AsyncWebHandler` on ESPHome's shared web server and executes all API requests
 on the ESPHome main loop, so it never touches `bambuddy_api` state from the HTTP
 task. The JSON API lives under `/api/*` (for example `/api/status`,
-`/api/inventory`, `/api/actions/tare`, `/api/actions/tag-write`); WLED state is
-in `/api/status` (`wled_config`, `wled_test`) with actions
+`/api/inventory`, `/api/actions/tare`, `/api/actions/tag-write`). WLED state is
+in `/api/status` (`wled_config`, `wled_test`, `storage_locations[].wled_config`,
+`location_wled_saving`, `location_wled_error`) with actions
 `/api/actions/wled-search`, `/api/actions/wled-config`,
-`/api/actions/wled-config-load` and `/api/actions/wled-test-connection`.
+`/api/actions/wled-config-load`, `/api/actions/wled-test-connection`,
+`/api/actions/locations-load` and `/api/actions/location-wled`. Label printer
+state/settings are in `/api/status` (`label_printer`, including `busy`) with
+`POST /api/actions/label-printer-config` and `POST /api/actions/print-label`
+(`{"spool_id": N}`).
 
 The web UI is included by the real device entry points via
 `espoolbuddy/web_ui.yaml`; the host simulator configs do not include it. See

@@ -6,6 +6,34 @@ import { formatBytes, formatUptime } from '../lib/format';
 import { useSpoolBuddy } from '../lib/store';
 import { TIMEZONE_OPTIONS } from '../lib/timezones';
 
+const LABEL_TEMPLATE_OPTIONS = [
+  { value: 'roll', label: 'Roll (Labelprinter-Band)' },
+  { value: 'ams_holder_74x33', label: 'AMS-Halter klein (74 × 33 mm)' },
+  { value: 'ams_holder_75x55', label: 'AMS-Halter groß (75 × 55 mm)' },
+  { value: 'box_40x30', label: 'Box-Etikett (40 × 30 mm)' },
+  { value: 'box_62x29', label: 'Box-Etikett (62 × 29 mm)' },
+  { value: 'dymo_11352', label: 'DYMO 11352 Adressetikett (54 × 25 mm)' },
+  { value: 'dymo_99012', label: 'DYMO 99012/99013 Adressetikett (89 × 36 mm)' },
+];
+
+const ROLL_LENGTH_MIN = 20;
+const ROLL_LENGTH_MAX = 200;
+
+const LABEL_FIELD_OPTIONS = [
+  { id: 'brand', label: 'Marke' },
+  { id: 'material', label: 'Material & Subtyp' },
+  { id: 'hex', label: 'Farbcode' },
+  { id: 'name', label: 'Farb-/Filamentname' },
+  { id: 'location', label: 'Lagerort' },
+  { id: 'material_number', label: 'Materialnummer' },
+  { id: 'temps', label: 'Düsentemperatur' },
+  { id: 'weight', label: 'Nettogewicht' },
+  { id: 'note', label: 'Notiz' },
+  { id: 'added', label: 'Hinzugefügt' },
+  { id: 'qr', label: 'QR-Code' },
+  { id: 'spool_id', label: 'Spulen-ID' },
+];
+
 export function SystemPage() {
   const k = useSpoolBuddy();
   const s = k.status;
@@ -22,6 +50,12 @@ export function SystemPage() {
   const [backendSaving, setBackendSaving] = useState(false);
   const [timezone, setTimezone] = useState('Europe/Berlin');
   const [tzSaving, setTzSaving] = useState(false);
+  const [lpHost, setLpHost] = useState('0.0.0.0');
+  const [lpMedia, setLpMedia] = useState(38);
+  const [lpTemplate, setLpTemplate] = useState('roll');
+  const [lpRollLength, setLpRollLength] = useState('30');
+  const [lpFields, setLpFields] = useState<string[]>([]);
+  const [lpSaving, setLpSaving] = useState(false);
 
   useEffect(() => {
     if (s?.backend_url) setBackendUrl(s.backend_url);
@@ -30,6 +64,16 @@ export function SystemPage() {
   useEffect(() => {
     if (s?.timezone) setTimezone(s.timezone);
   }, [s?.timezone]);
+
+  useEffect(() => {
+    const lp = s?.label_printer;
+    if (!lp?.present) return;
+    setLpHost(lp.host || '0.0.0.0');
+    setLpMedia(lp.media || 38);
+    setLpTemplate(lp.template || 'roll');
+    setLpRollLength(String(lp.roll_length_mm || 30));
+    setLpFields((lp.fields || '').split(',').map((f) => f.trim()).filter(Boolean));
+  }, [s?.label_printer?.host, s?.label_printer?.media, s?.label_printer?.template, s?.label_printer?.roll_length_mm, s?.label_printer?.fields, s?.label_printer?.present]);
 
   if (!s) return <PageLoading />;
   const m = s.meta;
@@ -63,6 +107,40 @@ export function SystemPage() {
     const ok = await k.act('/api/actions/timezone', { timezone }, 'Zeitzone gespeichert');
     setTzSaving(false);
     if (ok) setTimezone(timezone);
+  };
+
+  const saveLabelPrinter = async () => {
+    const lp = s?.label_printer;
+    if (!lp?.present) return;
+    const payload: Record<string, string | number> = { template: lpTemplate };
+    if (lp.host_configurable) {
+      const host = lpHost.trim();
+      if (!host || host.length > 127 || !/^[a-zA-Z0-9._-]+$/.test(host)) {
+        k.toast('Bitte eine gültige IP-Adresse oder einen Hostname angeben.', 'error');
+        return;
+      }
+      payload.host = host;
+    }
+    if (lp.media_configurable) {
+      payload.media = lpMedia;
+    }
+    if (lpTemplate === 'roll') {
+      const length = Number(lpRollLength);
+      if (!Number.isInteger(length) || length < ROLL_LENGTH_MIN || length > ROLL_LENGTH_MAX) {
+        k.toast(`Etikettenlänge muss zwischen ${ROLL_LENGTH_MIN} und ${ROLL_LENGTH_MAX} mm liegen.`, 'error');
+        return;
+      }
+      payload.roll_length = length;
+    }
+    payload.fields = LABEL_FIELD_OPTIONS.map((f) => f.id)
+      .filter((id) => lpFields.includes(id))
+      .join(',');
+    setLpSaving(true);
+    const ok = await k.act('/api/actions/label-printer-config', payload, 'Labelprinter-Einstellungen gespeichert');
+    setLpSaving(false);
+    if (ok) {
+      setLpHost(String(payload.host ?? lpHost).trim());
+    }
   };
 
   const checkGh = async () => {
@@ -215,6 +293,120 @@ export function SystemPage() {
           <p className="field-hint">{s.status_message}</p>
         )}
       </Card>
+
+      {s.label_printer?.present && (
+        <Card
+          eyebrow="LABELPRINTER"
+          title="Etikettendrucker"
+          subtitle="Netzwerkadresse, Bandbreite und Bambuddy-Vorlage des konfigurierten Etikettendruckers. Die Werte werden auf dem SpoolBuddy gespeichert und überschreiben die Werte aus der Firmware-Konfiguration."
+          action={<Badge tone="accent" dot>{s.label_printer.name || 'Labelprinter'}</Badge>}
+        >
+          <div className="sd-form-grid">
+            {s.label_printer.host_configurable && (
+              <TextField
+                label="IP-Adresse / Hostname"
+                value={lpHost}
+                onChange={(e) => setLpHost(e.target.value)}
+                placeholder="0.0.0.0"
+                hint="Adresse des Netzwerkdruckers (z. B. Brother QL oder LabelBuddy). Standard ist 0.0.0.0 bis eine Adresse gesetzt ist. Der Port bleibt aus der Firmware-Konfiguration."
+                autoComplete="off"
+                spellCheck={false}
+              />
+            )}
+            {s.label_printer.media_configurable && (
+              <div className="field">
+                <label className="field-label" htmlFor="sb-lp-media">
+                  Bandbreite (mm)
+                </label>
+                <select
+                  id="sb-lp-media"
+                  className="input"
+                  value={lpMedia}
+                  onChange={(e) => setLpMedia(Number(e.target.value))}
+                >
+                  {[12, 29, 38, 50, 54, 62].map((mm) => (
+                    <option key={mm} value={mm}>{mm} mm</option>
+                  ))}
+                </select>
+                <p className="field-hint">Muss zum eingelegten Endlosband passen, sonst meldet der Drucker einen Fehler.</p>
+              </div>
+            )}
+            <div className="field">
+              <label className="field-label" htmlFor="sb-lp-template">
+                Vorlage
+              </label>
+              <select
+                id="sb-lp-template"
+                className="input"
+                value={lpTemplate}
+                onChange={(e) => setLpTemplate(e.target.value)}
+              >
+                {LABEL_TEMPLATE_OPTIONS.map((t) => (
+                  <option key={t.value} value={t.value}>{t.label}</option>
+                ))}
+              </select>
+              <p className="field-hint">
+                Dieselben Einzeletiketten-Vorlagen wie in Bambuddy, inklusive Roll (Labelprinter-Band) mit dem
+                eingelegten Band als Breite (A4-/Letter-Bögen sind für den Etikettendrucker nicht geeignet). Eine zu
+                breite Vorlage wird beim Druck als „Label didn't fit“ abgelehnt.
+              </p>
+            </div>
+            {lpTemplate === 'roll' && (
+              <TextField
+                label="Etikettenlänge (mm)"
+                type="number"
+                min={ROLL_LENGTH_MIN}
+                max={ROLL_LENGTH_MAX}
+                step={1}
+                value={lpRollLength}
+                onChange={(e) => setLpRollLength(e.target.value)}
+                hint={`Länge entlang des Bands, ${ROLL_LENGTH_MIN}–${ROLL_LENGTH_MAX} mm (Standard 30 mm).`}
+                autoComplete="off"
+              />
+            )}
+            <div className="field" style={{ gridColumn: '1 / -1' }}>
+              <span className="field-label">Etikettfelder</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 16px', paddingTop: 4 }}>
+                {LABEL_FIELD_OPTIONS.map((f) => (
+                  <label key={f.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 14 }}>
+                    <input
+                      type="checkbox"
+                      checked={lpFields.includes(f.id)}
+                      onChange={(e) => {
+                        setLpFields((prev) => {
+                          const next = e.target.checked
+                            ? [...prev, f.id]
+                            : prev.filter((x) => x !== f.id);
+                          return LABEL_FIELD_OPTIONS.map((o) => o.id).filter((id) => next.includes(id));
+                        });
+                      }}
+                    />
+                    <span>{f.label}</span>
+                  </label>
+                ))}
+              </div>
+              <p className="field-hint">
+                Dieselben Felder wie in Bambuddy. Keine Auswahl nutzt Bambuddys Standardfelder (Marke, Material, Farbcode,
+                Name, Lagerort, QR-Code, Spulen-ID). Die Reihenfolge auf dem Etikett bestimmt die Vorlage.
+              </p>
+            </div>
+          </div>
+          <div className="sd-printer-actions">
+            <Button
+              icon={<Save size={16} />}
+              loading={lpSaving}
+              disabled={lpSaving}
+              onClick={() => void saveLabelPrinter()}
+            >
+              Labelprinter speichern
+            </Button>
+          </div>
+          <p className="field-hint">
+            Vorlage und Bandbreite müssen zusammenpassen: <code>box_62x29</code> braucht ein 62-mm-Band (oder breiter),
+            <code>box_40x30</code> passt auf 50, 54 und 62 mm. Änderungen gelten ab dem nächsten Druck.
+          </p>
+        </Card>
+      )}
 
       <Card
         eyebrow="ZEIT"

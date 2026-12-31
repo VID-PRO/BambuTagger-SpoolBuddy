@@ -438,17 +438,34 @@ struct InventorySpool {
   bool operator!=(const InventorySpool &o) const { return !(*this == o); }
 };
 
+/** Optional WLED strip settings of a storage location (locations.wled_config). */
+struct LocationWledConfig {
+  bool present{false};
+  std::string url;
+  int segment{0};      // WLED segment ID, 0..31
+  int first_led{0};    // 0-based LED index inside the segment
+  int led_count{0};    // number of consecutive LEDs
+  bool operator==(const LocationWledConfig &o) const {
+    return present == o.present && url == o.url && segment == o.segment &&
+           first_led == o.first_led && led_count == o.led_count;
+  }
+  bool operator!=(const LocationWledConfig &o) const { return !(*this == o); }
+};
+
 /** A Bambuddy storage location (shelf/bin), optionally linked to an NFC tag */
 struct StorageLocation {
   int id{0};
-  std::string name;
+  std::string name;        // leaf name, e.g. "Row 1 Col 1"
+  std::string path;        // full nested path, e.g. "Billy-01 / Row 1 Col 1"
   std::string identifier;  // linked tag UID, "" if unlinked
   int spool_count{0};
+  LocationWledConfig wled_config;
   // Same purpose as SpoolSummary's — lets api_get_locations() skip
   // storage_locations_generation (and the row rebuild it triggers) when a
   // re-fetch is unchanged from what's cached.
   bool operator==(const StorageLocation &o) const {
-    return id == o.id && name == o.name && identifier == o.identifier && spool_count == o.spool_count;
+    return id == o.id && name == o.name && path == o.path && identifier == o.identifier &&
+           spool_count == o.spool_count && wled_config == o.wled_config;
   }
   bool operator!=(const StorageLocation &o) const { return !(*this == o); }
 };
@@ -500,28 +517,15 @@ struct SpoolLookup {
   std::string color_hex;  // RRGGBB
 };
 
-// WLED spool search configuration, mirroring Bambuddy's
+// WLED spool search configuration, mirroring Bambuddy's location-based
 // /api/v1/inventory/wled-search/config payload. The authoritative copy lives
-// in Bambuddy's settings (key `wled_spool_search_config`); SpoolBuddy only
-// reads, edits and saves it through the Bambuddy API.
-struct WledShelfConfig {
-  std::string name;
-  bool enabled = true;
-  std::string url;            // empty -> null in the JSON payload
-  int segment_id = 0;
-  int rows = 4;
-  int cols = 5;
-  int pixels_per_spool = 2;
-};
-
+// in Bambuddy's settings (key `wled_spool_search_config`); the per-location
+// WLED ranges live on Bambuddy's storage locations (`wled_config`).
 struct WledSpoolSearchConfig {
   bool enabled = false;
-  std::string location_format = "{shelf} Row {row} Col {col}";
   int brightness = 100;
   std::string color = "#00E676";
-  bool pulse = true;
   bool spool_color = false;
-  std::vector<WledShelfConfig> shelves;  // 0..4 entries
 };
 
 // State of the WLED spool search config as last fetched from / saved to
@@ -550,11 +554,11 @@ struct WledTestResult {
 };
 
 // One spool in the highlight payload sent to Bambuddy. Includes the storage
-// location and colour so the highlight also works for Spoolman spool IDs
+// location ID and colour so the highlight also works for Spoolman spool IDs
 // (which do not exist in Bambuddy's internal spools table).
 struct WledSpoolRef {
   int id = 0;
-  std::string storage_location;
+  int location_id{0};
   std::string rgba;
 };
 
@@ -735,6 +739,10 @@ struct DisplayState {
   std::vector<StorageLocation> storage_locations;
   bool storage_locations_loading{false};
   uint32_t storage_locations_generation{0};
+  // Per-location WLED config update (web UI action).
+  bool location_wled_saving{false};
+  std::string location_wled_error;
+  uint32_t location_wled_generation{0};
   // Set by the Storage Locations screen's "Scan to Link" button; the next
   // NFC scan links that tag's UID to this location instead of resolving it
   // as a spool tag. 0 = not in link mode.
@@ -956,6 +964,9 @@ class BambuddyAPIComponent : public Component
   void cancel_link_location_tag();
   // Clear a location's linked tag (PATCH identifier:"").
   void unlink_location_tag(int location_id);
+  // Update or clear a location's optional WLED range (PATCH /inventory/locations/{id}
+  // with {"wled_config": {...}|null}; json_body is the full PATCH body).
+  void update_location_wled(int location_id, const std::string &json_body);
 
   // ---- Smart plugs ----
   // Fetch the plug list, filter it down to `plugs` (every plug assigned to
@@ -1043,7 +1054,8 @@ class BambuddyAPIComponent : public Component
   // replaces the one in hand.
   enum LabelFetch : uint8_t { LABEL_NONE, LABEL_PENDING, LABEL_READY, LABEL_FAILED };
   // fields: Bambuddy label field names, comma-separated; empty = Bambuddy's default set.
-  void request_label_png(int spool_id, const std::string &tmpl, const std::string &fields, int dpi);
+  void request_label_png(int spool_id, const std::string &tmpl, const std::string &fields, int dpi,
+                         int roll_length_mm = 0, const std::string &roll_tape = "");
   LabelFetch poll_label_png(std::string &png);
   // Gives up on the fetch (the caller timed out); a late answer is dropped.
   void cancel_label_png();
@@ -1434,6 +1446,7 @@ class BambuddyAPIComponent : public Component
       ARCHIVE_SPOOL,           // POST /inventory/spools/{id}/archive; spoolman: POST /spoolman/inventory/spools/{id}/archive
       CLEAR_PLATE,             // POST /api/v1/printers/{id}/clear-plate
       FETCH_LOCATIONS,         // GET /inventory/locations → fill storage_locations
+      UPDATE_LOCATION_WLED,    // PATCH /inventory/locations/{id} (s1 = JSON body) → refresh locations
       REQUEST_TAG_WRITE,       // POST /spoolbuddy/nfc/write-tag {device_id, spool_id}
       LOOKUP_SPOOL,            // GET /inventory/spools/{id} → spool_lookup (spoolman: /spoolman/inventory/spools/{id})
       LINK_LOCATION_TAG,       // PATCH /inventory/locations/{id} {"identifier": uid}
@@ -1732,7 +1745,8 @@ class BambuddyAPIComponent : public Component
                     const std::string &erase_uid);
   void api_update_spool_weight(int spool_id, float remaining_g);
   void api_archive_spool(int spool_id);
-  void api_fetch_label_png(int spool_id, const std::string &tmpl, const std::string &fields, int dpi);
+  void api_fetch_label_png(int spool_id, const std::string &tmpl, const std::string &fields, int dpi,
+                           int roll_length_mm = 0, const std::string &roll_tape = "");
   // Guarded by state_mutex_; see request_label_png().
   std::string label_png_;
   LabelFetch label_png_state_{LABEL_NONE};
@@ -1777,6 +1791,8 @@ class BambuddyAPIComponent : public Component
   // Storage locations.
   // Fetch GET /api/v1/inventory/locations, fill display_state_.storage_locations.
   void api_get_locations();
+  // PATCH /api/v1/inventory/locations/{id} {"wled_config": ...}.
+  void api_update_location_wled(int location_id, const std::string &json_body);
   // PATCH /api/v1/inventory/locations/{id} {"identifier": uid or ""}.
   void api_link_location_tag(int location_id, const std::string &uid);
   // Guards against linking a tag that's already assigned to a spool. Only
@@ -1874,6 +1890,7 @@ class BambuddyAPIComponent : public Component
   SemaphoreHandle_t wled_wake_{nullptr};
   std::string wled_payload_;
   bool wled_pending_{false};
+  bool wled_active_{false};  // last payload has spools (refresh while active)
   static void wled_worker_trampoline_(void *arg);
   void wled_worker_loop_();
   void post_wled_highlight_(const std::string &payload);

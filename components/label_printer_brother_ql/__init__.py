@@ -45,7 +45,7 @@ CONFIG_SCHEMA = cv.Schema(
         cv.GenerateID(): cv.declare_id(BrotherQLDriver),
         # For the log only: every 720-dot QL speaks the same protocol.
         cv.Optional(CONF_MODEL, default="Brother QL"): cv.string_strict,
-        cv.Optional(CONF_MEDIA, default="62"): media,
+        cv.Optional(CONF_MEDIA, default="38"): media,
         cv.Optional(CONF_CUT, default=True): cv.boolean,
     }
 )

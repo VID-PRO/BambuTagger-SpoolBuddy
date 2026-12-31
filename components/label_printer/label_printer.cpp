@@ -4,7 +4,9 @@
 #include "esphome/core/log.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
+#include <cstring>
 
 namespace esphome::label_printer {
 
@@ -21,8 +23,214 @@ static const uint32_t SEND_TIMEOUT_BASE_MS = 10000;
 static const uint32_t RESULT_SHOWN_MS = 6000;
 static const size_t DECODE_SLICE = 1024;  // PNG bytes fed per loop
 
+static std::string trim_copy(const std::string &s) {
+  size_t a = 0, b = s.size();
+  while (a < b && std::isspace(static_cast<unsigned char>(s[a]))) a++;
+  while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) b--;
+  return s.substr(a, b - a);
+}
+
+static const char *const kLabelTemplates[] = {
+    "roll", "box_40x30", "box_62x29", "ams_holder_74x33",
+    "ams_holder_75x55", "dymo_11352", "dymo_99012"};
+
+static bool valid_label_template(const std::string &t) {
+  for (const char *name : kLabelTemplates) {
+    if (t == name) return true;
+  }
+  return false;
+}
+
+static bool normalize_label_fields(const std::string &input, std::string &out) {
+  static const char *const kAllowed[] = {
+      "brand", "material", "hex", "name", "location", "material_number",
+      "temps", "weight", "note", "added", "qr", "spool_id"};
+  out.clear();
+  std::vector<std::string> seen;
+  size_t start = 0;
+  while (start <= input.size()) {
+    size_t comma = input.find(',', start);
+    if (comma == std::string::npos) comma = input.size();
+    std::string item = trim_copy(input.substr(start, comma - start));
+    if (!item.empty()) {
+      bool ok = false;
+      for (const char *allowed : kAllowed) {
+        if (item == allowed) {
+          ok = true;
+          break;
+        }
+      }
+      if (!ok) return false;
+      for (const auto &prev : seen) {
+        if (prev == item) return false;
+      }
+      seen.push_back(item);
+      if (!out.empty()) out += ',';
+      out += item;
+    } else if (comma < input.size() || !input.empty()) {
+      return false;
+    }
+    if (comma == input.size()) break;
+    start = comma + 1;
+  }
+  return true;
+}
+
+static bool valid_host_name(const std::string &h) {
+  if (h.empty() || h.size() > 127) return false;
+  for (unsigned char c : h) {
+    if (!(std::isalnum(c) || c == '.' || c == '-' || c == '_')) return false;
+  }
+  return true;
+}
+
 void LabelPrinter::add_printer(const std::string &name, LabelDriver *driver, LabelTransport *transport) {
   this->printers_.push_back({driver, transport, name});
+}
+
+void LabelPrinter::load_runtime_settings_() {
+  RuntimeSettings saved{};
+  if (!this->runtime_pref_.load(&saved) || saved.magic != RUNTIME_SETTINGS_MAGIC) return;
+  saved.host[sizeof(saved.host) - 1] = '\0';
+  saved.label_template[sizeof(saved.label_template) - 1] = '\0';
+  saved.label_fields[sizeof(saved.label_fields) - 1] = '\0';
+  std::string host = trim_copy(saved.host);
+  if (!host.empty() && this->host_configurable() && valid_host_name(host)) {
+    this->transport_->set_host_config(host);
+  }
+  if (saved.media_mm != 0 && this->media_configurable()) {
+    this->driver_->set_media_mm(saved.media_mm);
+  }
+  std::string tmpl = saved.label_template;
+  if (valid_label_template(tmpl)) this->template_ = tmpl;
+  if (saved.roll_length_mm >= 20 && saved.roll_length_mm <= 200) {
+    this->roll_length_mm_ = saved.roll_length_mm;
+  }
+  std::string fields;
+  if (normalize_label_fields(trim_copy(saved.label_fields), fields)) this->fields_ = fields;
+}
+
+void LabelPrinter::save_runtime_settings_() {
+  RuntimeSettings rs{};
+  rs.magic = RUNTIME_SETTINGS_MAGIC;
+  std::string host = this->label_host();
+  std::string tmpl = this->template_;
+  strncpy(rs.host, host.c_str(), sizeof(rs.host) - 1);
+  strncpy(rs.label_template, tmpl.c_str(), sizeof(rs.label_template) - 1);
+  strncpy(rs.label_fields, this->fields_.c_str(), sizeof(rs.label_fields) - 1);
+  rs.roll_length_mm = (uint16_t) this->roll_length_mm_;
+  rs.media_mm = this->media_configurable() ? this->driver_->media_mm() : 0;
+  this->runtime_pref_.save(&rs);
+  global_preferences->sync();
+}
+
+bool LabelPrinter::apply_runtime_settings(bool set_host, const std::string &host,
+                                          bool set_media, int media_mm,
+                                          bool set_template, const std::string &tmpl,
+                                          bool set_fields, const std::string &fields,
+                                          bool set_roll_length, int roll_length_mm,
+                                          std::string &error) {
+  if (this->busy()) {
+    error = "Der Labelprinter druckt gerade.";
+    return false;
+  }
+  std::string clean_host;
+  if (set_host) {
+    if (!this->host_configurable()) {
+      error = "Dieser Labelprinter hat keine konfigurierbare Netzwerkadresse.";
+      return false;
+    }
+    clean_host = trim_copy(host);
+    if (!valid_host_name(clean_host)) {
+      error = "Ungueltige IP-Adresse oder Hostname.";
+      return false;
+    }
+  }
+  if (set_media) {
+    if (!this->media_configurable()) {
+      error = "Dieser Labelprinter hat keine konfigurierbare Bandbreite.";
+      return false;
+    }
+    if (media_mm < 0 || media_mm > 255) {
+      error = "Nicht unterstuetzte Bandbreite.";
+      return false;
+    }
+  }
+  if (set_template && !valid_label_template(tmpl)) {
+    error = "Unterstuetzte Vorlagen: roll, ams_holder_74x33, ams_holder_75x55, "
+            "box_40x30, box_62x29, dymo_11352, dymo_99012.";
+    return false;
+  }
+  std::string clean_fields;
+  if (set_fields && !normalize_label_fields(fields, clean_fields)) {
+    error = "Ungueltige Etikettfelder.";
+    return false;
+  }
+  if (set_roll_length && (roll_length_mm < 20 || roll_length_mm > 200)) {
+    error = "Etikettenlaenge muss zwischen 20 und 200 mm liegen.";
+    return false;
+  }
+  if (set_host && !this->transport_->set_host_config(clean_host)) {
+    error = "Netzwerkadresse konnte nicht gesetzt werden.";
+    return false;
+  }
+  if (set_media && !this->driver_->set_media_mm((uint8_t) media_mm)) {
+    error = "Nicht unterstuetzte Bandbreite (12, 29, 38, 50, 54, 62 mm).";
+    return false;
+  }
+  if (set_template) this->template_ = tmpl;
+  if (set_fields) this->fields_ = clean_fields;
+  if (set_roll_length) this->roll_length_mm_ = roll_length_mm;
+  if (set_host || set_media || set_template || set_fields || set_roll_length) {
+    this->save_runtime_settings_();
+  }
+  error.clear();
+  return true;
+}
+
+bool LabelPrinter::set_runtime_host(const std::string &host, std::string &error) {
+  return this->apply_runtime_settings(true, host, false, 0, false, "", false, "", false, 0, error);
+}
+
+bool LabelPrinter::cycle_media(int delta) {
+  if (!this->media_configurable()) return false;
+  static const uint8_t kMedia[] = {12, 29, 38, 50, 54, 62};
+  const int n = (int) (sizeof(kMedia) / sizeof(kMedia[0]));
+  int cur = 0;
+  for (int i = 0; i < n; i++) {
+    if (kMedia[i] == this->driver_->media_mm()) {
+      cur = i;
+      break;
+    }
+  }
+  int next = (cur + delta) % n;
+  if (next < 0) next += n;
+  std::string error;
+  return this->apply_runtime_settings(false, "", true, kMedia[next], false, "", false, "", false, 0, error);
+}
+
+bool LabelPrinter::cycle_template(int delta) {
+  const int n = (int) (sizeof(kLabelTemplates) / sizeof(kLabelTemplates[0]));
+  int cur = 0;
+  for (int i = 0; i < n; i++) {
+    if (this->template_ == kLabelTemplates[i]) {
+      cur = i;
+      break;
+    }
+  }
+  int next = (cur + delta) % n;
+  if (next < 0) next += n;
+  std::string error;
+  return this->apply_runtime_settings(false, "", false, 0, true, kLabelTemplates[next], false, "", false, 0, error);
+}
+
+bool LabelPrinter::adjust_roll_length(int delta_mm) {
+  int next = this->roll_length_mm_ + delta_mm;
+  if (next < 20) next = 20;
+  if (next > 200) next = 200;
+  if (next == this->roll_length_mm_) return true;
+  std::string error;
+  return this->apply_runtime_settings(false, "", false, 0, false, "", false, "", true, next, error);
 }
 
 const char *LabelPrinter::printer_name(int index) const {
@@ -76,6 +284,9 @@ void LabelPrinter::setup() {
   uint8_t saved = 0;
   if (this->pref_.load(&saved) && saved < this->printers_.size()) this->selected_ = saved;
   this->apply_selected_();
+  this->runtime_pref_ =
+      global_preferences->make_preference<RuntimeSettings>(fnv1_hash("label_printer_runtime"));
+  this->load_runtime_settings_();
 }
 
 void LabelPrinter::dump_config() {
@@ -113,7 +324,20 @@ bool LabelPrinter::print_spool(int spool_id) {
   this->result_ = Result::NONE;
   this->png_.clear();
   this->raster_.clear();
-  this->api_->request_label_png(spool_id, this->template_, this->fields_, this->driver_->info().dpi);
+  int roll_length = 0;
+  std::string roll_tape;
+  if (this->template_ == "roll") {
+    roll_length = this->roll_length_mm_;
+    if (this->driver_->media_mm() > 0) {
+      roll_tape = std::to_string(this->driver_->media_mm());
+    } else if (this->driver_->info().head_dots <= 320) {
+      roll_tape = "38";
+    } else {
+      roll_tape = "62";
+    }
+  }
+  this->api_->request_label_png(spool_id, this->template_, this->fields_, this->driver_->info().dpi,
+                                roll_length, roll_tape);
   this->transport_->open();
   this->state_ = State::FETCH;
   this->state_ms_ = millis();

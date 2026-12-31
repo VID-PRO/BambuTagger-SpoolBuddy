@@ -410,16 +410,13 @@ static std::string arr(const std::vector<std::string> &items) {
   return o;
 }
 
-static std::string wled_shelf_json(const bambuddy_api::WledShelfConfig &sh) {
+static std::string location_wled_json(const bambuddy_api::LocationWledConfig &wc) {
+  if (!wc.present) return "null";
   Obj o;
-  o.str("name", sh.name);
-  o.boolean("enabled", sh.enabled);
-  if (sh.url.empty()) o.null("url");
-  else o.str("url", sh.url);
-  o.num("segment_id", sh.segment_id);
-  o.num("rows", sh.rows);
-  o.num("cols", sh.cols);
-  o.num("pixels_per_spool", sh.pixels_per_spool);
+  o.str("url", wc.url);
+  o.num("segment", wc.segment);
+  o.num("first_led", wc.first_led);
+  o.num("led_count", wc.led_count);
   return o.done();
 }
 
@@ -432,15 +429,9 @@ static std::string wled_config_json(const bambuddy_api::WledConfigState &st) {
   o.num("generation", st.generation);
   Obj c;
   c.boolean("enabled", st.config.enabled);
-  c.str("location_format", st.config.location_format);
   c.num("brightness", st.config.brightness);
   c.str("color", st.config.color);
-  c.boolean("pulse", st.config.pulse);
   c.boolean("spool_color", st.config.spool_color);
-  std::vector<std::string> shelves;
-  shelves.reserve(st.config.shelves.size());
-  for (const auto &sh : st.config.shelves) shelves.push_back(wled_shelf_json(sh));
-  c.raw("shelves", arr(shelves));
   o.raw("config", c.done());
   return o.done();
 }
@@ -1694,8 +1685,10 @@ void SpoolBuddyWeb::build_status_json_(std::string &out) {
     Obj lo;
     lo.num("id", l.id);
     lo.str("name", l.name);
+    lo.str("path", l.path);
     lo.str("identifier", l.identifier);
     lo.num("spool_count", l.spool_count);
+    lo.raw("wled_config", location_wled_json(l.wled_config));
     locations.push_back(lo.done());
   }
 
@@ -1806,6 +1799,29 @@ void SpoolBuddyWeb::build_status_json_(std::string &out) {
   root.boolean("backend_api_key_set", !this->api_->get_api_key().empty());
   root.raw("wled_config", wled_config_json(s.wled_config));
   root.raw("wled_test", wled_test_json(s.wled_test));
+  {
+    Obj lp;
+#ifdef USE_LABEL_PRINTER
+    auto *p = label_printer::global_label_printer;
+    if (p != nullptr) {
+      lp.boolean("present", true);
+      lp.str("name", p->selected_printer_name());
+      lp.boolean("host_configurable", p->host_configurable());
+      lp.str("host", p->label_host());
+      lp.boolean("media_configurable", p->media_configurable());
+      lp.num("media", p->label_media_mm());
+      lp.str("template", p->label_template());
+      lp.num("roll_length_mm", p->label_roll_length_mm());
+      lp.str("fields", p->label_fields());
+      lp.boolean("busy", p->busy());
+    } else {
+      lp.boolean("present", false);
+    }
+#else
+    lp.boolean("present", false);
+#endif
+    root.raw("label_printer", lp.done());
+  }
   root.str("timezone", this->timezone_name_);
   root.raw("printer", printer.done());
   root.raw("ams_units", arr(units));
@@ -1813,6 +1829,9 @@ void SpoolBuddyWeb::build_status_json_(std::string &out) {
   root.boolean("storage_locations_loading", s.storage_locations_loading);
   root.num("location_link_pending_id", s.location_link_pending_id);
   root.str("location_link_conflict_msg", s.location_link_conflict_msg);
+  root.boolean("location_wled_saving", s.location_wled_saving);
+  root.str("location_wled_error", s.location_wled_error);
+  root.num("location_wled_generation", s.location_wled_generation);
   root.raw("plugs", arr(plugs));
   root.num("power_plug_id", s.power_plug_id);
   root.num("inventory_count", static_cast<long long>(s.inventory_spools.size()));
@@ -2128,8 +2147,8 @@ bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &b
       }
       bambuddy_api::WledSpoolRef ref;
       ref.id = o["id"].as<int>();
-      if (o["storage_location"].is<const char *>()) {
-        ref.storage_location = o["storage_location"].as<const char *>();
+      if (o["location_id"].is<int>()) {
+        ref.location_id = o["location_id"].as<int>();
       }
       if (o["rgba"].is<const char *>()) {
         ref.rgba = o["rgba"].as<const char *>();
@@ -2137,6 +2156,77 @@ bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &b
       refs.push_back(std::move(ref));
     }
     this->api_->forward_search_to_wled(refs);
+    return true;
+  }
+  if (path == "/api/actions/locations-load") {
+    this->api_->request_storage_locations();
+    return true;
+  }
+  if (path == "/api/actions/location-wled") {
+    JsonDocument doc;
+    DeserializationError jerr = deserializeJson(doc, body.c_str());
+    if (jerr || !doc.is<JsonObject>()) {
+      error = "Ungueltiger Konfigurations-JSON.";
+      return false;
+    }
+    JsonObject root = doc.as<JsonObject>();
+    double location_id = 0;
+    if (!root["location_id"].is<int>() || root["location_id"].as<int>() <= 0) {
+      error = "location_id fehlt.";
+      return false;
+    }
+    location_id = root["location_id"].as<int>();
+    if (!root.containsKey("wled_config")) {
+      error = "wled_config fehlt.";
+      return false;
+    }
+    JsonDocument req;
+    JsonObject req_root = req.to<JsonObject>();
+    if (root["wled_config"].isNull()) {
+      req_root["wled_config"] = nullptr;
+    } else if (root["wled_config"].is<JsonObject>()) {
+      JsonObject wc = root["wled_config"].as<JsonObject>();
+      std::string url;
+      if (!wc["url"].is<const char *>()) {
+        error = "Bitte eine WLED-URL angeben.";
+        return false;
+      }
+      url = wc["url"].as<const char *>();
+      if (url.empty() || url.size() > 500 ||
+          !(url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0)) {
+        error = "WLED-URL muss mit http:// oder https:// beginnen (max. 500 Zeichen).";
+        return false;
+      }
+      if (!wc["segment"].is<int>() || !wc["first_led"].is<int>() || !wc["led_count"].is<int>()) {
+        error = "Segment, erster LED und LED-Anzahl muessen Zahlen sein.";
+        return false;
+      }
+      int segment = wc["segment"].as<int>();
+      int first_led = wc["first_led"].as<int>();
+      int led_count = wc["led_count"].as<int>();
+      if (segment < 0 || segment > 31) {
+        error = "Segment muss zwischen 0 und 31 liegen.";
+        return false;
+      }
+      if (first_led < 0 || first_led > 1199 || led_count < 1 || led_count > 1200 ||
+          first_led + led_count > 1200) {
+        error = "LED-Bereich ungueltig (erster LED 0-1199, Anzahl 1-1200, Summe max. 1200).";
+        return false;
+      }
+      std::string clean_url = url;
+      while (clean_url.size() > 1 && clean_url.back() == '/') clean_url.pop_back();
+      JsonObject out = req_root["wled_config"].to<JsonObject>();
+      out["url"] = clean_url.c_str();
+      out["segment"] = segment;
+      out["first_led"] = first_led;
+      out["led_count"] = led_count;
+    } else {
+      error = "wled_config muss ein Objekt oder null sein.";
+      return false;
+    }
+    std::string payload;
+    serializeJson(req, payload);
+    this->api_->update_location_wled(static_cast<int>(location_id), payload);
     return true;
   }
   if (path == "/api/actions/wled-config-load") {
@@ -2153,42 +2243,9 @@ bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &b
     JsonObject root = doc.as<JsonObject>();
     bambuddy_api::WledSpoolSearchConfig cfg;
     if (root["enabled"].is<bool>()) cfg.enabled = root["enabled"].as<bool>();
-    if (root["location_format"].is<const char *>()) {
-      cfg.location_format = root["location_format"].as<const char *>();
-    }
     if (root["brightness"].is<int>()) cfg.brightness = root["brightness"].as<int>();
     if (root["color"].is<const char *>()) cfg.color = root["color"].as<const char *>();
-    if (root["pulse"].is<bool>()) cfg.pulse = root["pulse"].as<bool>();
     if (root["spool_color"].is<bool>()) cfg.spool_color = root["spool_color"].as<bool>();
-    if (!root["shelves"].isNull() && !root["shelves"].is<JsonArray>()) {
-      error = "shelves muss eine Liste sein.";
-      return false;
-    }
-    JsonArray shelves_json = root["shelves"].as<JsonArray>();
-    if (!shelves_json.isNull()) {
-      for (JsonVariant sv : shelves_json) {
-        if (cfg.shelves.size() >= 4) {
-          error = "Maximal 4 Regale.";
-          return false;
-        }
-        JsonObject s = sv.as<JsonObject>();
-        if (s.isNull()) {
-          error = "Ungueltiger Regal-Eintrag.";
-          return false;
-        }
-        bambuddy_api::WledShelfConfig sh;
-        if (s["name"].is<const char *>()) sh.name = s["name"].as<const char *>();
-        if (s["enabled"].is<bool>()) sh.enabled = s["enabled"].as<bool>();
-        if (s["url"].is<const char *>()) sh.url = s["url"].as<const char *>();
-        if (s["segment_id"].is<int>()) sh.segment_id = s["segment_id"].as<int>();
-        if (s["rows"].is<int>()) sh.rows = s["rows"].as<int>();
-        if (s["cols"].is<int>()) sh.cols = s["cols"].as<int>();
-        if (s["pixels_per_spool"].is<int>()) {
-          sh.pixels_per_spool = s["pixels_per_spool"].as<int>();
-        }
-        cfg.shelves.push_back(std::move(sh));
-      }
-    }
     this->api_->save_wled_config(cfg);
     return true;
   }
@@ -2201,6 +2258,98 @@ bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &b
     this->api_->test_wled_connection(url);
     return true;
   }
+#ifdef USE_LABEL_PRINTER
+  if (path == "/api/actions/print-label") {
+    auto *lp = label_printer::global_label_printer;
+    if (lp == nullptr) {
+      error = "Kein Labelprinter konfiguriert.";
+      return false;
+    }
+    double spool_id = 0;
+    if (!json_get_number(body, "spool_id", spool_id) || spool_id <= 0) {
+      error = "spool_id fehlt";
+      return false;
+    }
+    if (lp->busy()) {
+      error = "Der Labelprinter druckt gerade.";
+      return false;
+    }
+    if (!lp->print_spool(static_cast<int>(spool_id))) {
+      error = "Etikettendruck konnte nicht gestartet werden.";
+      return false;
+    }
+    return true;
+  }
+  if (path == "/api/actions/label-printer-config") {
+    auto *lp = label_printer::global_label_printer;
+    if (lp == nullptr) {
+      error = "Kein Labelprinter konfiguriert.";
+      return false;
+    }
+    JsonDocument doc;
+    DeserializationError jerr = deserializeJson(doc, body.c_str());
+    if (jerr || !doc.is<JsonObject>()) {
+      error = "Ungueltiger Konfigurations-JSON.";
+      return false;
+    }
+    JsonObject root = doc.as<JsonObject>();
+    const bool set_host = !root["host"].isNull();
+    const bool set_media = !root["media"].isNull();
+    const bool set_template = !root["template"].isNull();
+    const bool set_fields = !root["fields"].isNull();
+    const bool set_roll_length = !root["roll_length"].isNull();
+    if (!set_host && !set_media && !set_template && !set_fields && !set_roll_length) {
+      error = "Keine Labelprinter-Einstellungen angegeben.";
+      return false;
+    }
+    if (set_host && !root["host"].is<const char *>()) {
+      error = "host muss ein Text sein.";
+      return false;
+    }
+    if (set_media && !root["media"].is<int>()) {
+      error = "media muss eine Ganzzahl sein.";
+      return false;
+    }
+    if (set_template && !root["template"].is<const char *>()) {
+      error = "template muss ein Text sein.";
+      return false;
+    }
+    if (set_roll_length && !root["roll_length"].is<int>()) {
+      error = "roll_length muss eine Ganzzahl sein.";
+      return false;
+    }
+    std::string fields;
+    if (set_fields) {
+      if (root["fields"].is<const char *>()) {
+        fields = root["fields"].as<const char *>();
+      } else if (root["fields"].is<JsonArray>()) {
+        for (JsonVariant v : root["fields"].as<JsonArray>()) {
+          if (!v.is<const char *>()) {
+            error = "fields muss Texte enthalten.";
+            return false;
+          }
+          if (!fields.empty()) fields += ',';
+          fields += v.as<const char *>();
+        }
+      } else {
+        error = "fields muss ein Text oder eine Liste sein.";
+        return false;
+      }
+    }
+    std::string msg;
+    if (!lp->apply_runtime_settings(
+            set_host, set_host ? root["host"].as<std::string>() : std::string(),
+            set_media, set_media ? root["media"].as<int>() : 0,
+            set_template, set_template ? root["template"].as<std::string>() : std::string(),
+            set_fields, fields,
+            set_roll_length, set_roll_length ? root["roll_length"].as<int>() : 0,
+            msg)) {
+      error = msg;
+      return false;
+    }
+    return true;
+  }
+#endif
   if (path == "/api/actions/timezone") {
     std::string tz;
     if (!json_get_string(body, "timezone", tz)) {

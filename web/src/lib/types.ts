@@ -162,11 +162,33 @@ export interface PrinterTelemetry {
   tray_now: number;
 }
 
+export interface LocationWledConfig {
+  url: string;
+  segment: number;
+  first_led: number;
+  led_count: number;
+}
+
 export interface StorageLocation {
   id: number;
   name: string;
+  path: string;
   identifier: string;
   spool_count: number;
+  wled_config: LocationWledConfig | null;
+}
+
+export interface LabelPrinterConfig {
+  present: boolean;
+  name: string;
+  host_configurable: boolean;
+  host: string;
+  media_configurable: boolean;
+  media: number;
+  template: string;
+  roll_length_mm: number;
+  fields: string;
+  busy: boolean;
 }
 
 export interface SmartPlug {
@@ -205,24 +227,11 @@ export interface RecentSpool {
   color_hex: string;
 }
 
-export interface WledShelfConfig {
-  name: string;
-  enabled: boolean;
-  url: string | null;
-  segment_id: number;
-  rows: number;
-  cols: number;
-  pixels_per_spool: number;
-}
-
 export interface WledSpoolSearchConfig {
   enabled: boolean;
-  location_format: string;
   brightness: number;
   color: string;
-  pulse: boolean;
   spool_color: boolean;
-  shelves: WledShelfConfig[];
 }
 
 export interface WledConfigState {
@@ -249,7 +258,7 @@ export interface WledTestResult {
 
 export interface WledSpoolRef {
   id: number;
-  storage_location: string;
+  location_id: number | null;
   rgba: string;
 }
 
@@ -290,6 +299,10 @@ export interface StatusResponse {
   backend_api_key_set: boolean;
   wled_config: WledConfigState;
   wled_test: WledTestResult;
+  location_wled_saving: boolean;
+  location_wled_error: string;
+  location_wled_generation: number;
+  label_printer: LabelPrinterConfig;
   timezone: string;
   printer: PrinterTelemetry;
   ams_units: AmsUnit[];

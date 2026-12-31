@@ -34,7 +34,7 @@ substitutions:
   label_template: box_40x30               # the CT221B takes 40x30 mm stock
   label_x_offset: center                  # the label fills the printer's 40 mm head
   label_bitmap_invert: "true"             # TSPL polarity (0 = black); set false only if labels print negative
-  label_fields: ""                        # the lines to print; empty is Bambuddy's default set
+  label_fields: "brand,material,hex,name,location,qr,spool_id"  # Bambuddy's default field set; also selectable in the web UI
   # Every field Bambuddy knows, in the order it prints them; keep the ones you want:
   # label_fields: "brand,material,hex,name,location,material_number,temps,weight,note,added,qr,spool_id"
 

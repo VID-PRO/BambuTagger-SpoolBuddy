@@ -23,13 +23,14 @@
 # See docs/label-printer.md.
 
 substitutions:
-  label_printer_host: ""                  # required: set it in your config (see above)
+  label_printer_host: "0.0.0.0"           # default until set in the web UI or replaced here (IPv4 or hostname)
   label_printer_port: "9100"
-  label_media: "62"                       # the continuous roll's width in mm: 12, 29, 38, 50, 54 or 62
+  label_media: "38"                       # the continuous roll's width in mm: 12, 29, 38, 50, 54 or 62
   label_cut: "true"                       # cut after each label
-  label_template: box_62x29               # or box_40x30, which prints on a 50, 54 or 62 mm roll
+  label_template: roll                    # Bambuddy's roll format; fixed templates selectable in the web UI
+  label_roll_length: "30"                 # roll label length along the tape in mm (20-200)
   label_x_offset: center                  # the roll is centred under the head
-  label_fields: ""                        # the lines to print; empty is Bambuddy's default set
+  label_fields: "brand,material,hex,name,location,qr,spool_id"  # Bambuddy default field set; also selectable in the web UI
   # Every field Bambuddy knows, in the order it prints them; keep the ones you want:
   # label_fields: "brand,material,hex,name,location,material_number,temps,weight,note,added,qr,spool_id"
 
@@ -60,5 +61,6 @@ label_printer:
   driver_id: label_driver
   transport_id: label_transport
   label_template: ${label_template}
+  roll_length: ${label_roll_length}
   x_offset: ${label_x_offset}
   label_fields: ${label_fields}

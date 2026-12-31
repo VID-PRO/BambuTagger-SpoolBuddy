@@ -26,10 +26,10 @@
 
 substitutions:
   label_printer_mac: "00:00:00:00:00:00"  # find the printer on the first print
-  label_template: box_40x30               # or box_62x29 for 62 mm stock
+  label_template: box_40x30               # same Bambuddy templates as in the web UI
   label_x_offset: right                   # where the roll runs: right (the M220 holder's wall),
                                           # left, center, or dots (8 per mm) right of centre
-  label_fields: ""                        # the lines to print; empty is Bambuddy's default set
+  label_fields: "brand,material,hex,name,location,qr,spool_id"  # Bambuddy's default field set; also selectable in the web UI
   # Every field Bambuddy knows, in the order it prints them; keep the ones you want:
   # label_fields: "brand,material,hex,name,location,material_number,temps,weight,note,added,qr,spool_id"
 
