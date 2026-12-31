@@ -233,9 +233,9 @@ void BambuddyAPIComponent::setup() {
   for (const auto &s : DEMO_SPOOLS)
     ds.recent_spools.push_back({s.id, s.material, s.brand, s.color_hex});
   ds.recent_spools_generation++;
-  ds.storage_locations = {{1, "Shelf A", "04AABBCCDDEE01", 4},
-                          {2, "Dry Box", "", 2},
-                          {3, "Drawer 3", "", 0}};
+  ds.storage_locations = {{1, "Shelf A", "Rack 1 / Shelf A", "04AABBCCDDEE01", 4},
+                          {2, "Dry Box", "Rack 1 / Dry Box", "", 2},
+                          {3, "Drawer 3", "Cabinet / Drawer 3", "", 0}};
   ds.storage_locations_generation++;
   fill_inventory_spools(ds);
   // Printer telemetry demo values (Printer tab / Home device panel).
@@ -543,7 +543,9 @@ void BambuddyAPIComponent::record_scale_weight(int spool_id, float total_grams) 
 // draw one, so every spool gets the PNG named by ESPOOLBUDDY_LABEL_PNG, e.g. a
 // label saved from Bambuddy's label dialog. Without it a request fails.
 void BambuddyAPIComponent::request_label_png(int spool_id, const std::string &tmpl, const std::string &fields,
-                                             int dpi) {
+                                             int dpi, int roll_length_mm, const std::string &roll_tape) {
+  (void) roll_length_mm;
+  (void) roll_tape;
   label_png_.clear();
   label_png_state_ = LABEL_FAILED;
   const char *path = getenv("ESPOOLBUDDY_LABEL_PNG");
