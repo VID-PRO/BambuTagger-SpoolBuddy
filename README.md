@@ -150,6 +150,51 @@ compact single-screen UI on top of the same firmware logic. Whichever you
 pick, you can add a [Scale](docs/scale.md) later for automatic weighing — it
 brings its own NFC reader too, and it can feed several consoles at once.
 
+## Display screenshots
+
+Selected screenshots of the console displays in use (800×480 on the Panda Touch and 480×320 on the WT32-SC01 Plus, demo data).
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/images/ui/full/pandatouch-ams.png"><img src="docs/images/ui/full/pandatouch-ams.png" alt="Panda Touch AMS view showing loaded spools with material, colour and remaining filament" width="380"></a><br>
+      <sub><b>Panda Touch · AMS</b> &ndash; 800×480 overview of all AMS trays with material, colour and remaining filament</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/images/ui/full/pandatouch-inventory.png"><img src="docs/images/ui/full/pandatouch-inventory.png" alt="Panda Touch inventory view with search, material filters, spool cards and storage locations" width="380"></a><br>
+      <sub><b>Panda Touch · Inventory</b> &ndash; searchable spool grid with material filters, remaining filament and storage locations</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/images/ui/full/pandatouch-nfc-spool.png"><img src="docs/images/ui/full/pandatouch-nfc-spool.png" alt="Panda Touch NFC spool view with scanned spool, Quick Weight, Print Label and Done actions" width="380"></a><br>
+      <sub><b>Panda Touch · NFC spool</b> &ndash; scanned spool ready to load, weigh or label</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/images/ui/full/pandatouch-write.png"><img src="docs/images/ui/full/pandatouch-write.png" alt="Panda Touch Write Tag screen with Existing Spool, New Spool and Replace Tag tabs" width="380"></a><br>
+      <sub><b>Panda Touch · Write tag</b> &ndash; existing spool, new spool and replace tag tabs</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/images/ui/full/ams.png"><img src="docs/images/ui/full/ams.png" alt="WT32-SC01 Plus 480x320 AMS view with spool cards and remaining filament" width="380"></a><br>
+      <sub><b>WT32-SC01 Plus · AMS</b> &ndash; compact 480×320 AMS overview</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/images/ui/full/nfc-spool.png"><img src="docs/images/ui/full/nfc-spool.png" alt="WT32-SC01 Plus 480x320 NFC spool view with Quick Weight, Print Label and Done actions" width="380"></a><br>
+      <sub><b>WT32-SC01 Plus · NFC spool</b> &ndash; scanned spool with quick actions on 480×320</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/images/ui/full/quick-weight.png"><img src="docs/images/ui/full/quick-weight.png" alt="WT32-SC01 Plus 480x320 Quick Weight screen with spool and weight" width="380"></a><br>
+      <sub><b>WT32-SC01 Plus · Quick Weight</b> &ndash; weighing screen at 480×320</sub>
+    </td>
+  </tr>
+</table>
+
+The screenshots show the on-device console UI with demo data.
+
 ---
 
 ## Get building

@@ -150,6 +150,51 @@ kompakten Ein-Bildschirm-Oberfläche auf derselben Firmware-Logik. Welche Sie au
 wählen, Sie können später eine [Scale](docs/scale.md) für automatisches Wiegen hinzufügen — sie
 bringt auch einen eigenen NFC-Leser mit und kann mehrere Konsolen gleichzeitig versorgen.
 
+## Display-Screenshots
+
+Screenshots der Konsolen-Displays im Einsatz (800×480 auf dem Panda Touch und 480×320 auf dem WT32-SC01 Plus, Demo-Daten).
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/images/ui/full/pandatouch-ams.png"><img src="docs/images/ui/full/pandatouch-ams.png" alt="Panda-Touch-AMS-Ansicht mit geladenen Spulen, Material, Farbe und Restfilament" width="380"></a><br>
+      <sub><b>Panda Touch · AMS</b> &ndash; 800×480-Übersicht aller AMS-Fächer mit Material, Farbe und Restfilament</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/images/ui/full/pandatouch-inventory.png"><img src="docs/images/ui/full/pandatouch-inventory.png" alt="Panda-Touch-Inventaransicht mit Suche, Materialfiltern, Spulenkarten und Lagerorten" width="380"></a><br>
+      <sub><b>Panda Touch · Inventar</b> &ndash; durchsuchbares Spulenraster mit Materialfiltern, Restfilament und Lagerorten</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/images/ui/full/pandatouch-nfc-spool.png"><img src="docs/images/ui/full/pandatouch-nfc-spool.png" alt="Panda-Touch-NFC-Spulenansicht mit gescannter Spule, Schnellwaage, Etikett drucken und Fertig" width="380"></a><br>
+      <sub><b>Panda Touch · NFC-Spule</b> &ndash; gescannte Spule zum Laden, Wiegen oder Bedrucken</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/images/ui/full/pandatouch-write.png"><img src="docs/images/ui/full/pandatouch-write.png" alt="Panda-Touch-Schreibmenü mit den Reitern Bestehende Spule, Neue Spule und Tag ersetzen" width="380"></a><br>
+      <sub><b>Panda Touch · Tag schreiben</b> &ndash; Reiter für bestehende Spule, neue Spule und Tag ersetzen</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/images/ui/full/ams.png"><img src="docs/images/ui/full/ams.png" alt="WT32-SC01-Plus-AMS-Ansicht mit Spulenkarten und Restfilament bei 480x320" width="380"></a><br>
+      <sub><b>WT32-SC01 Plus · AMS</b> &ndash; kompakte AMS-Übersicht bei 480×320</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/images/ui/full/nfc-spool.png"><img src="docs/images/ui/full/nfc-spool.png" alt="WT32-SC01-Plus-NFC-Spulenansicht mit Schnellwaage, Etikett drucken und Fertig bei 480x320" width="380"></a><br>
+      <sub><b>WT32-SC01 Plus · NFC-Spule</b> &ndash; gescannte Spule mit Schnellaktionen bei 480×320</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/images/ui/full/quick-weight.png"><img src="docs/images/ui/full/quick-weight.png" alt="WT32-SC01-Plus-Schnellwaagen-Bildschirm mit Spule und Gewicht bei 480x320" width="380"></a><br>
+      <sub><b>WT32-SC01 Plus · Schnellwaage</b> &ndash; Wiegeansicht bei 480×320</sub>
+    </td>
+  </tr>
+</table>
+
+Die Aufnahmen zeigen die Konsolen-Oberfläche auf dem Gerät mit Demo-Daten.
+
 ---
 
 ## Loslegen
