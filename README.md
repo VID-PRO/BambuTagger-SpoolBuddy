@@ -18,6 +18,8 @@
   <a href="https://ko-fi.com/bambutagger"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white"></a>
 </p>
 
+**English** | [Deutsch](README-de.md)
+
 <p align="center">
   <img src="docs/images/ui/full/pandatouch-ams.png" alt="BambuTagger - SpoolBuddy console showing the AMS tab: Pi-style cards for each AMS unit of the selected printer with temperature/humidity indicators, spool colours, materials and remaining-filament bars" width="640"><br>
   <sub><b>Console · AMS view</b> — every loaded spool with its material, Bambuddy spool ID and remaining filament. <a href="#using-it-day-to-day">More screens below.</a></sub>
