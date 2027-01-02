@@ -12,6 +12,7 @@
 #include "esphome/core/log.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/defines.h"
+#include "ui_i18n.h"
 
 #ifdef USE_BAMBUDDY_SCALE_SENSOR
 #include "esphome/components/sensor/sensor.h"
@@ -790,6 +791,13 @@ class BambuddyAPIComponent : public Component
 #endif
 {
  public:
+  // ---- Shared DE/EN display language (see ui_i18n.h) ----
+  // Persistence is owned by components/spoolbuddy_web (NVS "spoolbuddy"/"language").
+  static void set_language_english(bool english) { ui_i18n::set_english(english); }
+  static bool language_is_english() { return ui_i18n::is_english(); }
+  static const char *tr(const char *de, const char *en) { return ui_i18n::tr(de, en); }
+  static const char *localize_display_text(const char *text) { return ui_i18n::localize(text); }
+
   // ---- ESPHome lifecycle ----
   void setup() override;
   void loop() override;

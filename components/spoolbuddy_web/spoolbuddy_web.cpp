@@ -54,7 +54,22 @@ static const char *const NVS_WIFI_NS = "spoolbuddy";
 static const char *const NVS_WIFI_SSID = "wifi_ssid";
 static const char *const NVS_WIFI_PASS = "wifi_pass";
 static const char *const NVS_TIMEZONE = "timezone";
+static const char *const NVS_LANGUAGE = "language";
 static const char *const WIFI_PLACEHOLDER_SSID = "YourWiFiSSID";
+
+static std::string normalize_language_(const std::string &raw) {
+  size_t a = 0, b = raw.size();
+  auto is_space = [](unsigned char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+  while (a < b && is_space(static_cast<unsigned char>(raw[a]))) a++;
+  while (b > a && is_space(static_cast<unsigned char>(raw[b - 1]))) b--;
+  std::string out;
+  for (size_t i = a; i < b; i++) {
+    char c = raw[i];
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    out += c;
+  }
+  return out;
+}
 
 static bool nvs_read_string_(nvs_handle_t h, const char *key, std::string &out) {
   out.clear();
@@ -1161,6 +1176,22 @@ void SpoolBuddyWeb::handle_ota_github_request_(AsyncWebServerRequest *request) {
 }
 
 void SpoolBuddyWeb::setup() {
+  // UI/display language: persisted in the stable "spoolbuddy" NVS namespace
+  // (default German). Mirrored into the shared display language flag so the
+  // LVGL UI follows the web UI language.
+  {
+    std::string stored_lang;
+    nvs_handle_t h;
+    if (nvs_open(NVS_WIFI_NS, NVS_READONLY, &h) == ESP_OK) {
+      nvs_read_string_(h, NVS_LANGUAGE, stored_lang);
+      nvs_close(h);
+    }
+    stored_lang = normalize_language_(stored_lang);
+    this->language_ = (stored_lang == "en") ? "en" : "de";
+    bambuddy_api::BambuddyAPIComponent::set_language_english(this->language_ == "en");
+    ESP_LOGI(TAG, "Language: %s", this->language_.c_str());
+  }
+
   // Runtime timezone: NVS value overrides the compile-time default baked into
   // the SNTP component, so the Web UI can change it without a rebuild.
   this->timezone_name_ = this->default_timezone_.empty() ? "Europe/Berlin" : this->default_timezone_;
@@ -1243,7 +1274,9 @@ bool SpoolBuddyWeb::canHandle(AsyncWebServerRequest *request) const {
   if (request->method() == HTTP_OPTIONS) return path.rfind("/api/", 0) == 0;
   if (path.rfind("/api/", 0) == 0) return true;
   if (request->method() != HTTP_GET) return false;
-  if (path == "/" || path == "/index.html" || path == "/favicon.png" || path == "/favicon.ico") return true;
+  if (path == "/" || path == "/index.html" || path == "/favicon.png" || path == "/favicon.ico" ||
+      path == "/i18n.js")
+    return true;
   if (path.rfind("/assets/", 0) == 0) return true;
   return false;
 }
@@ -1447,6 +1480,44 @@ void SpoolBuddyWeb::process_pending_() {
 
   if (path == "/api/meta") {
     this->build_meta_json_(this->response_body_);
+  } else if (path == "/api/config") {
+    Obj o;
+    o.boolean("ok", true);
+    o.str("language", this->language_);
+    const std::string net_hostname = this->api_ != nullptr ? this->api_->get_network_hostname() : std::string();
+    o.cstr("hostname", net_hostname.empty() ? App.get_name().c_str() : net_hostname.c_str());
+    o.str("timezone", this->timezone_name_);
+    Obj display;
+    display.str("language", this->language_);
+    o.raw("display", display.done());
+    Obj config;
+    config.str("language", this->language_);
+    o.raw("config", config.done());
+    this->response_body_ = o.done();
+  } else if (path == "/api/language") {
+    std::string lang;
+    if (body.empty()) {
+      // GET without a body returns the current language.
+      Obj o;
+      o.boolean("ok", true);
+      o.str("language", this->language_);
+      this->response_body_ = o.done();
+    } else if (json_get_string(body, "language", lang)) {
+      std::string error;
+      if (this->configure_language(lang, error)) {
+        Obj o;
+        o.boolean("ok", true);
+        o.str("language", this->language_);
+        o.str("display_language", this->language_);
+        this->response_body_ = o.done();
+      } else {
+        this->response_code_ = 400;
+        this->response_body_ = action_error(error.empty() ? "Ungültige Sprache." : error);
+      }
+    } else {
+      this->response_code_ = 400;
+      this->response_body_ = action_error("language fehlt");
+    }
   } else if (path == "/api/status") {
     this->build_status_json_(this->response_body_);
   } else if (path == "/api/inventory") {
@@ -1638,6 +1709,7 @@ void SpoolBuddyWeb::build_meta_json_(std::string &out) {
   o.str("ip", ip);
   o.str("ap_ip", ap_ip);
   o.cstr("web_build", WEB_BUILD_ID);
+  o.cstr("language", this->language_.c_str());
   o.boolean("has_scale", this->api_ != nullptr && this->api_->has_scale());
   o.boolean("has_nfc", this->api_ != nullptr && this->api_->has_nfc());
   o.boolean("has_speaker", this->api_ != nullptr && this->api_->has_speaker());
@@ -1911,7 +1983,32 @@ bool SpoolBuddyWeb::configure_timezone(const std::string &raw, std::string &erro
   return true;
 }
 
+bool SpoolBuddyWeb::configure_language(const std::string &raw, std::string &error) {
+  std::string lang = normalize_language_(raw);
+  if (lang != "de" && lang != "en") {
+    error = "Sprache muss 'de' oder 'en' sein.";
+    return false;
+  }
+  this->language_ = lang;
+  bambuddy_api::BambuddyAPIComponent::set_language_english(lang == "en");
+  nvs_handle_t h;
+  if (nvs_open(NVS_WIFI_NS, NVS_READWRITE, &h) == ESP_OK) {
+    if (nvs_set_str(h, NVS_LANGUAGE, lang.c_str()) == ESP_OK) nvs_commit(h);
+    nvs_close(h);
+  }
+  ESP_LOGI(TAG, "Language set to %s", lang.c_str());
+  return true;
+}
+
 bool SpoolBuddyWeb::handle_action_(const std::string &path, const std::string &body, std::string &error) {
+  if (path == "/api/actions/language") {
+    std::string lang;
+    if (!json_get_string(body, "language", lang)) {
+      error = "language fehlt";
+      return false;
+    }
+    return this->configure_language(lang, error);
+  }
   if (this->api_ == nullptr) {
     error = "BambuddyAPI nicht verfügbar";
     return false;

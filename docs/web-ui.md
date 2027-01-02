@@ -99,6 +99,42 @@ Bambuddy, plus IP address/hostname — default `0.0.0.0` — and media width whe
 the compiled printer supports them; stored on the device and overriding the
 YAML defaults).
 
+## Language (Deutsch / English)
+
+The web UI ships with a central DE/EN runtime (`web/public/i18n.js`, generated
+from the translation dictionary and inlined into `index.html` as `/i18n.js`).
+A small floating DE/EN switch is injected into every page; the whole React UI
+(including dynamically rendered text and placeholders) is translated live via
+a DOM observer. English also runs the runtime translation pass over time and
+size formats (for example `1 Std 26 Min` → `1 h 26 min`).
+
+Language state is persisted on the device in the stable NVS namespace
+`spoolbuddy` under the key `language` (default `de`):
+
+- `POST /api/language` with `{"language":"de"}` or `{"language":"en"}` stores
+  the language in NVS, updates the running UI immediately and returns
+  `{"ok":true,"language":"en","display_language":"en"}` (also available as
+  `POST /api/actions/language`).
+- `GET /api/language` returns the current language.
+- `GET /api/config` returns `language`, `display.language`, `config.language`,
+  `hostname` and `timezone`; `/api/meta` also includes `language`. On load the
+  runtime reads `/api/config` and adopts the persisted language (localStorage
+  is only the fallback when the server is unreachable, e.g. the static demo).
+
+Display coupling: the same language flag drives the LVGL display through a
+shared runtime state in `components/bambuddy_api/ui_i18n.h`. Both console UIs
+(`espoolbuddy/app.yaml` and `app_lite.yaml`) run an idempotent localization
+pass on their 400 ms UI tick that translates matching label texts through the
+central dictionary (`bambuddy->localize_display_text(...)`). Switching the
+language in the web UI therefore changes the live display within one tick and
+survives reboots/OTA via NVS. Scope: navigation, Home screen, scale/NFC/tag
+states, inventory/write labels, Settings rows, popups/status lines and the
+Lite console's key texts. Dynamically formatted sentences (for example
+`Spool #123`) and longer diagnostic messages without a dictionary entry stay in
+their source language; user data (material, brand, spool names) is never
+translated. The host simulator defaults to German as well, since no web
+component/NVS is present there.
+
 ## Embedding & API
 
 The UI sources live in `web/` (React + Vite) and are embedded as gzip-compressed

@@ -5555,3 +5555,16 @@ interval:
       - script.execute: render_status
       - script.execute: refresh_wifi_ui
       - script.execute: refresh_bambuddy_ui
+      # Central DE/EN display localization: walk all LVGL labels and translate
+      # dictionary matches in-place to the persisted language (shared with the
+      # web UI via /api/language). Idempotent; also catches dynamically set
+      # English status texts on the next tick.
+      - lambda: |-
+          lv_obj_tree_walk(nullptr, [](lv_obj_t *obj, void *) -> lv_obj_tree_walk_res_t {
+            if (!obj || !lv_obj_check_type(obj, &lv_label_class)) return LV_OBJ_TREE_WALK_NEXT;
+            const char *cur = lv_label_get_text(obj);
+            if (!cur) return LV_OBJ_TREE_WALK_NEXT;
+            const char *loc = bambuddy->localize_display_text(cur);
+            if (loc && strcmp(cur, loc) != 0) lv_label_set_text(obj, loc);
+            return LV_OBJ_TREE_WALK_NEXT;
+          }, nullptr);

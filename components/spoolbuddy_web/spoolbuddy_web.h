@@ -25,6 +25,12 @@ class SpoolBuddyWeb : public Component, public AsyncWebHandler {
   std::string get_timezone() const { return timezone_name_; }
   bool configure_timezone(const std::string &tz, std::string &error);
 
+  // UI/display language ("de" or "en"), persisted in NVS and mirrored to the
+  // shared bambuddy_api display language flag for the LVGL UI.
+  std::string get_language() const { return language_; }
+  bool language_is_english() const { return language_ == "en"; }
+  bool configure_language(const std::string &lang, std::string &error);
+
   // AsyncWebHandler
   bool canHandle(AsyncWebServerRequest *request) const override;
   void handleRequest(AsyncWebServerRequest *request) override;
@@ -65,6 +71,7 @@ class SpoolBuddyWeb : public Component, public AsyncWebHandler {
   uint32_t last_wifi_sync_ms_{0};
   std::string default_timezone_{"Europe/Berlin"};
   std::string timezone_name_{"Europe/Berlin"};
+  std::string language_{"de"};
 };
 
 }  // namespace spoolbuddy_web
