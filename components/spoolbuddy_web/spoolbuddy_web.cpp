@@ -689,9 +689,10 @@ static std::string ota_current_version() {
   return v;
 }
 
-// Release asset for this board variant (see .github/workflows/esphome-compile.yml):
-// BambuTagger-SpoolBuddy_<Variant>[_<LabelPrinter>].ota.bin
-static std::string ota_variant_asset_base() {
+// Release assets (see .github/workflows/esphome-compile.yml):
+//   factory image: BambuTagger-SpoolBuddy-<Variant>.bin
+//   OTA app image: firmware-<variant>.bin (variant lowercase, '-' separators)
+static std::string ota_variant_name() {
   std::string proj;
 #ifdef ESPHOME_PROJECT_NAME
   proj = ESPHOME_PROJECT_NAME;
@@ -714,38 +715,51 @@ static std::string ota_variant_asset_base() {
   } else if (friendly.find("8048S043") != std::string::npos) {
     name = "Sunton-ESP32-8048S043";
   }
-  return "BambuTagger-SpoolBuddy_" + name;
+  return name;
+}
+
+static std::string ota_asset_for(const std::string &variant, const char *suffix) {
+  std::string v = variant;
+  if (suffix != nullptr && suffix[0] != '\0') {
+    v += "-";
+    v += suffix;
+  }
+  for (char &c : v) {
+    if (c == '_') c = '-';
+    c = (char) tolower((unsigned char) c);
+  }
+  return "firmware-" + v + ".bin";
 }
 
 static std::vector<std::string> ota_asset_candidates() {
-  const std::string base = ota_variant_asset_base();
+  const std::string variant = ota_variant_name();
   std::vector<std::string> out;
 #ifdef USE_LABEL_PRINTER
   if (label_printer::global_label_printer != nullptr) {
     const int count = label_printer::global_label_printer->printer_count();
     if (count > 1) {
-      out.push_back(base + "_LabelPrinter.ota.bin");
+      out.push_back(ota_asset_for(variant, "LabelPrinter"));
     } else if (count == 1) {
       const char *nm = label_printer::global_label_printer->printer_name(0);
       std::string name = nm ? nm : "";
       for (char &c : name) c = (char) tolower((unsigned char) c);
       if (name.find("m220") != std::string::npos)
-        out.push_back(base + "_M220.ota.bin");
+        out.push_back(ota_asset_for(variant, "LabelPrinter"));
       else if (name.find("ct221") != std::string::npos)
-        out.push_back(base + "_CT221B.ota.bin");
+        out.push_back(ota_asset_for(variant, "LabelPrinter"));
       else if (name.find("brother") != std::string::npos || name.find("ql") != std::string::npos)
-        out.push_back(base + "_BrotherQL.ota.bin");
+        out.push_back(ota_asset_for(variant, "BrotherQL"));
     }
   }
 #endif
   // Fallback to the plain variant when a release carries no label-printer asset.
-  out.push_back(base + ".ota.bin");
+  out.push_back(ota_asset_for(variant, nullptr));
   return out;
 }
 
 static std::string ota_asset_name() {
   auto names = ota_asset_candidates();
-  return names.empty() ? std::string("BambuTagger-SpoolBuddy.ota.bin") : names.front();
+  return names.empty() ? std::string("firmware.bin") : names.front();
 }
 
 static bool ota_ver_newer(const std::string &aIn, const std::string &bIn) {

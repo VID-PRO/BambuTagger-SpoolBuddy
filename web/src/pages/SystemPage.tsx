@@ -583,7 +583,7 @@ export function SystemPage() {
             </Button>
           </div>
           <div style={{ marginTop: 18 }}>
-            <div className="field-label" style={{ marginBottom: 8 }}>Lokale Firmware (.ota.bin oder .bin)</div>
+            <div className="field-label" style={{ marginBottom: 8 }}>Lokale Firmware (.bin)</div>
             <div className="ota-file-row">
               <input
                 className="ota-file-input"

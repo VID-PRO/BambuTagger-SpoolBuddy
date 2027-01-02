@@ -170,16 +170,21 @@ jobs:
             "")         ;;
             *)          name="${name}_${LABEL_PRINTER}" ;;
           esac
-          bin="BambuTagger-SpoolBuddy_${name}.bin"
+          variant="$(printf '%s' "$name" | tr '_' '-')"
+          variant_lc="$(printf '%s' "$variant" | tr '[:upper:]' '[:lower:]')"
+          bin="BambuTagger-SpoolBuddy-${variant}.bin"
+          ota="firmware-${variant_lc}.bin"
           echo "bin=$bin" >> "$GITHUB_OUTPUT"
+          echo "ota=$ota" >> "$GITHUB_OUTPUT"
           echo "artifact=${bin%.bin}" >> "$GITHUB_OUTPUT"
 
       - name: Stage firmware
         run: |
           mkdir -p firmware-out
           bin="${{ steps.firmware-name.outputs.bin }}"
+          ota="${{ steps.firmware-name.outputs.ota }}"
           cp .esphome/build/*/build/firmware.factory.bin "firmware-out/$bin"
-          cp .esphome/build/*/build/firmware.ota.bin "firmware-out/${bin%.bin}.ota.bin"
+          cp .esphome/build/*/build/firmware.ota.bin "firmware-out/$ota"
           ls -lh firmware-out
 
       - name: Upload firmware artifact
@@ -188,7 +193,7 @@ jobs:
           name: ${{ steps.firmware-name.outputs.artifact }}
           path: |
             firmware-out/${{ steps.firmware-name.outputs.bin }}
-            firmware-out/${{ steps.firmware-name.outputs.artifact }}.ota.bin
+            firmware-out/${{ steps.firmware-name.outputs.ota }}
           if-no-files-found: error
 
   # The desktop simulators (host/) build the same UI against
@@ -248,7 +253,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: dist
-          pattern: BambuTagger-SpoolBuddy_*
+          pattern: BambuTagger-SpoolBuddy-*
 
       - name: Collect firmware files
         run: |
