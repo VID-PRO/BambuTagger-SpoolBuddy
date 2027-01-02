@@ -21,8 +21,8 @@
 [English](README.md) | **Deutsch**
 
 <p align="center">
-  <img src="docs/images/ui/full/pandatouch-ams.png" alt="BambuTagger - SpoolBuddy Konsole mit AMS-Tab: Pi-ähnliche Karten für jede AMS-Einheit des gewählten Druckers mit Temperatur-/Feuchtigkeitsanzeigen, Spulenfarben, Materialien und Restfilament-Balken" width="640"><br>
-  <sub><b>Konsole · AMS-Ansicht</b> — jede geladene Spule mit ihrem Material, ihrer Bambuddy-Spulen-ID und dem Restfilament. <a href="#im-alltag-verwenden">Weitere Screens siehe unten.</a></sub>
+<a href="docs/screenshots/mockup.png"><img src="docs/screenshots/mockup.png" alt="BambuTagger-SpoolBuddy Mockup: 3D-gedrucktes Gehäuse für den NFC-Spulentracker" width="760"></a><br>
+<sub><b>Mockup</b> — 3D-gedrucktes SpoolBuddy-Gehäuse. <a href="#im-alltag-verwenden">Weitere Screens siehe unten.</a></sub>
 </p>
 
 Es basiert auf dem Open-Source-Projekt

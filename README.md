@@ -21,8 +21,8 @@
 **English** | [Deutsch](README-de.md)
 
 <p align="center">
-  <img src="docs/images/ui/full/pandatouch-ams.png" alt="BambuTagger - SpoolBuddy console showing the AMS tab: Pi-style cards for each AMS unit of the selected printer with temperature/humidity indicators, spool colours, materials and remaining-filament bars" width="640"><br>
-  <sub><b>Console · AMS view</b> — every loaded spool with its material, Bambuddy spool ID and remaining filament. <a href="#using-it-day-to-day">More screens below.</a></sub>
+<a href="docs/screenshots/mockup.png"><img src="docs/screenshots/mockup.png" alt="BambuTagger-SpoolBuddy mockup: 3D-printed enclosure for the NFC spool tracker" width="760"></a><br>
+<sub><b>Mockup</b> — 3D-printed SpoolBuddy enclosure. <a href="#using-it-day-to-day">More screens below.</a></sub>
 </p>
 
 It's based on the open-source
