@@ -1296,6 +1296,45 @@ select.input {
   padding-right: 40px;
 }
 
+/* ---------- Display preview (Live-Status) -------------------------------- */
+
+.sb-display-stage {
+  display: flex;
+  justify-content: center;
+  padding: 2px 0;
+}
+
+.sb-display-frame {
+  width: 100%;
+  border-radius: 16px;
+  border: 6px solid #2a2a2a;
+  background: #0b0d0d;
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+  line-height: 0;
+}
+
+.sb-display-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 5 / 3;
+  user-select: none;
+}
+
+.sb-display-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 2px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
 /* Mobile preview drawer + FAB */
 .preview-fab {
   display: none;

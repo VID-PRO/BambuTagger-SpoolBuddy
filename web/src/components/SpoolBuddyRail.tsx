@@ -1,6 +1,7 @@
 import { ArrowLeftRight, Cloud, Database, Nfc, Plug, Printer, Scale, Server, Wifi, WifiOff } from 'lucide-react';
 import { backendLabel, formatGrams, formatUptime } from '../lib/format';
 import { useSpoolBuddy } from '../lib/store';
+import { SpoolBuddyDisplayPreview } from './SpoolBuddyDisplayPreview';
 import { Badge, Spinner } from './ui';
 
 export function ConnectionPill() {
@@ -45,6 +46,9 @@ export function SpoolBuddyRail({ compact = false }: { compact?: boolean }) {
         </div>
         <ConnectionPill />
       </header>
+
+      <SpoolBuddyDisplayPreview status={s} />
+      <div className="preview-divider" />
 
       <div className="gw-flow" aria-label="Verbindungsweg">
         <div className={`gw-node ${s.printer_connected ? 'is-on' : s.health.backend ? 'is-mid' : 'is-off'}`}>
